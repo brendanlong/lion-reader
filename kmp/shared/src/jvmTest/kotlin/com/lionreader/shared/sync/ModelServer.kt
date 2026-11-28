@@ -435,6 +435,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
         cursor: String?,
         limit: Int,
     ): String {
+        var newest = false
         val matching =
             visible
                 .filter { !starredOnly || it.starred }
@@ -454,10 +455,28 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
                             sortBy == "readChanged" -> recentlyReadOrder
                             sortBy == "score" -> highestScoreOrder
                             byPosition -> rankedOrder(false) { it.positions[subscriptionId] }
-                            else -> newestOrder
+                            else -> newestOrder.also { newest = true }
                         }
                     )
                 }
+        if (newest) {
+            // Keyset, as the server's: the cursor is the last row's sort key, so it holds while
+            // rows before it leave the list.
+            val rest =
+                cursor?.split("|")?.let { (published, id) ->
+                    matching.filter {
+                        it.published < published.toLong() ||
+                            (it.published == published.toLong() && it.id < id)
+                    }
+                } ?: matching
+            val page = rest.take(limit)
+            val next =
+                page.lastOrNull()?.takeIf { rest.size > limit }?.let { "${it.published}|${it.id}" }
+            return encode(
+                EntryListPage.serializer(),
+                EntryListPage(page.map { it.listItem() }, next),
+            )
+        }
         val offset = cursor?.toInt() ?: 0
         val page = matching.drop(offset).take(limit)
         val next = (offset + limit).takeIf { it < matching.size }?.toString()

@@ -7,6 +7,7 @@ import com.lionreader.shared.api.COLLECTION_TYPE
 import com.lionreader.shared.api.EntryMetadata
 import com.lionreader.shared.api.EventEntry
 import com.lionreader.shared.api.FullEntry
+import com.lionreader.shared.api.ServerLimits
 import com.lionreader.shared.api.Subscription
 import com.lionreader.shared.api.SyncEvent
 import com.lionreader.shared.api.TagRef
@@ -21,6 +22,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -563,6 +565,96 @@ class SyncEngineTest {
         assertEquals(listOf("a", "b", "c"), timeline())
         // Their feed is gone, and the collection is tagged.
         assertEquals(emptyList(), timeline(ListScope.Uncategorized))
+    }
+
+    @Test
+    fun aLongerWindowListsTheOlderEntriesItAdds() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        serve(entry("recent", ageDays = 10), entry("older", ageDays = 60))
+        engine.sync(downloadContent = false)
+        assertEquals(listOf("recent"), timeline())
+
+        policy = RetentionPolicy(windowDays = 90)
+        engine.sync(downloadContent = false)
+
+        assertEquals(listOf("recent", "older"), timeline())
+    }
+
+    @Test
+    fun aLongerWindowFetchesWhatWasReadWithinIt() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        serve(
+            entry("read", ageDays = 400, read = true).copy(readChangedAt = minutesAgo(60 * 24 * 60))
+        )
+        // Read since, more than a page of them: Recently Read reaches "read" only by paging back.
+        repeat(ServerLimits.ENTRIES_PAGE_SIZE + 1) {
+            serve(entry("r%03d".format(it), read = true).copy(readChangedAt = minutesAgo(it + 1)))
+        }
+        engine.sync(downloadContent = false)
+        assertFalse("read" in timeline(ListScope.RecentlyRead))
+
+        policy = RetentionPolicy(windowDays = 90)
+        engine.sync(downloadContent = false)
+
+        assertTrue("read" in timeline(ListScope.RecentlyRead))
+    }
+
+    @Test
+    fun aWindowThatShrinksAndGrowsAgainListsWhatItDroppedMeanwhile() = runTest {
+        policy = RetentionPolicy(windowDays = 90)
+        server.subscriptions += subscription("sub-1")
+        serve(entry("recent", ageDays = 10), entry("older", ageDays = 60))
+        engine.sync(downloadContent = false)
+        policy = RetentionPolicy(windowDays = 30)
+        engine.sync(downloadContent = false)
+        assertEquals(listOf("recent"), timeline())
+
+        policy = RetentionPolicy(windowDays = 90)
+        engine.sync(downloadContent = false)
+
+        assertEquals(listOf("recent", "older"), timeline())
+    }
+
+    @Test
+    fun anInterruptedListingOfALongerWindowGoesOnWhereItStopped() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        repeat(250) { serve(entry("e%03d".format(it), ageDays = 1L + it)) }
+        engine.sync(downloadContent = false)
+        policy = RetentionPolicy(windowDays = 365)
+        // The longer window's second page.
+        server.entryPageFailures +=
+            server.requests.count { it.url.encodedPath.endsWith("/entries") } + 2
+
+        assertFailsWith<Exception> { engine.sync(downloadContent = false) }
+        val firstPage =
+            requests("/entries").last {
+                it.url.parameters.names().none { it == "cursor" || it == "sortBy" }
+            }
+        engine.sync(downloadContent = false)
+
+        assertEquals(250, timeline().size)
+        // Not listed from the top again.
+        assertEquals(
+            firstPage,
+            requests("/entries").last {
+                it.url.parameters.names().none { it == "cursor" || it == "sortBy" }
+            },
+        )
+    }
+
+    @Test
+    fun theFirstSyncListsEveryStarredArticle() = runTest {
+        server.subscriptions += subscription("sub-1")
+        // Many pages of them, all older than the window.
+        val ids = (0..ServerLimits.ENTRIES_PAGE_SIZE * 11).map { "s%04d".format(it) }
+        ids.forEach { serve(entry(it, ageDays = 400, read = true, starred = true)) }
+
+        engine.sync(downloadContent = false)
+
+        assertEquals(ids.size, timeline(ListScope.Starred, limit = ids.size + 1L).size)
     }
 
     @Test

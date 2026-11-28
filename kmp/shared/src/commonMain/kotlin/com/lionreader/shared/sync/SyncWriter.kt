@@ -87,6 +87,31 @@ internal class SyncWriter(private val driver: SqlDriver) {
         items.forEach(store::upsertEntry)
     }
 
+    val windowListedDays: Int?
+        get() = store.windowListedDays
+
+    val windowListCursor: String?
+        get() = store.windowListCursor
+
+    /** Saves a page of the window's entries, and where the listing goes on from. */
+    fun saveWindowPage(items: List<EntryListItem>, next: String?) = db.transaction {
+        items.forEach(store::upsertEntry)
+        store.windowListCursor = next
+    }
+
+    fun finishWindowListing(days: Int) = db.transaction {
+        store.windowListedDays = days
+        store.windowListCursor = null
+    }
+
+    /** The window grew: Recently Read is fetched again, back to its new start. */
+    fun windowGrew() = db.transaction { store.recentlyReadSeen = null }
+
+    /**
+     * The window shrank (a listing for a longer one, unfinished, starts over if it grows again).
+     */
+    fun windowShrank(days: Int) = finishWindowListing(days)
+
     val collectionsListed: Boolean
         get() = store.collectionsListed
 

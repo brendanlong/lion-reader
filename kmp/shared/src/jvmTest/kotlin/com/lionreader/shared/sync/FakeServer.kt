@@ -262,9 +262,13 @@ class FakeServer {
                         .filter { type == null || savedList || it.type == type }
                         .filter { entry -> subscriptionIds.all { it in memberships(entry) } }
                         .map(::served)
-                        .sortedByDescending {
-                            if (recentlyRead) it.readChangedAt else it.publishedAt ?: it.fetchedAt
-                        }
+                        .sortedWith(
+                            compareByDescending<FullEntry> {
+                                    if (recentlyRead) it.readChangedAt
+                                    else it.publishedAt ?: it.fetchedAt
+                                }
+                                .thenByDescending { it.id }
+                        )
                         // Highest first, then the unscored (only this order is asked for).
                         .let { newest ->
                             if (params["sortBy"] != "score") newest
@@ -275,11 +279,27 @@ class FakeServer {
                                     }
                                 )
                         }
-                // Newest first, paged like the server (the cursor is an offset here).
-                val offset = params["cursor"]?.toInt() ?: 0
                 val limit = params["limit"]?.toInt() ?: 100
-                val page = matching.drop(offset).take(limit)
-                val next = (offset + limit).takeIf { it < matching.size }?.toString()
+                // Newest first by date, paged by keyset like the server (the cursor is the last
+                // row's date and id, so it holds while rows before it leave the list); other
+                // orders by offset.
+                val byDate = !recentlyRead && params["sortBy"] != "score"
+                val cursor = params["cursor"]
+                val rest =
+                    if (cursor == null) matching
+                    else if (byDate) {
+                        val (date, id) = cursor.split("|")
+                        matching.filter {
+                            val key = it.publishedAt ?: it.fetchedAt
+                            key < date || (key == date && it.id < id)
+                        }
+                    } else matching.drop(cursor.toInt())
+                val page = rest.take(limit)
+                val next =
+                    if (rest.size <= limit) null
+                    else if (byDate)
+                        page.last().let { "${it.publishedAt ?: it.fetchedAt}|${it.id}" }
+                    else ((cursor?.toInt() ?: 0) + limit).toString()
                 json(EntryListPage.serializer(), EntryListPage(page.map { it.listItem() }, next))
             }
             path == "/entries/batch" && batchFailure != null -> {

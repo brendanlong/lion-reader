@@ -16,8 +16,6 @@ data class RetentionPolicy(
      * leaving the rest for other articles.
      */
     val contentBudgetBytes: Long = megabytes(DEFAULT_CONTENT_BUDGET_MEGABYTES),
-    /** Caps each list the first download pulls (all, starred, saved). */
-    val bootstrapMaxEntries: Int = 1000,
 ) {
     val windowMillis: Long
         get() = windowDays * 24L * 60 * 60 * 1000
