@@ -426,8 +426,8 @@ internal class SyncWriter(private val driver: SqlDriver) {
                 db.entryQueries.selectMissingContent(openedSince, limit).executeAsList()) {
                 val rank = entry.rank()
                 while (next < stored.size && stored[next].rank < rank) above += stored[next++].size
-                // Kept bodies are never evicted ([trimBodies]), and come first.
-                if (above >= budget && !rank.kept) break
+                // Starred bodies are never evicted ([trimBodies]), and come first.
+                if (above >= budget && !rank.starred) break
                 put(entry.id, entry.body_version)
             }
         }
@@ -454,16 +454,16 @@ internal class SyncWriter(private val driver: SqlDriver) {
 
     /**
      * Holds the bodies to the content budget. Most important first ([BodyRank]), a body is kept
-     * while the ones before it take less than [budget], so the one reaching it stays too; starred,
-     * saved and collections' articles' bodies always do. [missingBodies] downloads by the same
-     * rule, so an evicted body isn't downloaded again until it would be kept. Ranked before
-     * writing, and a transaction per body (see [storeBodies]).
+     * while the ones before it take less than [budget], so the one reaching it stays too; starred
+     * articles' bodies always do. [missingBodies] downloads by the same rule, so an evicted body
+     * isn't downloaded again until it would be kept. Ranked before writing, and a transaction per
+     * body (see [storeBodies]).
      */
     fun trimBodies(budget: Long, now: Long) {
         var above = 0L
         val evicted =
             rankedBodies(now - RECENTLY_OPENED_MILLIS).filter { body ->
-                (above >= budget && !body.rank.kept).also { above += body.size }
+                (above >= budget && !body.rank.starred).also { above += body.size }
             }
         evicted.forEach { db.transaction { db.bodyQueries.deleteForEntry(it.rank.entryId) } }
     }
@@ -484,12 +484,11 @@ private const val RECENTLY_OPENED_MILLIS = 24L * 60 * 60 * 1000
 
 /**
  * How much an entry's body matters to the content budget, most first (selectMissingContent sorts
- * the same way): starred, saved and collections' articles' ([kept]); then ones [opened] in the last
- * day, as opening one can mark it read and it may still be on screen; unread before read; newest
- * first.
+ * the same way): [starred]; then ones [opened] in the last day, as opening one can mark it read and
+ * it may still be on screen; unread before read; newest first.
  */
 internal data class BodyRank(
-    val kept: Boolean,
+    val starred: Boolean,
     val opened: Boolean,
     val read: Boolean,
     val sortAt: Long,
@@ -499,7 +498,7 @@ internal data class BodyRank(
         compareValuesBy(
             other,
             this,
-            { it.kept },
+            { it.starred },
             { it.opened },
             { !it.read },
             { it.sortAt },
@@ -508,9 +507,10 @@ internal data class BodyRank(
 }
 
 internal fun SelectMissingContent.rank() =
-    BodyRank(kept, opened == 1L, effective_read == 1L, sort_at, id)
+    BodyRank(effective_starred == 1L, opened == 1L, effective_read == 1L, sort_at, id)
 
-internal fun Ranked.rank() = BodyRank(kept, opened == 1L, effective_read == 1L, sort_at, entry_id)
+internal fun Ranked.rank() =
+    BodyRank(effective_starred == 1L, opened == 1L, effective_read == 1L, sort_at, entry_id)
 
 private class RankedBody(val rank: BodyRank, val size: Long)
 

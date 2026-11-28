@@ -88,14 +88,10 @@ class MembershipMigrationTest {
             nav.subscriptions.associate { it.id to it.unread },
         )
 
-        // Saved and collections' articles are kept, bodies included.
+        // Saved and collections' articles are kept.
         val writer = SyncWriter(driver)
         writer.evict(RetentionPolicy(windowDays = 3), NOW)
         assertEquals(setOf("a", "c", "d", "s1", "s2"), list(ListScope.All).toSet())
-        assertEquals(
-            setOf("a", "c", "d", "s1", "s2"),
-            writer.missingBodies(100, RetentionPolicy().contentBudgetBytes, NOW).keys,
-        )
 
         // The next sync lists collections again, and knows Saved's server id.
         val store = LocalStore(db)
