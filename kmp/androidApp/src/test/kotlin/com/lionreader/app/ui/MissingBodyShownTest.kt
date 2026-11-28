@@ -3,9 +3,8 @@ package com.lionreader.app.ui
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.Configuration
@@ -101,14 +100,10 @@ class MissingBodyShownTest {
             )
         }
 
+        val message = hasText("Connect to the internet to read it", substring = true)
         composeRule.waitUntil(5_000) {
-            composeRule
-                .onAllNodesWithText("Connect to the internet to read it", substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
+            composeRule.onAllNodes(message).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule
-            .onNodeWithText("Connect to the internet to read it", substring = true)
-            .assertIsDisplayed()
+        composeRule.onNode(message).assertIsDisplayed()
     }
 }
