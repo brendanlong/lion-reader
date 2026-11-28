@@ -73,13 +73,14 @@ import com.lionreader.shared.settings.ReaderFont
 import com.lionreader.shared.settings.SyncInterval
 import com.lionreader.shared.settings.TextSize
 import com.lionreader.shared.settings.ThemeChoice
+import com.lionreader.shared.sync.NO_LIMIT
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val RETENTION_CHOICES = listOf(7, 14, 30, 90)
-private val CONTENT_BUDGET_CHOICES = listOf(50, 100, 250, 500, 1024, 2048)
+private val RETENTION_CHOICES = listOf(7, 14, 30, 90, 365, NO_LIMIT)
+private val CONTENT_BUDGET_CHOICES = listOf(50, 100, 250, 500, 1024, 2048, 5120, NO_LIMIT)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -203,7 +204,11 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onSignOut: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Choices(RETENTION_CHOICES, settings.retentionDays, { "$it days" }) { days ->
+                Choices(
+                    RETENTION_CHOICES,
+                    settings.retentionDays,
+                    { if (it == NO_LIMIT) "No limit" else "$it days" },
+                ) { days ->
                     update { it.copy(retentionDays = days) }
                 }
                 Text(
@@ -215,7 +220,13 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onSignOut: () -> Unit) {
                 Choices(
                     CONTENT_BUDGET_CHOICES,
                     settings.contentBudgetMegabytes,
-                    { if (it >= 1024) "${it / 1024} GB" else "$it MB" },
+                    {
+                        when {
+                            it == NO_LIMIT -> "No limit"
+                            it >= 1024 -> "${it / 1024} GB"
+                            else -> "$it MB"
+                        }
+                    },
                 ) { megabytes ->
                     update { it.copy(contentBudgetMegabytes = megabytes) }
                 }
