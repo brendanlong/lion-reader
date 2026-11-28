@@ -80,7 +80,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val RETENTION_CHOICES = listOf(7, 14, 30, 90, 365, NO_LIMIT)
-private val CONTENT_BUDGET_CHOICES = listOf(100, 250, 500, 1024, 2048, 5120, NO_LIMIT)
+private val CONTENT_BUDGET_CHOICES = listOf(50, 100, 250, 500, 1024, 2048, 5120, NO_LIMIT)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

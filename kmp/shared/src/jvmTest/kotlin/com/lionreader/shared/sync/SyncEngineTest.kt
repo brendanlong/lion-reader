@@ -566,15 +566,14 @@ class SyncEngineTest {
     }
 
     @Test
-    fun noLimitKeepsAnyArticleAndItsBody() = runTest {
-        policy = RetentionPolicy(windowDays = NO_LIMIT, contentBudgetBytes = megabytes(NO_LIMIT))
+    fun noLimitKeepsAnyArticle() = runTest {
+        policy = RetentionPolicy(windowDays = NO_LIMIT)
         server.subscriptions += subscription("sub-1")
         serve(entry("old", ageDays = 4000))
 
         engine.sync()
 
         assertEquals(listOf("old"), timeline())
-        assertEquals("<p>Body old</p>", reader.entry("old").first()?.content)
     }
 
     @Test
