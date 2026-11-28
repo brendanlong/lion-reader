@@ -1149,6 +1149,8 @@ class SyncEngineTest {
         engine.sync()
 
         assertEquals(setOf("member", "typed-recent"), timeline().toSet())
+        // Read, and saved: kept in the lists, but its body is downloaded only when opened.
+        assertNull(reader.entry("member").first()?.content)
     }
 
     @Test
