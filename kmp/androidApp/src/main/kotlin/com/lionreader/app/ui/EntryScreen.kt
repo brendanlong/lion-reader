@@ -612,41 +612,45 @@ private fun EntryPage(
             // Not rebuilt on every recomposition (each narration step is one).
             remember(header, summary, body) { readerContent(header, summary, body) }
         }
-    ReaderWebView(
-        rememberReaderShell(settings, tokens),
-        content,
-        visit,
-        position,
-        narration,
-        ReaderPaging(
-            swipes = settings.pageScrolling,
-            turns = graph.pageTurns.takeIf { active },
-            smoothScroll = settings.animations,
-        ),
-        hidden = !shown,
-        onDrawn = { if (content.isNotEmpty()) onReady?.invoke() },
-        onEndShown = onEndShown,
-        modifier = Modifier.fillMaxSize(),
-    )
-    when {
-        article == ArticleState.Unreadable ->
-            Text(
-                "Lion Reader couldn't open this article. It may be too large for this device.",
-                modifier =
-                    Modifier.fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(16.dp),
-            )
-        entry != null && body == null && download != null ->
-            MissingBody(graph, entry, byline(context, entry), download, active, settings)
-        // Gone (deleted, or no longer visible): an empty page, over whatever the WebView last
-        // showed.
-        article is ArticleState.Shown && entry == null ->
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
-        // Its article is drawn, or not here yet.
-        else -> return
+    // One child for the pager, which lays a page's children out side by side: what shows
+    // instead of the article must cover it, not sit a page to its right.
+    Box(Modifier.fillMaxSize()) {
+        ReaderWebView(
+            rememberReaderShell(settings, tokens),
+            content,
+            visit,
+            position,
+            narration,
+            ReaderPaging(
+                swipes = settings.pageScrolling,
+                turns = graph.pageTurns.takeIf { active },
+                smoothScroll = settings.animations,
+            ),
+            hidden = !shown,
+            onDrawn = { if (content.isNotEmpty()) onReady?.invoke() },
+            onEndShown = onEndShown,
+            modifier = Modifier.fillMaxSize(),
+        )
+        when {
+            article == ArticleState.Unreadable ->
+                Text(
+                    "Lion Reader couldn't open this article. It may be too large for this device.",
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(16.dp),
+                )
+            entry != null && body == null && download != null ->
+                MissingBody(graph, entry, byline(context, entry), download, active, settings)
+            // Gone (deleted, or no longer visible): an empty page, over whatever the WebView last
+            // showed.
+            article is ArticleState.Shown && entry == null ->
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+            // Its article is drawn, or not here yet.
+            else -> return
+        }
+        if (onReady != null) SideEffect { onReady() }
     }
-    if (onReady != null) SideEffect { onReady() }
 }
 
 /** An article whose body isn't on the device: downloading it, or why it can't be. */
