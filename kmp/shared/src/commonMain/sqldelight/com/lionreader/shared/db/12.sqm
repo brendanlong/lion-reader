@@ -1,0 +1,6 @@
+-- Being in a collection no longer keeps an entry past retention.
+DROP VIEW kept_entry;
+
+CREATE VIEW kept_entry AS
+SELECT entry_id FROM subscription_entry
+WHERE subscription_id NOT IN (SELECT id FROM subscription);

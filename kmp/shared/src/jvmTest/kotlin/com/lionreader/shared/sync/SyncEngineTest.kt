@@ -493,13 +493,16 @@ class SyncEngineTest {
     }
 
     /** sub-1 and the collection col-1 tagged t-1; col-1 holds a (of sub-1) and c (of no feed). */
-    private fun serveCollection() {
+    private fun serveCollection(cAgeDays: Long = 3) {
         val tag = TagRef("t-1", "Tag")
         server.subscriptions += subscription("sub-1", title = "Feed", tags = listOf(tag))
         server.subscriptions +=
             Subscription("col-1", type = COLLECTION_TYPE, title = "Col", tags = listOf(tag))
-        // c is older than the window: a collection's articles are kept anyway.
-        serve(entry("a"), entry("b", ageDays = 2), entry("c", ageDays = 400, subscriptionId = null))
+        serve(
+            entry("a"),
+            entry("b", ageDays = 2),
+            entry("c", ageDays = cAgeDays, subscriptionId = null),
+        )
         server.collections["col-1"] = mutableSetOf("a", "c")
     }
 
@@ -560,6 +563,15 @@ class SyncEngineTest {
         assertEquals(listOf("a", "b", "c"), timeline())
         // Their feed is gone, and the collection is tagged.
         assertEquals(emptyList(), timeline(ListScope.Uncategorized))
+    }
+
+    @Test
+    fun aCollectionKeepsNoArticlePastTheWindow() = runTest {
+        serveCollection(cAgeDays = 400)
+
+        engine.sync()
+
+        assertEquals(listOf("a"), timeline(ListScope.Subscription("col-1")))
     }
 
     @Test

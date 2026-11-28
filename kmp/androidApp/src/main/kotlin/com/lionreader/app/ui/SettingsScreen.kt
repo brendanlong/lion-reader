@@ -199,7 +199,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onSignOut: () -> Unit) {
             HorizontalDivider()
             Section("Keep offline") {
                 Text(
-                    "Articles older than this leave your lists on this device, except starred and saved ones, ones in a collection, and ones you read or marked unread in that time.",
+                    "Articles older than this leave your lists on this device, except starred and saved ones and ones you read or marked unread in that time.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

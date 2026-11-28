@@ -340,9 +340,9 @@ JOIN subscription_tag st ON st.subscription_id = se.subscription_id
 WHERE v.effective_read = 0
 GROUP BY st.tag_id;
 
--- Retention: drop entries outside the window unless starred, saved, in a
--- collection (kept_entry), read (or unread) within it (Recently Read), or with
--- an unsent change.
+-- Retention: drop entries outside the window unless starred, saved
+-- (kept_entry), read (or unread) within it (Recently Read), or with an unsent
+-- change.
 evictOutsideWindow:
 DELETE FROM entry
 WHERE sort_at < :windowStart
