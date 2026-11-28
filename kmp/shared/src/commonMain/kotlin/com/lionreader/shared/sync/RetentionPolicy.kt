@@ -23,6 +23,12 @@ data class RetentionPolicy(
         get() = windowDays * 24L * 60 * 60 * 1000
 }
 
-const val DEFAULT_CONTENT_BUDGET_MEGABYTES = 100
+/**
+ * A day or megabyte count meaning "no limit": large enough that nothing reaches it, and small
+ * enough that the policy's arithmetic in milliseconds and bytes can't overflow.
+ */
+const val NO_LIMIT = Int.MAX_VALUE
+
+const val DEFAULT_CONTENT_BUDGET_MEGABYTES = NO_LIMIT
 
 fun megabytes(count: Int): Long = count * 1024L * 1024
