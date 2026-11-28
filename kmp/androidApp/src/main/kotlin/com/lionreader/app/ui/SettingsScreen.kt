@@ -79,6 +79,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val RETENTION_CHOICES = listOf(7, 14, 30, 90)
+private val CONTENT_BUDGET_CHOICES = listOf(50, 100, 250, 500, 1024, 2048)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,12 +199,25 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onSignOut: () -> Unit) {
             HorizontalDivider()
             Section("Keep offline") {
                 Text(
-                    "Articles older than this are removed from the device, except starred and saved ones and ones you read or marked unread in that time.",
+                    "Articles older than this leave your lists on this device, except starred and saved ones, ones in a collection, and ones you read or marked unread in that time.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Choices(RETENTION_CHOICES, settings.retentionDays, { "$it days" }) { days ->
                     update { it.copy(retentionDays = days) }
+                }
+                Text(
+                    "Space for article text. Starred articles' text is always kept; past this, other articles' text is removed, read and oldest first, and downloaded again when you open them online.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Choices(
+                    CONTENT_BUDGET_CHOICES,
+                    settings.contentBudgetMegabytes,
+                    { if (it >= 1024) "${it / 1024} GB" else "$it MB" },
+                ) { megabytes ->
+                    update { it.copy(contentBudgetMegabytes = megabytes) }
                 }
             }
             HorizontalDivider()

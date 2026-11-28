@@ -15,10 +15,14 @@ data class RetentionPolicy(
      * articles' bodies are always downloaded and kept, even past it; they take its room first,
      * leaving the rest for other articles.
      */
-    val contentBudgetBytes: Long = 100L * 1024 * 1024,
+    val contentBudgetBytes: Long = megabytes(DEFAULT_CONTENT_BUDGET_MEGABYTES),
     /** Caps each list the first download pulls (all, starred, saved). */
     val bootstrapMaxEntries: Int = 1000,
 ) {
     val windowMillis: Long
         get() = windowDays * 24L * 60 * 60 * 1000
 }
+
+const val DEFAULT_CONTENT_BUDGET_MEGABYTES = 100
+
+fun megabytes(count: Int): Long = count * 1024L * 1024

@@ -12,7 +12,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.lionreader.shared.api.CloudSpeechPause
 import com.lionreader.shared.api.VoiceModels
 import com.lionreader.shared.narration.resolveEnhancedVoice
+import com.lionreader.shared.sync.DEFAULT_CONTENT_BUDGET_MEGABYTES
 import com.lionreader.shared.sync.RetentionPolicy
+import com.lionreader.shared.sync.megabytes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -90,6 +92,8 @@ data class AppSettings(
      */
     val oldestFirst: Boolean = false,
     val retentionDays: Int = 30,
+    /** How much downloaded article text may take ([RetentionPolicy.contentBudgetBytes]). */
+    val contentBudgetMegabytes: Int = DEFAULT_CONTENT_BUDGET_MEGABYTES,
     val syncInterval: SyncInterval = SyncInterval.THIRTY_MINUTES,
     /** A sync when the app comes on screen (see `HomeViewModel.refreshOnOpen`). */
     val syncOnOpen: Boolean = true,
@@ -126,7 +130,11 @@ data class AppSettings(
     val enhancedVoice: String? = null,
 ) {
     val retention: RetentionPolicy
-        get() = RetentionPolicy(windowDays = retentionDays)
+        get() =
+            RetentionPolicy(
+                windowDays = retentionDays,
+                contentBudgetBytes = megabytes(contentBudgetMegabytes),
+            )
 }
 
 /** [defaults]: what a setting the user hasn't changed is (the device's, e.g. an e-reader's). */
@@ -153,6 +161,9 @@ internal val STORED_SETTINGS: List<Stored<*>> =
         Stored(booleanPreferencesKey("oldest_first"), { oldestFirst }) { copy(oldestFirst = it) },
         Stored(intPreferencesKey("retention_days"), { retentionDays }) {
             copy(retentionDays = it)
+        },
+        Stored(intPreferencesKey("content_budget_megabytes"), { contentBudgetMegabytes }) {
+            copy(contentBudgetMegabytes = it)
         },
         enumStored("sync_interval", { syncInterval }) { copy(syncInterval = it) },
         Stored(booleanPreferencesKey("sync_on_open"), { syncOnOpen }) { copy(syncOnOpen = it) },
