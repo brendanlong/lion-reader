@@ -46,7 +46,7 @@ DELETE FROM entry_body;
 -- Every body, with what ranks it for the content budget (SyncWriter.BodyRank).
 ranked:
 SELECT b.entry_id, b.size,
-  v.effective_starred = 1 OR v.id IN (SELECT entry_id FROM kept_entry) AS kept,
+  v.effective_starred,
   COALESCE(v.last_opened_at >= :openedSince, 0) AS opened,
   v.effective_read, v.sort_at
 FROM entry_body b

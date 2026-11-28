@@ -347,8 +347,7 @@ class SyncModelTest {
 
         for ((id, entry) in remote) {
             val body = reader.entry(id).first()?.content
-            val wanted =
-                !entry.read || entry.starred || entry.saved || entry.collections.isNotEmpty()
+            val wanted = !entry.read || entry.starred
             if (body != null && body != entry.content)
                 return "$id: stale body $body, server ${entry.content}"
             if (wanted && body == null) return "$id: body never downloaded"

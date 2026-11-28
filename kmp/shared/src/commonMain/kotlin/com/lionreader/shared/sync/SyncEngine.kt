@@ -217,10 +217,10 @@ class SyncEngine(
     }
 
     /**
-     * Every collection's articles (whatever their age: retention keeps them), with their
-     * membership. Done once per database (a bootstrap, or the first sync of a database that
-     * predates collections); after that `sync.changes` reports each change to an entry's
-     * collections.
+     * Every collection's articles, with their membership (retention then drops the ones past its
+     * window, as for any list). Done once per database (a bootstrap, or the first sync of a
+     * database that predates collections); after that `sync.changes` reports each change to an
+     * entry's collections.
      */
     private suspend fun listCollections(subscriptions: List<Subscription>) {
         for (collection in subscriptions.filter { it.type == COLLECTION_TYPE }) {

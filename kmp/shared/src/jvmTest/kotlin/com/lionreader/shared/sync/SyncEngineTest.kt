@@ -493,13 +493,16 @@ class SyncEngineTest {
     }
 
     /** sub-1 and the collection col-1 tagged t-1; col-1 holds a (of sub-1) and c (of no feed). */
-    private fun serveCollection() {
+    private fun serveCollection(cAgeDays: Long = 3) {
         val tag = TagRef("t-1", "Tag")
         server.subscriptions += subscription("sub-1", title = "Feed", tags = listOf(tag))
         server.subscriptions +=
             Subscription("col-1", type = COLLECTION_TYPE, title = "Col", tags = listOf(tag))
-        // c is older than the window: a collection's articles are kept anyway.
-        serve(entry("a"), entry("b", ageDays = 2), entry("c", ageDays = 400, subscriptionId = null))
+        serve(
+            entry("a"),
+            entry("b", ageDays = 2),
+            entry("c", ageDays = cAgeDays, subscriptionId = null),
+        )
         server.collections["col-1"] = mutableSetOf("a", "c")
     }
 
@@ -563,17 +566,24 @@ class SyncEngineTest {
     }
 
     @Test
-    fun theBudgetKeepsCollectionArticlesBodies() = runTest {
+    fun aCollectionKeepsNoArticlePastTheWindow() = runTest {
+        serveCollection(cAgeDays = 400)
+
+        engine.sync()
+
+        assertEquals(listOf("a"), timeline(ListScope.Subscription("col-1")))
+    }
+
+    @Test
+    fun theBudgetRanksCollectionArticlesBodiesLikeAnyOthers() = runTest {
         serveCollection()
         engine.sync()
         reader.setRead(listOf("a", "b", "c"), true)
 
-        policy = RetentionPolicy(contentBudgetBytes = bodySize("c"))
+        policy = RetentionPolicy(contentBudgetBytes = bodySize("a"))
         engine.sync()
 
-        assertEquals("<p>Body c</p>", reader.entry("c").first()?.content)
-        assertEquals("<p>Body a</p>", reader.entry("a").first()?.content)
-        assertNull(reader.entry("b").first()?.content)
+        assertEquals(listOf("a"), withBodies(listOf("a", "b", "c")))
     }
 
     @Test
@@ -986,12 +996,11 @@ class SyncEngineTest {
     }
 
     @Test
-    fun keptArticlesBodiesAreDownloadedPastTheBudget() = runTest {
+    fun starredArticlesBodiesAreDownloadedPastTheBudget() = runTest {
         policy = RetentionPolicy(contentBudgetBytes = bodySize("a"))
-        serve(saved("a"))
-        engine.sync()
+        server.subscriptions += subscription("sub-1")
+        serve(entry("a", starred = true), entry("b", ageDays = 2, starred = true))
 
-        arrive(saved("b", ageDays = 2))
         engine.sync()
 
         assertEquals(listOf("a", "b"), withBodies(listOf("a", "b")))
@@ -1139,7 +1148,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun retentionAndBodiesKeepTheSavedSubscriptionsArticlesNotSavedTypes() = runTest {
+    fun retentionKeepsTheSavedSubscriptionsArticlesNotSavedTypes() = runTest {
         policy = RetentionPolicy(windowDays = 3)
         server.subscriptions += subscription("sub-1")
         serve(
@@ -1152,9 +1161,8 @@ class SyncEngineTest {
         engine.sync()
 
         assertEquals(setOf("member", "typed-recent"), timeline().toSet())
-        // Read, but saved: its body is downloaded and kept for offline.
-        assertEquals("<p>Body member</p>", reader.entry("member").first()?.content)
-        assertNull(reader.entry("typed-recent").first()?.content)
+        // Read, and saved: kept in the lists, but its body is downloaded only when opened.
+        assertNull(reader.entry("member").first()?.content)
     }
 
     @Test
