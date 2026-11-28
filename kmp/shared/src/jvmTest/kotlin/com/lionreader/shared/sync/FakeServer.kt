@@ -35,6 +35,7 @@ import com.lionreader.shared.api.UploadFileRequest
 import com.lionreader.shared.auth.AppAuth
 import com.lionreader.shared.auth.StoredTokens
 import com.lionreader.shared.auth.TokenStore
+import com.lionreader.shared.data.parseMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -100,6 +101,11 @@ class FakeServer {
     /** Status to answer state writes with instead of applying them. */
     var stateWriteFailure: HttpStatusCode? = null
 
+    /**
+     * `GET /entries` cursors refused as invalid (400), as by a server that no longer reads them.
+     */
+    val refusedCursors = mutableSetOf<String>()
+
     /** 1-based numbers of `GET /entries` requests to fail (503). */
     val entryPageFailures = mutableSetOf<Int>()
     private var entryPageRequests = 0
@@ -109,6 +115,9 @@ class FakeServer {
 
     /** Runs while a body fetch for these ids is in flight (before the server answers). */
     var duringBatch: (suspend (List<String>) -> Unit)? = null
+
+    /** Runs while a page of Recently Read is in flight (before the server answers). */
+    var duringRecentlyRead: (suspend () -> Unit)? = null
 
     /** Runs while a state write is in flight (before the server answers). */
     var duringStateWrite: (suspend () -> Unit)? = null
@@ -244,9 +253,12 @@ class FakeServer {
                 respond("{}", HttpStatusCode.BadRequest, jsonHeaders)
             path == "/entries" && entryPageFailures.remove(++entryPageRequests) ->
                 respond("{}", HttpStatusCode.ServiceUnavailable, jsonHeaders)
+            path == "/entries" && request.url.parameters["cursor"] in refusedCursors ->
+                respond("{}", HttpStatusCode.BadRequest, jsonHeaders)
             path == "/entries" -> {
                 val params = request.url.parameters
                 val recentlyRead = params["sortBy"] == "readChanged"
+                if (recentlyRead) duringRecentlyRead?.invoke()
                 // Saved is the Saved subscription's list.
                 val type = params["type"]
                 val savedList = type == "saved"
@@ -289,9 +301,10 @@ class FakeServer {
                     if (cursor == null) matching
                     else if (byDate) {
                         val (date, id) = cursor.split("|")
+                        val at = parseMillis(date)
                         matching.filter {
-                            val key = it.publishedAt ?: it.fetchedAt
-                            key < date || (key == date && it.id < id)
+                            val key = parseMillis(it.publishedAt ?: it.fetchedAt)
+                            key < at || (key == at && it.id < id)
                         }
                     } else matching.drop(cursor.toInt())
                 val page = rest.take(limit)

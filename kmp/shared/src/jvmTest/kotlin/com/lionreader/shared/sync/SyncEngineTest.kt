@@ -618,6 +618,64 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aLongerWindowListedPartlyThenShortenedListsFromTheTopWhenItGrowsAgain() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        repeat(250) { serve(entry("e%03d".format(it), ageDays = 1L + it)) }
+        engine.sync(downloadContent = false)
+        policy = RetentionPolicy(windowDays = 365)
+        // The longer window's second page.
+        server.entryPageFailures +=
+            server.requests.count { it.url.encodedPath.endsWith("/entries") } + 2
+        assertFailsWith<Exception> { engine.sync(downloadContent = false) }
+        // Back to the window it had: retention drops what the first page brought.
+        policy = RetentionPolicy(windowDays = 30)
+        engine.sync(downloadContent = false)
+
+        policy = RetentionPolicy(windowDays = 365)
+        engine.sync(downloadContent = false)
+
+        assertEquals(250, timeline().size)
+    }
+
+    @Test
+    fun aWindowShortenedDuringASyncIsListedAgainWhenItGrows() = runTest {
+        policy = RetentionPolicy(windowDays = 90)
+        server.subscriptions += subscription("sub-1")
+        serve(entry("recent", ageDays = 10), entry("older", ageDays = 60))
+        engine.sync(downloadContent = false)
+        // After this sync's listing, before its retention.
+        server.duringRecentlyRead = {
+            policy = RetentionPolicy(windowDays = 30)
+            server.duringRecentlyRead = null
+        }
+        engine.sync(downloadContent = false)
+        assertEquals(listOf("recent"), timeline())
+
+        policy = RetentionPolicy(windowDays = 90)
+        engine.sync(downloadContent = false)
+
+        assertEquals(listOf("recent", "older"), timeline())
+    }
+
+    @Test
+    fun aDatabaseFromBeforeFullListsListsEveryStarredAndSavedArticle() = runTest {
+        server.subscriptions += subscription("sub-1")
+        engine.sync(downloadContent = false)
+        // What an older app's capped first download left out.
+        serve(
+            entry("starred", ageDays = 400, read = true, starred = true),
+            saved("saved", ageDays = 400),
+        )
+        db.appMetadataQueries.delete("starred_and_saved_listed")
+
+        engine.sync(downloadContent = false)
+
+        assertEquals(listOf("starred"), timeline(ListScope.Starred))
+        assertEquals(listOf("saved"), timeline(ListScope.Saved))
+    }
+
+    @Test
     fun anInterruptedListingOfALongerWindowGoesOnWhereItStopped() = runTest {
         policy = RetentionPolicy(windowDays = 30)
         server.subscriptions += subscription("sub-1")
@@ -646,15 +704,65 @@ class SyncEngineTest {
     }
 
     @Test
-    fun theFirstSyncListsEveryStarredArticle() = runTest {
+    fun theFirstSyncListsTheWholeWindowAndEveryStarredArticle() = runTest {
         server.subscriptions += subscription("sub-1")
-        // Many pages of them, all older than the window.
-        val ids = (0..ServerLimits.ENTRIES_PAGE_SIZE * 11).map { "s%04d".format(it) }
-        ids.forEach { serve(entry(it, ageDays = 400, read = true, starred = true)) }
+        // Many pages of each: the window's, and starred ones older than it.
+        val pages = ServerLimits.ENTRIES_PAGE_SIZE * 11
+        val recent = (0..pages).map { "r%04d".format(it) }
+        recent.forEach { serve(entry(it, ageDays = 1)) }
+        val starred = (0..pages).map { "s%04d".format(it) }
+        starred.forEach { serve(entry(it, ageDays = 400, read = true, starred = true)) }
 
         engine.sync(downloadContent = false)
 
-        assertEquals(ids.size, timeline(ListScope.Starred, limit = ids.size + 1L).size)
+        val all = timeline(limit = recent.size + starred.size + 1L)
+        assertEquals((recent + starred).toSet(), all.toSet())
+    }
+
+    @Test
+    fun aDatabaseFromBeforeWindowListingsListsItsWindow() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        val day = 60 * 24
+        // Where Recently Read stopped last time.
+        serve(entry("seen", read = true).copy(readChangedAt = minutesAgo(10 * day)))
+        engine.sync(downloadContent = false)
+        // What an older app's database lacks.
+        db.appMetadataQueries.delete("window_listed_days")
+        serve(
+            entry("unlisted", ageDays = 20),
+            entry("read", ageDays = 400, read = true).copy(readChangedAt = minutesAgo(20 * day)),
+        )
+        // More than a page each, between: read since "read", and published before the window
+        // but after "read", so neither Recently Read's last stop nor the listing reaches it.
+        repeat(ServerLimits.ENTRIES_PAGE_SIZE + 1) {
+            serve(
+                entry("m%03d".format(it), read = true)
+                    .copy(readChangedAt = minutesAgo(11 * day + it))
+            )
+            serve(entry("o%03d".format(it), ageDays = 100))
+        }
+
+        engine.sync(downloadContent = false)
+
+        assertTrue("unlisted" in timeline())
+        assertTrue("read" in timeline(ListScope.RecentlyRead, limit = 1000))
+    }
+
+    @Test
+    fun aListingWhoseCursorTheServerRefusesStartsOver() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        repeat(250) { serve(entry("e%03d".format(it), ageDays = 1L + it)) }
+        engine.sync(downloadContent = false)
+        policy = RetentionPolicy(windowDays = 365)
+        // An unfinished listing's cursor, in a form the server no longer reads.
+        db.appMetadataQueries.upsert("window_list_cursor", "stale")
+        server.refusedCursors += "stale"
+
+        engine.sync(downloadContent = false)
+
+        assertEquals(250, timeline().size)
     }
 
     @Test

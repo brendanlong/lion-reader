@@ -53,7 +53,7 @@ class Accounts(
     private val callbackPath: String,
     /** Plain-http servers can be signed in to (debug builds, for dev servers). */
     private val allowHttp: Boolean,
-    private val retention: () -> RetentionPolicy,
+    private val retention: suspend () -> RetentionPolicy,
     /** For database work, which never runs on the main thread. */
     private val io: CoroutineDispatcher,
     /**
