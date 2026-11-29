@@ -23,7 +23,7 @@ use std::fmt::{self, Write};
 use std::sync::Mutex;
 
 use comrak::adapters::{HeadingAdapter, HeadingMeta};
-use comrak::nodes::{AstNode, NodeValue, Sourcepos};
+use comrak::nodes::{AstNode, NodeValue};
 use comrak::options::Plugins;
 use comrak::{format_html_with_plugins, parse_document, Anchorizer, Arena, Options};
 use pulldown_latex::config::{DisplayMode, RenderConfig};
@@ -110,12 +110,7 @@ impl SluggedHeadings {
 }
 
 impl HeadingAdapter for SluggedHeadings {
-    fn enter(
-        &self,
-        output: &mut dyn Write,
-        heading: &HeadingMeta,
-        _sourcepos: Option<Sourcepos>,
-    ) -> fmt::Result {
+    fn enter(&self, output: &mut dyn Write, heading: &HeadingMeta) -> fmt::Result {
         // The mutex never escapes `render`, so a panic in `anchorize` unwinds
         // out of the whole render rather than leaving a poisoned lock for a
         // later heading to trip on — recovering the guard is the honest arm.
