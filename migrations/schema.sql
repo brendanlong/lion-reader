@@ -1097,7 +1097,8 @@ CREATE VIEW public.visible_entries AS
     e.greader_item_id,
     e.search_vector,
     e.updated_at AS entry_updated_at,
-    ue.score
+    ue.score,
+    ue.starred_changed_at
    FROM (public.user_entries ue
      LEFT JOIN public.entries e ON ((e.id = ue.entry_id)))
   WHERE (ue.starred OR (ue.active_memberships > 0));

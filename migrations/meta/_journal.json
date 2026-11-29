@@ -1352,6 +1352,13 @@
       "when": 1794268800000,
       "tag": "0193_feeds_site_url_http",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1794355200000,
+      "tag": "0194_visible_entries_starred_changed_at",
+      "breakpoints": true
     }
   ]
 }

@@ -107,6 +107,8 @@ export const entryListItemSchema = z.object({
   starred: z.boolean(),
   /** When read state last changed (Recently Read's order); null if it never has. */
   readChangedAt: z.date().nullable(),
+  /** When starred state last changed (clients merge state by change time). */
+  starredChangedAt: z.date(),
   /** How much the user wants the article (#2064): higher sorts first; null for none. */
   score: z.number().nullable(),
   /** The later of the entry's and the user's state's updated_at, for cache freshness. */
@@ -176,6 +178,7 @@ interface EntryListRow {
   read: boolean;
   starred: boolean;
   readChangedAt: Date | null;
+  starredChangedAt: Date;
   score: number | null;
   siteName: string | null;
   feedTitle: string | null;
@@ -200,6 +203,7 @@ function toEntryListItem(row: EntryListRow): Omit<EntryListItem, "tagLists"> {
     read: row.read,
     starred: row.starred,
     readChangedAt: row.readChangedAt,
+    starredChangedAt: row.starredChangedAt,
     score: row.score,
     updatedAt: row.updatedAt,
     entryUpdatedAt: row.entryUpdatedAt,
@@ -256,6 +260,7 @@ const entryListSelectFields = {
   read: visibleEntries.read,
   starred: visibleEntries.starred,
   readChangedAt: visibleEntries.readChangedAt,
+  starredChangedAt: visibleEntries.starredChangedAt,
   score: visibleEntries.score,
   updatedAt: visibleEntries.updatedAt,
   entryUpdatedAt: visibleEntries.entryUpdatedAt,

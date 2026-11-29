@@ -23,6 +23,7 @@ function makeFullEntry(overrides: Partial<EntryFull> = {}): EntryFull {
     read: false,
     starred: false,
     readChangedAt: null,
+    starredChangedAt: new Date(0),
     score: null,
     positions: {},
     feedTitle: null,

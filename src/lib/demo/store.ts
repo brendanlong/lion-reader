@@ -107,6 +107,7 @@ interface EntryState {
   read: boolean;
   starred: boolean;
   readChangedAt: Date | null;
+  starredChangedAt: Date;
   updatedAt: Date;
   fullContentFetchedAt: Date | null;
 }
@@ -230,6 +231,7 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
         read: false,
         starred: entry.starred,
         readChangedAt: null,
+        starredChangedAt: entry.publishedAt ?? entry.fetchedAt,
         updatedAt: entry.publishedAt ?? entry.fetchedAt,
         fullContentFetchedAt: null,
       },
@@ -345,6 +347,7 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
       read: state.read,
       starred: state.starred,
       readChangedAt: state.readChangedAt,
+      starredChangedAt: state.starredChangedAt,
       score: entry.score,
       updatedAt: state.updatedAt,
       // Demo entries never change, only their state does.
@@ -601,6 +604,7 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
           type: state.entry.type,
           updatedAt: state.updatedAt,
           readChangedAt: state.readChangedAt,
+          starredChangedAt: state.starredChangedAt,
           score: state.entry.score,
           positions: {},
         });
@@ -643,9 +647,10 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
     "entries.setStarred": (input) => {
       const state = requireEntry(input.id);
       const flipped = state.starred !== input.starred;
+      state.starredChangedAt = new Date();
       if (flipped) {
         state.starred = input.starred;
-        state.updatedAt = new Date();
+        state.updatedAt = state.starredChangedAt;
       }
       return {
         entry: {

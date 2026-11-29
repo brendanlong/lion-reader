@@ -68,6 +68,7 @@ export const markReadEntryStateSchema = entryListItemSchema.pick({
   type: true,
   updatedAt: true,
   readChangedAt: true,
+  starredChangedAt: true,
 });
 
 export type MarkReadEntryState = z.infer<typeof markReadEntryStateSchema>;
@@ -277,6 +278,7 @@ async function selectEntryStates(
       type: visibleEntries.type,
       updatedAt: visibleEntries.updatedAt,
       readChangedAt: visibleEntries.readChangedAt,
+      starredChangedAt: visibleEntries.starredChangedAt,
     })
     .from(visibleEntries)
     .leftJoinLateral(VISIBLE_MEMBERSHIPS, sql`true`)
@@ -507,6 +509,7 @@ async function selectStarredEntryStates(
       type: entries.type,
       updatedAt: sql`${userEntries.changedAt}`.mapWith(userEntries.updatedAt),
       readChangedAt: userEntries.readChangedAt,
+      starredChangedAt: userEntries.starredChangedAt,
     })
     .from(userEntries)
     .innerJoin(entries, eq(entries.id, userEntries.entryId))

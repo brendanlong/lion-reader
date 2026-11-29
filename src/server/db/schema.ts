@@ -1129,6 +1129,7 @@ export const visibleEntries = pgView("visible_entries", {
   starred: boolean("starred").notNull(),
   unsubscribeUrl: text("unsubscribe_url"), // extracted from email HTML body
   readChangedAt: timestamp("read_changed_at", { withTimezone: true }),
+  starredChangedAt: timestamp("starred_changed_at", { withTimezone: true }).notNull(),
   publishedOrFetchedAt: temporalTimestamp("published_or_fetched_at").notNull(), // denormalized timeline sort key (temporalTimestamp: µs-precise cursor sort key)
   // NOT NULL in reality (entries.greader_item_id is NOT NULL); typed non-null so
   // the compat id lookups (resolveGreaderItems, entryIdsToWallabagIds)
