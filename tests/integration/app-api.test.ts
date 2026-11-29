@@ -537,6 +537,8 @@ describe("sync.changes", () => {
       })
     ).json();
     expect(new Date(marked.entries[0].readChangedAt).toISOString()).toBe(changedAt);
+    // Read back through mark-read's own query, not the star write's.
+    expect(marked.entries[0].starredChangedAt).toEqual(expect.any(String));
 
     const delta = await (
       await rest(token, "GET", `/sync/changes?${new URLSearchParams(bootstrap.cursors)}`)

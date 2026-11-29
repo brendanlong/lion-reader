@@ -647,7 +647,7 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
     "entries.setStarred": (input) => {
       const state = requireEntry(input.id);
       const flipped = state.starred !== input.starred;
-      state.starredChangedAt = new Date();
+      state.starredChangedAt = toDate(input.changedAt, new Date());
       if (flipped) {
         state.starred = input.starred;
         state.updatedAt = state.starredChangedAt;
