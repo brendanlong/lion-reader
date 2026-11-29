@@ -1,5 +1,5 @@
--- Entries in the offline window: metadata and the last read/starred state the
--- server reported. The user's unsent changes live in outbox_state and win on
+-- Entries in the offline window: metadata and the newest read/starred state
+-- the server reported (by change time: applyServerState). The user's unsent changes live in outbox_state and win on
 -- display (see entry_view); article bodies live in entry_body.
 CREATE TABLE entry (
   id TEXT NOT NULL PRIMARY KEY,

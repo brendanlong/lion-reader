@@ -28,6 +28,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -774,14 +776,22 @@ class SyncEngineTest {
         // A listing's page, read from the server before the user stars "a" and saved after the
         // star was sent: unstarred, as of before. (A star, as nothing else in the sync lists it
         // again; a read would come back through Recently Read.)
+        lateinit var send: Job
         server.afterEntryPage = {
             server.afterEntryPage = null
             reader.setStarred("a", true)
-            engine.flushOutbox()
+            send = launch { engine.flushOutbox() }
+            // Sent and committed; the send's pull waits for this sync.
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) {
+                    while (db.outboxQueries.countStates().executeAsOne() > 0) delay(10)
+                }
+            }
         }
         policy = RetentionPolicy(windowDays = 365)
 
         engine.sync(downloadContent = false)
+        send.join()
 
         assertEquals(1, server.starRequests.size)
         assertTrue(reader.entry("a").first()!!.starred)

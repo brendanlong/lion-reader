@@ -97,19 +97,13 @@ class SyncEngine(
     }
 
     /**
-     * Sends unsent changes (quick, after the user acts), without waiting for a sync under way, then
-     * pulls what changed elsewhere meanwhile, unless a sync is under way (it pulls). Throws if
-     * either fails, pulling even when the send did.
+     * Sends unsent changes (quick, after the user acts) without waiting for a sync under way, then
+     * pulls what changed elsewhere meanwhile, after that sync (it may have pulled before the send).
+     * Throws if either fails, pulling even when the send did.
      */
     suspend fun flushOutbox() {
         val flushFailure = sendMutex.withLock { tryFlush() }
-        if (mutex.tryLock()) {
-            try {
-                pull()
-            } finally {
-                mutex.unlock()
-            }
-        }
+        mutex.withLock { pull() }
         flushFailure?.let { throw it }
     }
 

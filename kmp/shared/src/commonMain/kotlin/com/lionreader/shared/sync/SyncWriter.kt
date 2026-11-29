@@ -40,11 +40,12 @@ internal class PulledPage(
  * suspends: whatever a commit needs is fetched before it by [SyncEngine], so a cursor can never be
  * committed ahead of data a later request was supposed to bring.
  *
- * Table ownership: `entry` state and metadata, memberships, subscriptions, tags and cursors are
- * written here under the sync lock; bodies only by [storeBodies] and summaries only by
- * [storeSummary] and, when the body they summarized is replaced, [storeBodies] (version-guarded, so
- * safe outside the lock, and deleted here with their entry); the outbox by `Reader` (and cleared
- * here once sent).
+ * Table ownership: `entry` metadata, memberships, subscriptions, tags and cursors are written here
+ * under the sync lock, and `entry` state here too, merged by change time, also by sends outside it
+ * ([commitSent], which also deletes an entry the server no longer shows); bodies only by
+ * [storeBodies] and summaries only by [storeSummary] and, when the body they summarized is
+ * replaced, [storeBodies] (version-guarded, so safe outside the lock, and deleted here with their
+ * entry); the outbox by `Reader` (and cleared here once sent).
  */
 internal class SyncWriter(private val driver: SqlDriver) {
     private val db = LionReaderDatabase(driver)
