@@ -23,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -369,15 +370,30 @@ class SyncEngineTest {
     }
 
     @Test
-    fun entryMissingFromTheServerAnswerIsRemovedLocally() = runTest {
+    fun anEntryGoneFromTheServerGoesWithThePullAfterASend() = runTest {
         serve(entry("a"))
         engine.sync()
         reader.setRead(listOf("a"), true)
         server.entries.remove("a")
+        server.queueChanges(deletions = listOf("a"))
 
         engine.flushOutbox()
 
         assertNull(reader.entry("a").first())
+    }
+
+    @Test
+    fun aSendsAnswerLeavingAnEntryOutDoesntRemoveIt() = runTest {
+        serve(entry("a"))
+        engine.sync()
+        reader.setRead(listOf("a"), true)
+        // Out of the answer, but no deletion reported (as when a sync meanwhile brought it back):
+        // what the pull reports decides, in order.
+        server.entries.remove("a")
+
+        engine.flushOutbox()
+
+        assertNotNull(reader.entry("a").first())
     }
 
     @Test

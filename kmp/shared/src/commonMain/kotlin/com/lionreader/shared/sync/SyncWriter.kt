@@ -42,10 +42,9 @@ internal class PulledPage(
  *
  * Table ownership: `entry` metadata, memberships, subscriptions, tags and cursors are written here
  * under the sync lock, and `entry` state here too, merged by change time, also by sends outside it
- * ([commitSent], which also deletes an entry the server no longer shows); bodies only by
- * [storeBodies] and summaries only by [storeSummary] and, when the body they summarized is
- * replaced, [storeBodies] (version-guarded, so safe outside the lock, and deleted here with their
- * entry); the outbox by `Reader` (and cleared here once sent).
+ * ([commitSent]); bodies only by [storeBodies] and summaries only by [storeSummary] and, when the
+ * body they summarized is replaced, [storeBodies] (version-guarded, so safe outside the lock, and
+ * deleted here with their entry); the outbox by `Reader` (and cleared here once sent).
  */
 internal class SyncWriter(private val driver: SqlDriver) {
     private val db = LionReaderDatabase(driver)
@@ -332,24 +331,16 @@ internal class SyncWriter(private val driver: SqlDriver) {
      * dropped so one bad item can't stall the queue.
      */
     fun commitSent(batch: List<Outbox_state>, response: BulkStateResponse?) = db.transaction {
-        if (response != null) {
-            val returned = response.entries.associateBy { it.id }
-            for (op in batch) {
-                val state = returned[op.entry_id]
-                if (state == null) {
-                    // No longer visible to the user (deleted, or unsubscribed
-                    // and unstarred): drop the local copy with the change.
-                    store.deleteEntry(op.entry_id)
-                } else {
-                    store.applyServerState(
-                        state.id,
-                        state.read,
-                        state.starred,
-                        state.readChangedAt,
-                        state.starredChangedAt,
-                    )
-                }
-            }
+        // One it leaves out is no longer visible to the user: the pull after the send reports it
+        // gone, in order with what a sync meanwhile may have brought back.
+        response?.entries?.forEach {
+            store.applyServerState(
+                it.id,
+                it.read,
+                it.starred,
+                it.readChangedAt,
+                it.starredChangedAt,
+            )
         }
         batch.forEach {
             db.outboxQueries.deleteStateIfUnchanged(
