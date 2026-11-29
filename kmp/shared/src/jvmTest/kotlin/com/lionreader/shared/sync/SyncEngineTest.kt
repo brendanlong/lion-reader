@@ -23,11 +23,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -367,15 +370,30 @@ class SyncEngineTest {
     }
 
     @Test
-    fun entryMissingFromTheServerAnswerIsRemovedLocally() = runTest {
+    fun anEntryGoneFromTheServerGoesWithThePullAfterASend() = runTest {
         serve(entry("a"))
         engine.sync()
         reader.setRead(listOf("a"), true)
         server.entries.remove("a")
+        server.queueChanges(deletions = listOf("a"))
 
         engine.flushOutbox()
 
         assertNull(reader.entry("a").first())
+    }
+
+    @Test
+    fun aSendsAnswerLeavingAnEntryOutDoesntRemoveIt() = runTest {
+        serve(entry("a"))
+        engine.sync()
+        reader.setRead(listOf("a"), true)
+        // Out of the answer, but no deletion reported (as when a sync meanwhile brought it back):
+        // what the pull reports decides, in order.
+        server.entries.remove("a")
+
+        engine.flushOutbox()
+
+        assertNotNull(reader.entry("a").first())
     }
 
     @Test
@@ -763,6 +781,36 @@ class SyncEngineTest {
         engine.sync(downloadContent = false)
 
         assertEquals(250, timeline().size)
+    }
+
+    @Test
+    fun aChangeSentWhileAListPageIsInFlightOutlastsThePage() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        serve(entry("a").copy(starredChangedAt = minutesAgo(60)))
+        engine.sync(downloadContent = false)
+        // A listing's page, read from the server before the user stars "a" and saved after the
+        // star was sent: unstarred, as of before. (A star, as nothing else in the sync lists it
+        // again; a read would come back through Recently Read.)
+        lateinit var send: Job
+        server.afterEntryPage = {
+            server.afterEntryPage = null
+            reader.setStarred("a", true)
+            send = launch { engine.flushOutbox() }
+            // Sent and committed; the send's pull waits for this sync.
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) {
+                    while (db.outboxQueries.countStates().executeAsOne() > 0) delay(10)
+                }
+            }
+        }
+        policy = RetentionPolicy(windowDays = 365)
+
+        engine.sync(downloadContent = false)
+        send.join()
+
+        assertEquals(1, server.starRequests.size)
+        assertTrue(reader.entry("a").first()!!.starred)
     }
 
     @Test

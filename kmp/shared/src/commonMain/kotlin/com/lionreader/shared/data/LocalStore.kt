@@ -140,6 +140,7 @@ internal class LocalStore(val db: LionReaderDatabase) {
          * Null if read state never changed (the server never clears it, so a stored time stays).
          */
         readChangedAt: String?,
+        starredChangedAt: String?,
         /** The entry's memberships. */
         subscriptionIds: List<String>,
         /** Null when the server didn't say (one a release behind): the stored ones stay. */
@@ -167,11 +168,9 @@ internal class LocalStore(val db: LionReaderDatabase) {
             published_at = published,
             fetched_at = fetched,
             sort_at = published ?: fetched,
-            read = read.toLong(),
-            starred = starred.toLong(),
-            `value` = readChangedAt?.let(::parseMillis),
             id = id,
         )
+        applyServerState(id, read, starred, readChangedAt, starredChangedAt)
         setMemberships(id, subscriptionIds, rankings?.positions)
         if (rankings != null) entries.updateScore(rankings.score, id)
     }
@@ -192,8 +191,25 @@ internal class LocalStore(val db: LionReaderDatabase) {
             item.read,
             item.starred,
             item.readChangedAt,
+            item.starredChangedAt,
             item.subscriptionIds,
             item.rankings,
+        )
+
+    /** The server's read and starred state, each if no older than the device's (see Entry.sq). */
+    fun applyServerState(
+        id: String,
+        read: Boolean,
+        starred: Boolean,
+        readChangedAt: String?,
+        starredChangedAt: String?,
+    ) =
+        entries.applyServerState(
+            read = read.toLong(),
+            readChangedAt = readChangedAt?.let(::parseMillis),
+            starred = starred.toLong(),
+            starredChangedAt = starredChangedAt?.let(::parseMillis),
+            id = id,
         )
 
     fun entryExists(id: String): Boolean = entries.exists(id).executeAsOne() > 0

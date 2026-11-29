@@ -44,8 +44,17 @@ class SyncEngine(
     private val writer = SyncWriter(driver)
     private val outboxQueries = LionReaderDatabase(driver).outboxQueries
 
-    /** Serializes everything that reads or writes cursors, state, or the outbox. */
+    /** Serializes syncs and pulls: everything that reads or writes the cursors. */
     private val mutex = Mutex()
+
+    /**
+     * Serializes sends, so a change isn't sent twice at once. Sends run outside [mutex], so the
+     * user's changes go out while a long sync lists: what a send commits and what a sync writes are
+     * each the server's state as of some moment, merged by change time
+     * ([LocalStore.applyServerState][com.lionreader.shared.data.LocalStore.applyServerState]), so
+     * neither undoes the other whichever lands first.
+     */
+    private val sendMutex = Mutex()
 
     /**
      * Serializes the background body downloads, which run outside [mutex] so a long download never
@@ -67,31 +76,34 @@ class SyncEngine(
      */
     suspend fun sync(downloadContent: Boolean = true) {
         val flushFailure = mutex.withLock {
-            tryFlush().also {
-                if (writer.cursors == null) {
-                    bootstrap()
-                } else {
-                    if (!writer.collectionsListed) listCollections(listSubscriptions())
-                    if (!writer.scoresListed) listScores()
-                    if (!writer.starredAndSavedListed) listStarredAndSaved()
+            sendMutex
+                .withLock { tryFlush() }
+                .also {
+                    if (writer.cursors == null) {
+                        bootstrap()
+                    } else {
+                        if (!writer.collectionsListed) listCollections(listSubscriptions())
+                        if (!writer.scoresListed) listScores()
+                        if (!writer.starredAndSavedListed) listStarredAndSaved()
+                    }
+                    pull()
+                    listWindow()
+                    refreshRecentlyRead(policy())
+                    writer.evict(policy(), now())
                 }
-                pull()
-                listWindow()
-                refreshRecentlyRead(policy())
-                writer.evict(policy(), now())
-            }
         }
         if (downloadContent) contentMutex.withLock { downloadContent() }
         flushFailure?.let { throw it }
     }
 
     /**
-     * Sends unsent changes (quick, after the user acts), then pulls what changed elsewhere
-     * meanwhile. Throws if either fails, pulling even when the send did.
+     * Sends unsent changes (quick, after the user acts) without waiting for a sync under way, then
+     * pulls what changed elsewhere meanwhile, after that sync (it may have pulled before the send).
+     * Throws if either fails, pulling even when the send did.
      */
-    suspend fun flushOutbox() = mutex.withLock {
-        val flushFailure = tryFlush()
-        pull()
+    suspend fun flushOutbox() {
+        val flushFailure = sendMutex.withLock { tryFlush() }
+        mutex.withLock { pull() }
         flushFailure?.let { throw it }
     }
 

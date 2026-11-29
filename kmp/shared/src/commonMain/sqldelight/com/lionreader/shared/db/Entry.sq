@@ -1,5 +1,5 @@
--- Entries in the offline window: metadata and the last read/starred state the
--- server reported. The user's unsent changes live in outbox_state and win on
+-- Entries in the offline window: metadata and the newest read/starred state
+-- the server reported (by change time: applyServerState). The user's unsent changes live in outbox_state and win on
 -- display (see entry_view); article bodies live in entry_body.
 CREATE TABLE entry (
   id TEXT NOT NULL PRIMARY KEY,
@@ -36,7 +36,10 @@ CREATE TABLE entry (
   -- selectTimelineByScore orders by, higher first. Null if it has none. Last,
   -- where 10.sqm added it, so entry_view's columns are in the same order on
   -- every device.
-  score REAL
+  score REAL,
+  -- When starred state last changed, as the server last reported it; null
+  -- until a server reports it. Last, where 13.sqm added it.
+  starred_changed_at INTEGER
 );
 
 -- Never reset (not even by clearSynced), so no entry gets back a
@@ -75,9 +78,26 @@ insertIgnore {
 updateAll:
 UPDATE entry SET
   subscription_id = ?, type = ?, url = ?, title = ?, author = ?,
-    summary = ?, site_name = ?, feed_title = ?, published_at = ?, fetched_at = ?, sort_at = ?,
-  read = ?, starred = ?, read_changed_at = COALESCE(?, read_changed_at)
+    summary = ?, site_name = ?, feed_title = ?, published_at = ?, fetched_at = ?, sort_at = ?
 WHERE id = ?;
+
+-- The server's read and starred state, each only if it's at least as new as
+-- the device's (by the server's change time, as the server resolves them): a
+-- list page or event fetched before a write the device has since committed
+-- can't undo it, whatever order they land in. A state without a time is
+-- older than one with; one the device has no time for always applies.
+applyServerState:
+UPDATE entry SET
+  read = CASE WHEN read_changed_at IS NULL OR :readChangedAt >= read_changed_at
+    THEN :read ELSE read END,
+  read_changed_at = CASE WHEN read_changed_at IS NULL OR :readChangedAt >= read_changed_at
+    THEN :readChangedAt ELSE read_changed_at END,
+  starred = CASE WHEN starred_changed_at IS NULL OR :starredChangedAt >= starred_changed_at
+    THEN :starred ELSE starred END,
+  starred_changed_at = CASE
+    WHEN starred_changed_at IS NULL OR :starredChangedAt >= starred_changed_at
+    THEN :starredChangedAt ELSE starred_changed_at END
+WHERE id = :id;
 
 updateMetadata:
 UPDATE entry SET title = ?, author = ?, summary = ?, url = ?, published_at = ?,
@@ -99,9 +119,6 @@ WHERE id IN (SELECT entry_id FROM subscription_entry WHERE subscription_id = :su
   AND subscription_id = :subscriptionId
   AND EXISTS (SELECT 1 FROM subscription WHERE id = :subscriptionId)
   AND feed_title IS NOT (SELECT title FROM subscription WHERE id = :subscriptionId);
-
-updateServerState:
-UPDATE entry SET read = ?, starred = ?, read_changed_at = COALESCE(?, read_changed_at) WHERE id = ?;
 
 updateScore:
 UPDATE entry SET score = ? WHERE id = ?;

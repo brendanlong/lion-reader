@@ -40,11 +40,11 @@ internal class PulledPage(
  * suspends: whatever a commit needs is fetched before it by [SyncEngine], so a cursor can never be
  * committed ahead of data a later request was supposed to bring.
  *
- * Table ownership: `entry` state and metadata, memberships, subscriptions, tags and cursors are
- * written here under the sync lock; bodies only by [storeBodies] and summaries only by
- * [storeSummary] and, when the body they summarized is replaced, [storeBodies] (version-guarded, so
- * safe outside the lock, and deleted here with their entry); the outbox by `Reader` (and cleared
- * here once sent).
+ * Table ownership: `entry` metadata, memberships, subscriptions, tags and cursors are written here
+ * under the sync lock, and `entry` state here too, merged by change time, also by sends outside it
+ * ([commitSent]); bodies only by [storeBodies] and summaries only by [storeSummary] and, when the
+ * body they summarized is replaced, [storeBodies] (version-guarded, so safe outside the lock, and
+ * deleted here with their entry); the outbox by `Reader` (and cleared here once sent).
  */
 internal class SyncWriter(private val driver: SqlDriver) {
     private val db = LionReaderDatabase(driver)
@@ -204,6 +204,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                 entry.read,
                 entry.starred,
                 entry.readChangedAt,
+                entry.starredChangedAt,
                 entry.subscriptionIds,
                 entry.rankings,
             )
@@ -238,6 +239,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                         entry.read ?: false,
                         entry.starred ?: false,
                         entry.readChangedAt,
+                        entry.starredChangedAt,
                         event.subscriptionIds,
                         // A new entry has none yet; one already here keeps its own.
                         rankings = null,
@@ -265,11 +267,12 @@ internal class SyncWriter(private val driver: SqlDriver) {
                 val entry = event.entry
                 when {
                     store.entryExists(event.entryId) -> {
-                        db.entryQueries.updateServerState(
-                            if (event.read) 1 else 0,
-                            if (event.starred) 1 else 0,
-                            event.readChangedAt?.let(::parseMillis),
+                        store.applyServerState(
                             event.entryId,
+                            event.read,
+                            event.starred,
+                            event.readChangedAt,
+                            event.starredChangedAt,
                         )
                         // Its memberships again, for their positions: an entry new in this page
                         // (its new_entry, which has none, came first) wasn't here for them.
@@ -294,6 +297,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                             event.read,
                             event.starred,
                             event.readChangedAt,
+                            event.starredChangedAt,
                             event.subscriptionIds,
                             event.rankings,
                         )
@@ -321,28 +325,22 @@ internal class SyncWriter(private val driver: SqlDriver) {
     // ---- Outbox ----------------------------------------------------------
 
     /**
-     * Records a sent batch: the server's answer becomes the local server state, and each change is
-     * removed unless the user changed it again meanwhile. A null [response] means the server
-     * rejected the batch; the changes are dropped so one bad item can't stall the queue.
+     * Records a sent batch: the server's answer merges into the local server state (by change time,
+     * as everything the server reports does), and each change is removed unless the user changed it
+     * again meanwhile. A null [response] means the server rejected the batch; the changes are
+     * dropped so one bad item can't stall the queue.
      */
     fun commitSent(batch: List<Outbox_state>, response: BulkStateResponse?) = db.transaction {
-        if (response != null) {
-            val returned = response.entries.associateBy { it.id }
-            for (op in batch) {
-                val state = returned[op.entry_id]
-                if (state == null) {
-                    // No longer visible to the user (deleted, or unsubscribed
-                    // and unstarred): drop the local copy with the change.
-                    store.deleteEntry(op.entry_id)
-                } else {
-                    db.entryQueries.updateServerState(
-                        if (state.read) 1 else 0,
-                        if (state.starred) 1 else 0,
-                        state.readChangedAt?.let(::parseMillis),
-                        state.id,
-                    )
-                }
-            }
+        // One it leaves out is no longer visible to the user: the pull after the send reports it
+        // gone, in order with what a sync meanwhile may have brought back.
+        response?.entries?.forEach {
+            store.applyServerState(
+                it.id,
+                it.read,
+                it.starred,
+                it.readChangedAt,
+                it.starredChangedAt,
+            )
         }
         batch.forEach {
             db.outboxQueries.deleteStateIfUnchanged(
