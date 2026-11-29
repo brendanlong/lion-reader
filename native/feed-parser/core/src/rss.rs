@@ -542,4 +542,13 @@ mod tests {
         assert_eq!(feed.entries.len(), 1);
         assert_eq!(feed.title.as_deref(), Some("Feed"));
     }
+
+    #[test]
+    fn skips_a_doctype_internal_subset_with_gt_in_an_entity_value() {
+        let xml = r#"<!DOCTYPE rss [<!ENTITY a "x>"> <!ELEMENT x (#PCDATA)>]>
+          <rss version="2.0"><channel><title>Feed</title><item><title>a</title></item></channel></rss>"#;
+        let feed = parse_rss(xml, usize::MAX).unwrap();
+        assert_eq!(feed.title.as_deref(), Some("Feed"));
+        assert_eq!(feed.entries.len(), 1);
+    }
 }

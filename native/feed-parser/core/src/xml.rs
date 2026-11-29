@@ -88,25 +88,24 @@ pub fn run_sax<H: SaxHandler>(
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_ascii_lowercase();
+                let name = e.name().as_ref().to_ascii_lowercase();
                 let mut attrs = Vec::new();
                 for attr in e.attributes().with_checks(false) {
                     // A malformed attribute ends attribute processing for this
                     // tag (best-effort leniency; htmlparser2 never errored).
                     let Ok(attr) = attr else { break };
-                    let mut key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+                    let mut key = attr.key.as_ref().to_owned();
                     if lowercase_attr_names {
                         key = key.to_ascii_lowercase();
                     }
-                    let value =
-                        decode_xml_entities(&String::from_utf8_lossy(&attr.value)).into_owned();
+                    let value = decode_xml_entities(&attr.value).into_owned();
                     attrs.push((key, value));
                 }
                 handler.on_open(&name, &Attrs(attrs));
                 stack.push(name);
             }
             Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_ascii_lowercase();
+                let name = e.name().as_ref().to_ascii_lowercase();
                 if let Some(pos) = stack.iter().rposition(|open| *open == name) {
                     while stack.len() > pos {
                         // Unwrap can't fail: len > pos ≥ 0.
@@ -118,22 +117,11 @@ pub fn run_sax<H: SaxHandler>(
             }
             // Entity/character references are separate events; text between
             // them arrives literal, so no unescape pass is needed here.
-            Ok(Event::Text(t)) => match t.into_inner() {
-                std::borrow::Cow::Borrowed(bytes) => {
-                    handler.on_text(&String::from_utf8_lossy(bytes))
-                }
-                std::borrow::Cow::Owned(bytes) => handler.on_text(&String::from_utf8_lossy(&bytes)),
-            },
+            Ok(Event::Text(t)) => handler.on_text(&t),
             // CDATA stays literal — matching htmlparser2, where escaped HTML
             // in a CDATA body must not be entity-decoded a second time.
-            Ok(Event::CData(c)) => {
-                let bytes = c.into_inner();
-                handler.on_text(&String::from_utf8_lossy(&bytes));
-            }
-            Ok(Event::GeneralRef(r)) => {
-                let name = String::from_utf8_lossy(r.as_ref()).into_owned();
-                handler.on_text(&resolve_entity_ref(&name));
-            }
+            Ok(Event::CData(c)) => handler.on_text(&c),
+            Ok(Event::GeneralRef(r)) => handler.on_text(&resolve_entity_ref(&r)),
             Ok(Event::Eof) => {
                 close_open_elements(&mut stack, handler);
                 return Ok(());
