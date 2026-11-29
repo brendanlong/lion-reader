@@ -15,6 +15,7 @@
 //!   (unmatched/mismatched end tags, dangling `&`), because real-world feeds
 //!   contain unclosed elements.
 
+use quick_xml::errors::SyntaxError;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
@@ -128,9 +129,15 @@ pub fn run_sax<H: SaxHandler>(
             }
             // Declarations, processing instructions, comments, doctypes.
             Ok(_) => {}
-            // Every quick_xml SyntaxError means "input ended inside a
-            // construct" (unclosed comment/CDATA/DOCTYPE/PI/tag — see its
-            // variant docs). htmlparser2 never errored there: the unclosed
+            // quick-xml skips a DOCTYPE quote- and subset-aware, so a stray
+            // quote or a missing `]` runs it to end of input. Report that
+            // rather than return an empty feed that looks like a healthy one.
+            Err(quick_xml::Error::Syntax(SyntaxError::UnclosedDoctype)) => {
+                return Err("unclosed DOCTYPE".to_string());
+            }
+            // Every other quick_xml SyntaxError means "input ended inside a
+            // construct" (unclosed comment/CDATA/PI/tag — see its variant
+            // docs). htmlparser2 never errored there: the unclosed
             // construct swallowed the rest of the input and the parse ended
             // with whatever had been captured, so treat it as end-of-input.
             // Mid-document well-formedness errors still propagate; callers

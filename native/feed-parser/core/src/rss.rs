@@ -551,4 +551,17 @@ mod tests {
         assert_eq!(feed.title.as_deref(), Some("Feed"));
         assert_eq!(feed.entries.len(), 1);
     }
+
+    #[test]
+    fn rejects_an_unclosed_doctype_instead_of_returning_an_empty_feed() {
+        let item = r#"<rss version="2.0"><channel><title>Feed</title><item><title>a</title></item></channel></rss>"#;
+        for doctype in [
+            "<!DOCTYPE rss it's>",
+            r#"<!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" "http://my.netscape.com/publish/formats/rss-0.91.dtd>"#,
+            r#"<!DOCTYPE rss [<!ENTITY a "x">>"#,
+        ] {
+            let xml = format!(r#"<?xml version="1.0"?>{doctype}{item}"#);
+            assert!(parse_rss(&xml, usize::MAX).is_err(), "{xml}");
+        }
+    }
 }
