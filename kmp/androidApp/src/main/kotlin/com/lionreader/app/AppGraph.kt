@@ -100,7 +100,9 @@ class AppGraph(
             http,
             BuildConfig.SIGN_IN_CALLBACK_PATH,
             allowHttp = BuildConfig.DEBUG,
-            retention = { currentSettings.value.retention },
+            // As stored, not currentSettings' defaults before the store has answered: a sync at
+            // start-up would drop what a longer window keeps.
+            retention = { settings.settings.first().retention },
             io = Dispatchers.IO,
             // Narration may be reading the account's articles, with cloud voices on whoever's
             // tokens are in now.

@@ -17,6 +17,9 @@ private const val RECENTLY_READ_KEY = "recently_read_seen"
 private const val COLLECTIONS_LISTED_KEY = "collections_listed"
 private const val SCORES_LISTED_KEY = "scores_listed"
 private const val SAVED_SERVER_ID_KEY = "saved_subscription_id"
+private const val WINDOW_LISTED_DAYS_KEY = "window_listed_days"
+private const val WINDOW_LIST_CURSOR_KEY = "window_list_cursor"
+private const val STARRED_AND_SAVED_LISTED_KEY = "starred_and_saved_listed"
 
 /**
  * The id the device keeps the user's Saved subscription under (in `subscription_entry`), whatever
@@ -50,6 +53,33 @@ internal class LocalStore(val db: LionReaderDatabase) {
         set(value) {
             if (value != null) meta.upsert(RECENTLY_READ_KEY, "$value")
             else meta.delete(RECENTLY_READ_KEY)
+        }
+
+    /**
+     * How many days back the device last listed the window's entries (SyncEngine.listWindow); null
+     * before it has finished a listing.
+     */
+    var windowListedDays: Int?
+        get() = meta.selectValue(WINDOW_LISTED_DAYS_KEY).executeAsOneOrNull()?.toInt()
+        set(value) {
+            if (value != null) meta.upsert(WINDOW_LISTED_DAYS_KEY, "$value")
+            else meta.delete(WINDOW_LISTED_DAYS_KEY)
+        }
+
+    /** Where an unfinished listing goes on from; null to start from the newest. */
+    var windowListCursor: String?
+        get() = meta.selectValue(WINDOW_LIST_CURSOR_KEY).executeAsOneOrNull()
+        set(value) {
+            if (value != null) meta.upsert(WINDOW_LIST_CURSOR_KEY, value)
+            else meta.delete(WINDOW_LIST_CURSOR_KEY)
+        }
+
+    /** Whether every starred and Saved entry has been listed since the database was cleared. */
+    var starredAndSavedListed: Boolean
+        get() = meta.selectValue(STARRED_AND_SAVED_LISTED_KEY).executeAsOneOrNull() != null
+        set(value) {
+            if (value) meta.upsert(STARRED_AND_SAVED_LISTED_KEY, "1")
+            else meta.delete(STARRED_AND_SAVED_LISTED_KEY)
         }
 
     /** Whether every collection's articles have been listed since the database was cleared. */

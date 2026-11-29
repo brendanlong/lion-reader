@@ -87,6 +87,31 @@ internal class SyncWriter(private val driver: SqlDriver) {
         items.forEach(store::upsertEntry)
     }
 
+    val windowListedDays: Int?
+        get() = store.windowListedDays
+
+    val windowListCursor: String?
+        get() = store.windowListCursor
+
+    /** Saves a page of the window's entries, and where the listing goes on from. */
+    fun saveWindowPage(items: List<EntryListItem>, next: String?) = db.transaction {
+        items.forEach(store::upsertEntry)
+        store.windowListCursor = next
+    }
+
+    fun finishWindowListing(days: Int) = db.transaction {
+        store.windowListedDays = days
+        store.windowListCursor = null
+    }
+
+    /** Recently Read is fetched again, back to the window's start. */
+    fun refetchRecentlyRead() = db.transaction { store.recentlyReadSeen = null }
+
+    val starredAndSavedListed: Boolean
+        get() = store.starredAndSavedListed
+
+    fun finishStarredAndSaved() = db.transaction { store.starredAndSavedListed = true }
+
     val collectionsListed: Boolean
         get() = store.collectionsListed
 
@@ -441,8 +466,15 @@ internal class SyncWriter(private val driver: SqlDriver) {
 
     fun hasBody(entryId: String): Boolean = db.bodyQueries.exists(entryId).executeAsOne() > 0
 
+    /**
+     * Applies retention. A listing of the window ([SyncEngine.listWindow]) holds only as far as
+     * this keeps: it records the window it applied as the one listed, and an unfinished listing's
+     * cursor is past entries it may drop, so it goes.
+     */
     fun evict(policy: RetentionPolicy, now: Long) {
         db.transaction {
+            store.windowListedDays?.let { store.windowListedDays = minOf(it, policy.windowDays) }
+            store.windowListCursor = null
             db.entryQueries.evictOutsideWindow(now - policy.windowMillis)
             db.entryQueries.evictBeyondCount(policy.maxReadEntries.toLong())
             db.subscriptionEntryQueries.pruneOrphans()

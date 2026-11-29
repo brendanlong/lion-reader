@@ -44,7 +44,7 @@ internal constructor(
     val connection: ServerConnection,
     confirmed: Boolean,
     driver: SqlDriver,
-    retention: () -> RetentionPolicy,
+    retention: suspend () -> RetentionPolicy,
     private val io: CoroutineDispatcher,
     now: () -> Long,
     onLocalChange: () -> Unit,

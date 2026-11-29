@@ -39,7 +39,7 @@ class SyncEngine(
     private val api: LionReaderApi,
     driver: SqlDriver,
     private val now: () -> Long,
-    private val policy: () -> RetentionPolicy,
+    private val policy: suspend () -> RetentionPolicy,
 ) {
     private val writer = SyncWriter(driver)
     private val outboxQueries = LionReaderDatabase(driver).outboxQueries
@@ -73,8 +73,10 @@ class SyncEngine(
                 } else {
                     if (!writer.collectionsListed) listCollections(listSubscriptions())
                     if (!writer.scoresListed) listScores()
+                    if (!writer.starredAndSavedListed) listStarredAndSaved()
                 }
                 pull()
+                listWindow()
                 refreshRecentlyRead(policy())
                 writer.evict(policy(), now())
             }
@@ -169,39 +171,82 @@ class SyncEngine(
     // ---- Pull ------------------------------------------------------------
 
     /**
-     * The first download, newest first, saved page by page so the lists fill in while older entries
-     * are still arriving. Its start cursors are kept until it finishes, so an interrupted bootstrap
-     * resumes (re-listing the pages, which is idempotent) instead of starting over.
+     * The first download, saved page by page so the lists fill in while older entries are still
+     * arriving: the window newest first, then collections, then every starred and Saved entry
+     * (retention keeps those whatever their age). Its start cursors are kept until it finishes, so
+     * an interrupted bootstrap resumes (re-listing the pages, which is idempotent) instead of
+     * starting over.
      */
     private suspend fun bootstrap() {
         // Cursors first: anything that changes during the download is replayed
         // by the next pull, which is harmless.
         val start =
             writer.bootstrapCursors ?: api.syncChanges(null).cursors.also(writer::startBootstrap)
-        val policy = policy()
-        val windowStart = now() - policy.windowMillis
 
         val subscriptions = listSubscriptions()
         writer.saveTags(api.listTags())
+        listWindow()
         listCollections(subscriptions)
+        listStarredAndSaved()
 
-        for (filter in ListFilter.entries) {
+        writer.finishBootstrap(start)
+    }
+
+    /**
+     * Every starred and Saved entry, which retention keeps whatever their age. Done once per
+     * database (a bootstrap, or the first sync of one whose bootstrap listed only some); after that
+     * pulls bring each change.
+     */
+    private suspend fun listStarredAndSaved() {
+        for (filter in listOf(ListFilter.STARRED, ListFilter.SAVED)) {
             var cursor: String? = null
-            var fetched = 0
             do {
                 val page = api.listEntries(filter, cursor)
                 writer.saveEntries(page.items)
-                fetched += page.items.size
                 cursor = page.nextCursor
-                val pastWindow =
-                    filter == ListFilter.ALL &&
-                        page.items.lastOrNull()?.let {
-                            parseMillis(it.publishedAt ?: it.fetchedAt) < windowStart
-                        } == true
-            } while (cursor != null && fetched < policy.bootstrapMaxEntries && !pastWindow)
+            } while (cursor != null)
         }
+        writer.finishStarredAndSaved()
+    }
 
-        writer.finishBootstrap(start)
+    /**
+     * Lists the window's entries, newest first: the first time, and again when the window grows
+     * (pulls bring new entries; retention keeps dropping the oldest, so a longer window lists from
+     * the top rather than from where the last listing stopped). Each page saves its cursor, so an
+     * interrupted listing resumes, and reads the window again, so one the user shortens meanwhile
+     * stops sooner. Recently Read is fetched back to the window's start too, for older entries read
+     * within it. Retention then drops read ones past its count.
+     */
+    private suspend fun listWindow() {
+        var policy = policy()
+        val listedDays = writer.windowListedDays
+        if (listedDays != null && policy.windowDays <= listedDays) return
+        writer.refetchRecentlyRead()
+        var cursor = writer.windowListCursor
+        var startedOver = false
+        while (true) {
+            val page =
+                try {
+                    api.listEntries(ListFilter.ALL, cursor)
+                } catch (e: ApiException) {
+                    // A cursor kept from an older app or server it may not understand: start over.
+                    if (cursor == null || startedOver || e.failure() !is ApiFailure.Invalid) throw e
+                    startedOver = true
+                    cursor = null
+                    writer.saveWindowPage(emptyList(), null)
+                    continue
+                }
+            cursor = page.nextCursor
+            writer.saveWindowPage(page.items, cursor)
+            policy = policy()
+            val windowStart = now() - policy.windowMillis
+            val pastWindow =
+                page.items.lastOrNull()?.let {
+                    parseMillis(it.publishedAt ?: it.fetchedAt) < windowStart
+                } == true
+            if (cursor == null || pastWindow) break
+        }
+        writer.finishWindowListing(policy.windowDays)
     }
 
     private suspend fun listSubscriptions(): List<Subscription> {
@@ -259,8 +304,8 @@ class SyncEngine(
     /**
      * The server's Recently Read. The web marks an entry read again whenever it's opened, which
      * moves it there without counting as a change to sync (#1118), so every sync pages through it
-     * until what it had seen last time: the first sync, back through the retention window. Never
-     * more than retention keeps.
+     * until what it had seen last time; after a listing of the window ([listWindow]), back through
+     * the window. Never more than retention keeps.
      */
     private suspend fun refreshRecentlyRead(policy: RetentionPolicy) {
         val windowStart = now() - policy.windowMillis
