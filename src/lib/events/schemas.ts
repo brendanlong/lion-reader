@@ -54,6 +54,8 @@ export const newEntryListDataSchema = entryMetadataSchema.extend({
   // When read state last changed (Recently Read's order), with read/starred on
   // the catch-up path; null if it never has.
   readChangedAt: z.string().nullable().optional(),
+  // When starred state last changed, with read/starred on the catch-up path.
+  starredChangedAt: z.string().optional(),
   // The entry's own updated_at, when the event's `updatedAt` may be its user
   // state's (see `EntryRow.entryUpdatedAt`). Absent from a live new_entry,
   // whose `updatedAt` is already the entry's.
@@ -88,7 +90,12 @@ export interface NewEntryListDataSource {
 export function toNewEntryListData(
   entry: NewEntryListDataSource,
   feedTitle: string | null,
-  state?: { read: boolean; starred: boolean; readChangedAt?: Date | null }
+  state?: {
+    read: boolean;
+    starred: boolean;
+    readChangedAt?: Date | null;
+    starredChangedAt?: Date;
+  }
 ): NewEntryListData {
   return {
     type: entry.type,
@@ -108,6 +115,9 @@ export function toNewEntryListData(
           ...(state.readChangedAt !== undefined
             ? { readChangedAt: state.readChangedAt?.toISOString() ?? null }
             : {}),
+          ...(state.starredChangedAt && {
+            starredChangedAt: state.starredChangedAt.toISOString(),
+          }),
         }
       : {}),
   };
@@ -325,6 +335,8 @@ export const entryStateChangedEventSchema = z.object({
   // When read state last changed (Recently Read's order); null if it never
   // has. Set by the sync.events catch-up path; absent on the live SSE path.
   readChangedAt: z.string().nullable().optional(),
+  // When starred state last changed; like readChangedAt, catch-up path only.
+  starredChangedAt: z.string().optional(),
   // Absolute unread counts from the server. The client sets these directly
   // instead of estimating deltas from cached state.
   counts: unreadCountsSchema,

@@ -78,6 +78,7 @@ export interface ChangedEntryRow extends NewEntryListDataSource {
   read: boolean;
   starred: boolean;
   readChangedAt: Date | null;
+  starredChangedAt: Date;
   subscriptionId: string | null;
   /** Every active subscription holding the entry (#1846). */
   subscriptionIds: string[];
@@ -118,6 +119,7 @@ export function entryRowToSyncEvents(
       read: row.read,
       starred: row.starred,
       readChangedAt: row.readChangedAt,
+      starredChangedAt: row.starredChangedAt,
     });
     if (announcement) {
       events.push({
@@ -150,6 +152,7 @@ export function entryRowToSyncEvents(
       read: row.read,
       starred: row.starred,
       readChangedAt: row.readChangedAt?.toISOString() ?? null,
+      starredChangedAt: row.starredChangedAt.toISOString(),
       counts: counts.stateChanged,
       subscriptionIds: row.subscriptionIds,
       tagLists: row.tagLists,

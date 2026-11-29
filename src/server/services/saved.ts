@@ -501,6 +501,8 @@ async function selectInsertedSavedArticle(
       entry: toNewEntryListData(entry, SAVED_ARTICLES_TITLE, {
         read: userState.read,
         starred: userState.starred,
+        readChangedAt: userState.readChangedAt,
+        starredChangedAt: userState.starredChangedAt,
       }),
     },
   };

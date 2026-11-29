@@ -5843,6 +5843,9 @@
                               "null"
                             ]
                           },
+                          "starredChangedAt": {
+                            "type": "string"
+                          },
                           "score": {
                             "type": [
                               "number",
@@ -5884,6 +5887,7 @@
                           "read",
                           "starred",
                           "readChangedAt",
+                          "starredChangedAt",
                           "score",
                           "updatedAt",
                           "entryUpdatedAt",
@@ -6290,6 +6294,9 @@
                             "null"
                           ]
                         },
+                        "starredChangedAt": {
+                          "type": "string"
+                        },
                         "score": {
                           "type": [
                             "number",
@@ -6384,6 +6391,7 @@
                         "read",
                         "starred",
                         "readChangedAt",
+                        "starredChangedAt",
                         "score",
                         "updatedAt",
                         "entryUpdatedAt",
@@ -6610,6 +6618,9 @@
                               "null"
                             ]
                           },
+                          "starredChangedAt": {
+                            "type": "string"
+                          },
                           "score": {
                             "type": [
                               "number",
@@ -6710,6 +6721,7 @@
                           "read",
                           "starred",
                           "readChangedAt",
+                          "starredChangedAt",
                           "score",
                           "updatedAt",
                           "entryUpdatedAt",
@@ -6927,6 +6939,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "starredChangedAt": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -6940,7 +6955,8 @@
                           "score",
                           "type",
                           "updatedAt",
-                          "readChangedAt"
+                          "readChangedAt",
+                          "starredChangedAt"
                         ],
                         "additionalProperties": false
                       }
@@ -7728,6 +7744,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "starredChangedAt": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -7741,7 +7760,8 @@
                           "score",
                           "type",
                           "updatedAt",
-                          "readChangedAt"
+                          "readChangedAt",
+                          "starredChangedAt"
                         ],
                         "additionalProperties": false
                       }
@@ -8188,6 +8208,9 @@
                             "null"
                           ]
                         },
+                        "starredChangedAt": {
+                          "type": "string"
+                        },
                         "score": {
                           "type": [
                             "number",
@@ -8282,6 +8305,7 @@
                         "read",
                         "starred",
                         "readChangedAt",
+                        "starredChangedAt",
                         "score",
                         "updatedAt",
                         "entryUpdatedAt",
@@ -11533,6 +11557,9 @@
                                 "null"
                               ]
                             },
+                            "starredChangedAt": {
+                              "type": "string"
+                            },
                             "entryUpdatedAt": {
                               "type": "string"
                             }
@@ -14334,6 +14361,9 @@
                                       "null"
                                     ]
                                   },
+                                  "starredChangedAt": {
+                                    "type": "string"
+                                  },
                                   "entryUpdatedAt": {
                                     "type": "string"
                                   }
@@ -14465,6 +14495,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "starredChangedAt": {
+                                "type": "string"
                               },
                               "counts": {
                                 "type": "object",
@@ -14655,6 +14688,9 @@
                                       "string",
                                       "null"
                                     ]
+                                  },
+                                  "starredChangedAt": {
+                                    "type": "string"
                                   },
                                   "entryUpdatedAt": {
                                     "type": "string"

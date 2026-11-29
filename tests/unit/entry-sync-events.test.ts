@@ -35,6 +35,7 @@ function row(overrides: Partial<ChangedEntryRow> = {}): ChangedEntryRow {
     read: false,
     starred: false,
     readChangedAt: null,
+    starredChangedAt: new Date("2026-10-01T11:45:00.000Z"),
     subscriptionId: "sub-1",
     subscriptionIds: ["sub-1"],
     tagLists: { tagIds: [], uncategorized: false },
@@ -79,6 +80,7 @@ describe("entryRowToSyncEvents", () => {
         read: false,
         starred: true,
         readChangedAt: null,
+        starredChangedAt: "2026-10-01T11:45:00.000Z",
       },
       counts,
     });
@@ -148,6 +150,7 @@ describe("entryRowToSyncEvents", () => {
       read: false,
       starred: false,
       readChangedAt: null,
+      starredChangedAt: "2026-10-01T11:45:00.000Z",
     });
   });
 });

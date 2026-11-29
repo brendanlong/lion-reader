@@ -537,6 +537,8 @@ describe("sync.changes", () => {
       })
     ).json();
     expect(new Date(marked.entries[0].readChangedAt).toISOString()).toBe(changedAt);
+    // Read back through mark-read's own query, not the star write's.
+    expect(marked.entries[0].starredChangedAt).toEqual(expect.any(String));
 
     const delta = await (
       await rest(token, "GET", `/sync/changes?${new URLSearchParams(bootstrap.cursors)}`)
@@ -553,6 +555,38 @@ describe("sync.changes", () => {
 
     const batch = await (await rest(token, "POST", "/entries/batch", { ids: [existing] })).json();
     expect(new Date(batch.entries[0].readChangedAt).toISOString()).toBe(changedAt);
+  });
+
+  it("tells the app when starred state changed, in sync and every entry read", async () => {
+    const userId = await createUser();
+    const token = await appToken(userId);
+    const [existing] = await subscribedEntries(userId, 1);
+    const bootstrap = await (await rest(token, "GET", "/sync/changes")).json();
+
+    // After the entry's row exists: its starred watermark starts at its creation.
+    const changedAt = new Date().toISOString();
+    const starred = await (
+      await rest(token, "POST", "/entries/starred", {
+        entries: [{ id: existing, changedAt }],
+        starred: true,
+      })
+    ).json();
+    expect(new Date(starred.entries[0].starredChangedAt).toISOString()).toBe(changedAt);
+
+    const delta = await (
+      await rest(token, "GET", `/sync/changes?${new URLSearchParams(bootstrap.cursors)}`)
+    ).json();
+    const state = delta.events.find(
+      (e: { type: string; entryId?: string }) =>
+        e.type === "entry_state_changed" && e.entryId === existing
+    );
+    expect(new Date(state.starredChangedAt).toISOString()).toBe(changedAt);
+
+    const list = await (await rest(token, "GET", "/entries?starredOnly=true")).json();
+    expect(new Date(list.items[0].starredChangedAt).toISOString()).toBe(changedAt);
+
+    const batch = await (await rest(token, "POST", "/entries/batch", { ids: [existing] })).json();
+    expect(new Date(batch.entries[0].starredChangedAt).toISOString()).toBe(changedAt);
   });
 
   it("reports deleted saved articles as tombstones", async () => {
