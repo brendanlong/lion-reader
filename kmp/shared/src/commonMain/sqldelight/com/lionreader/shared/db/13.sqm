@@ -1,0 +1,3 @@
+-- The server's starred change time, so its starred state merges with the
+-- device's by change time as read state does (applyServerState).
+ALTER TABLE entry ADD COLUMN starred_changed_at INTEGER;

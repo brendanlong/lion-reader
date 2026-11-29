@@ -116,6 +116,12 @@ class FakeServer {
     /** Runs while a body fetch for these ids is in flight (before the server answers). */
     var duringBatch: (suspend (List<String>) -> Unit)? = null
 
+    /**
+     * Runs once a `GET /entries` page has been read from the server's state, before it's answered:
+     * what changes meanwhile isn't on it.
+     */
+    var afterEntryPage: (suspend () -> Unit)? = null
+
     /** Runs while a page of Recently Read is in flight (before the server answers). */
     var duringRecentlyRead: (suspend () -> Unit)? = null
 
@@ -313,7 +319,9 @@ class FakeServer {
                     else if (byDate)
                         page.last().let { "${it.publishedAt ?: it.fetchedAt}|${it.id}" }
                     else ((cursor?.toInt() ?: 0) + limit).toString()
-                json(EntryListPage.serializer(), EntryListPage(page.map { it.listItem() }, next))
+                val answer = EntryListPage(page.map { it.listItem() }, next)
+                afterEntryPage?.invoke()
+                json(EntryListPage.serializer(), answer)
             }
             path == "/entries/batch" && batchFailure != null -> {
                 val status = batchFailure!!
@@ -381,7 +389,10 @@ class FakeServer {
             path == "/entries/starred" -> {
                 val body = body(request, SetStarredRequest.serializer())
                 starRequests += body
-                stateWrite(body.entries.map { it.id }) { it.copy(starred = body.starred) }
+                val times = body.entries.associate { it.id to it.changedAt }
+                stateWrite(body.entries.map { it.id }) {
+                    it.copy(starred = body.starred, starredChangedAt = times[it.id])
+                }
             }
             path == "/subscriptions" ->
                 json(
@@ -426,6 +437,7 @@ class FakeServer {
                                 it.read,
                                 it.starred,
                                 it.readChangedAt,
+                                it.starredChangedAt,
                             )
                         }
                 json(BulkStateResponse.serializer(), BulkStateResponse(states))
@@ -470,6 +482,7 @@ fun FullEntry.listItem() =
         feedTitle = feedTitle,
         siteName = siteName,
         readChangedAt = readChangedAt,
+        starredChangedAt = starredChangedAt,
         score = score,
         positions = positions,
     )

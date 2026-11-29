@@ -101,9 +101,6 @@ class HomeScreenTest {
             null,
             0,
             sortAt,
-            if (read) 1 else 0,
-            starredFlag,
-            null,
             id,
         )
         subscription?.let { db.subscriptionEntryQueries.insertIgnore(it, id) }

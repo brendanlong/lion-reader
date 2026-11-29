@@ -204,6 +204,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                 entry.read,
                 entry.starred,
                 entry.readChangedAt,
+                entry.starredChangedAt,
                 entry.subscriptionIds,
                 entry.rankings,
             )
@@ -238,6 +239,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                         entry.read ?: false,
                         entry.starred ?: false,
                         entry.readChangedAt,
+                        entry.starredChangedAt,
                         event.subscriptionIds,
                         // A new entry has none yet; one already here keeps its own.
                         rankings = null,
@@ -265,11 +267,12 @@ internal class SyncWriter(private val driver: SqlDriver) {
                 val entry = event.entry
                 when {
                     store.entryExists(event.entryId) -> {
-                        db.entryQueries.updateServerState(
-                            if (event.read) 1 else 0,
-                            if (event.starred) 1 else 0,
-                            event.readChangedAt?.let(::parseMillis),
+                        store.applyServerState(
                             event.entryId,
+                            event.read,
+                            event.starred,
+                            event.readChangedAt,
+                            event.starredChangedAt,
                         )
                         // Its memberships again, for their positions: an entry new in this page
                         // (its new_entry, which has none, came first) wasn't here for them.
@@ -294,6 +297,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                             event.read,
                             event.starred,
                             event.readChangedAt,
+                            event.starredChangedAt,
                             event.subscriptionIds,
                             event.rankings,
                         )
@@ -321,9 +325,10 @@ internal class SyncWriter(private val driver: SqlDriver) {
     // ---- Outbox ----------------------------------------------------------
 
     /**
-     * Records a sent batch: the server's answer becomes the local server state, and each change is
-     * removed unless the user changed it again meanwhile. A null [response] means the server
-     * rejected the batch; the changes are dropped so one bad item can't stall the queue.
+     * Records a sent batch: the server's answer merges into the local server state (by change time,
+     * as everything the server reports does), and each change is removed unless the user changed it
+     * again meanwhile. A null [response] means the server rejected the batch; the changes are
+     * dropped so one bad item can't stall the queue.
      */
     fun commitSent(batch: List<Outbox_state>, response: BulkStateResponse?) = db.transaction {
         if (response != null) {
@@ -335,11 +340,12 @@ internal class SyncWriter(private val driver: SqlDriver) {
                     // and unstarred): drop the local copy with the change.
                     store.deleteEntry(op.entry_id)
                 } else {
-                    db.entryQueries.updateServerState(
-                        if (state.read) 1 else 0,
-                        if (state.starred) 1 else 0,
-                        state.readChangedAt?.let(::parseMillis),
+                    store.applyServerState(
                         state.id,
+                        state.read,
+                        state.starred,
+                        state.readChangedAt,
+                        state.starredChangedAt,
                     )
                 }
             }

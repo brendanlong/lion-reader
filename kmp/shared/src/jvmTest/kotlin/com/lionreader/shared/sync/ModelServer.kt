@@ -396,6 +396,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
                             e.read,
                             e.starred,
                             e.readChangedAt?.let { e.time(it) },
+                            e.time(e.starredChangedAt),
                             e.memberships,
                             e.origin,
                             if (e.read) null else e.eventEntry(),
@@ -507,6 +508,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
                         it.read,
                         it.starred,
                         it.readChangedAt?.let { t -> it.time(t) },
+                        it.time(it.starredChangedAt),
                     )
                 }
         return encode(
@@ -526,6 +528,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
             read = read,
             starred = starred,
             readChangedAt = readChangedAt?.let { time(it) },
+            starredChangedAt = time(starredChangedAt),
         )
 
     private fun Entry.listItem() =
@@ -540,6 +543,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
             read = read,
             starred = starred,
             readChangedAt = readChangedAt?.let { time(it) },
+            starredChangedAt = time(starredChangedAt),
             score = score,
             positions = positions.toMap(),
         )
@@ -557,6 +561,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
             starred = starred,
             content = content,
             readChangedAt = readChangedAt?.let { time(it) },
+            starredChangedAt = time(starredChangedAt),
             score = score,
             positions = positions.toMap(),
         )

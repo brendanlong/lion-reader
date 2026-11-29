@@ -766,6 +766,28 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aChangeSentWhileAListPageIsInFlightOutlastsThePage() = runTest {
+        policy = RetentionPolicy(windowDays = 30)
+        server.subscriptions += subscription("sub-1")
+        serve(entry("a").copy(starredChangedAt = minutesAgo(60)))
+        engine.sync(downloadContent = false)
+        // A listing's page, read from the server before the user stars "a" and saved after the
+        // star was sent: unstarred, as of before. (A star, as nothing else in the sync lists it
+        // again; a read would come back through Recently Read.)
+        server.afterEntryPage = {
+            server.afterEntryPage = null
+            reader.setStarred("a", true)
+            engine.flushOutbox()
+        }
+        policy = RetentionPolicy(windowDays = 365)
+
+        engine.sync(downloadContent = false)
+
+        assertEquals(1, server.starRequests.size)
+        assertTrue(reader.entry("a").first()!!.starred)
+    }
+
+    @Test
     fun noLimitKeepsAnyArticle() = runTest {
         policy = RetentionPolicy(windowDays = NO_LIMIT)
         server.subscriptions += subscription("sub-1")

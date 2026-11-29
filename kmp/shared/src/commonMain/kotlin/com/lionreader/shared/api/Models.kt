@@ -36,6 +36,7 @@ data class EntryListItem(
     val siteName: String? = null,
     /** When read state last changed; null if it never has. */
     val readChangedAt: String? = null,
+    val starredChangedAt: String? = null,
     /** The user's score for it, higher first (#2064); see [rankings]. */
     val score: Double? = null,
     /** Its position in each of [subscriptionIds] that gives it one, lower first; see [rankings]. */
@@ -68,6 +69,7 @@ data class FullEntry(
     /** The sanitized body the web's entry view shows by default; null when there's none. */
     val content: String?,
     val readChangedAt: String? = null,
+    val starredChangedAt: String? = null,
     /** As [EntryListItem.score]. */
     val score: Double? = null,
     /** As [EntryListItem.positions]. */
@@ -119,6 +121,7 @@ data class EntryState(
     val read: Boolean,
     val starred: Boolean,
     val readChangedAt: String? = null,
+    val starredChangedAt: String? = null,
 )
 
 @Serializable data class BulkStateResponse(val entries: List<EntryState>)
@@ -193,6 +196,7 @@ data class EventEntry(
     val read: Boolean? = null,
     val starred: Boolean? = null,
     val readChangedAt: String? = null,
+    val starredChangedAt: String? = null,
 )
 
 @Serializable
@@ -230,6 +234,7 @@ sealed interface SyncEvent {
         val read: Boolean,
         val starred: Boolean,
         val readChangedAt: String? = null,
+        val starredChangedAt: String? = null,
         /** As [EntryListItem.subscriptionIds]; sent with or without [entry]. */
         val subscriptionIds: List<String>,
         val subscriptionId: String? = null,
