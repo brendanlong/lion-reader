@@ -9,6 +9,7 @@ import { createTRPCRouter, createCallerFactory } from "./trpc";
 import { adminRouter } from "./routers/admin";
 import { apiTokensRouter } from "./routers/api-tokens";
 import { authRouter } from "./routers/auth";
+import { billingRouter } from "./routers/billing";
 import { usersRouter } from "./routers/users";
 import { subscriptionsRouter } from "./routers/subscriptions";
 import { entriesRouter } from "./routers/entries";
@@ -34,6 +35,7 @@ export const appRouter = createTRPCRouter({
   admin: adminRouter,
   apiTokens: apiTokensRouter,
   auth: authRouter,
+  billing: billingRouter,
   users: usersRouter,
   subscriptions: subscriptionsRouter,
   entries: entriesRouter,

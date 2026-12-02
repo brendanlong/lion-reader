@@ -67,6 +67,8 @@ const errorCodeToTRPCCode = {
   AI_PROVIDER_REJECTED: "BAD_REQUEST",
   AI_PROVIDER_KEY_UNREADABLE: "BAD_REQUEST",
   AI_NOT_CONFIGURED: "PRECONDITION_FAILED",
+  BILLING_NOT_CONFIGURED: "PRECONDITION_FAILED",
+  ALREADY_SUBSCRIBED: "CONFLICT",
 } as const satisfies Record<string, TRPCError["code"]>;
 
 type ErrorCode = keyof typeof errorCodeToTRPCCode;
@@ -203,6 +205,15 @@ export const errors = {
     createError(
       "NOT_IN_PLAN",
       `Your plan doesn't include ${quotaName} on Lion Reader's keys. Add your own API key in Settings to use it.`
+    ),
+
+  billingNotConfigured: () =>
+    createError("BILLING_NOT_CONFIGURED", "Paid plans aren't available on this server"),
+
+  alreadySubscribed: () =>
+    createError(
+      "ALREADY_SUBSCRIBED",
+      "You already pay for a plan. Change it under Manage billing in Settings."
     ),
 
   serverBusy: (work: string) =>

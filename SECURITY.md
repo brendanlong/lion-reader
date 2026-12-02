@@ -255,10 +255,16 @@ fetches user-influenced URLs and must never be usable to reach internal services
 ## 9. Webhooks & admin
 
 **Code:** `src/server/email/mailgun.ts`, `src/app/api/webhooks/email/mailgun/`,
-`src/app/(spa)/admin/`
+`src/server/services/billing.ts`, `src/app/api/webhooks/stripe/`, `src/app/(spa)/admin/`
 
 - Mailgun webhook: HMAC-SHA256 signature + timestamp freshness + Redis nonce replay
   protection. Keep all three.
+- Stripe webhook: `constructEvent` checks the signature and timestamp. It needs no
+  nonce because the handler takes only the customer id from the event and re-reads
+  that customer's subscriptions from Stripe, so a replay changes nothing. **Never
+  set a plan from an event's payload.** A Stripe customer maps to exactly one user
+  (`users.stripe_customer_id` is unique), and Checkout and the portal are only ever
+  opened for the signed-in user's own customer.
 - **Admin authorization is checked server-side on every admin procedure**
   (`adminProcedure`), never only in the UI.
 - Post-auth redirect targets from query params go through `safeRedirectPath`

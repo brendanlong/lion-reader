@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger";
 import { retryDeadlocks } from "@/server/db/errors";
 import { enqueueFullContentArchiveDeletion } from "./full-content-archive";
 import { enqueueStoredObjectsDeletion, userObjectsPrefix } from "./stored-objects";
+import { deleteStripeCustomer } from "./billing";
 
 /**
  * Deletes a user account and all associated data.
@@ -19,6 +20,9 @@ import { enqueueStoredObjectsDeletion, userObjectsPrefix } from "./stored-object
  * Most user data is deleted automatically via CASCADE foreign keys when the
  * user row is deleted. This function also cleans up orphaned feeds and entries
  * that are no longer referenced by any other user.
+ *
+ * The user's Stripe customer is deleted first, cancelling what they pay for,
+ * so a failure there leaves the account intact rather than still billed.
  *
  * Orphan cleanup:
  * - Web feeds the user subscribed to that no other user subscribes to or
@@ -37,6 +41,7 @@ import { enqueueStoredObjectsDeletion, userObjectsPrefix } from "./stored-object
  * @param userId - The user ID to delete
  */
 export async function deleteUser(db: Database, userId: string): Promise<void> {
+  await deleteStripeCustomer(db, userId);
   await retryDeadlocks(
     () => deleteUserOnce(db, userId),
     (attempt) => logger.warn("Account deletion lost a deadlock; retrying", { userId, attempt })

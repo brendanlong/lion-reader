@@ -1,0 +1,362 @@
+/**
+ * Integration tests for paid plans through Stripe (`services/billing.ts`),
+ * against a fake Stripe API: buying a plan, the webhook that syncs what a user
+ * pays for, how that combines with an admin's grant, and account deletion.
+ */
+
+import { createServer, type Server } from "node:http";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import Stripe from "stripe";
+import { db } from "../../src/server/db";
+import { users } from "../../src/server/db/schema";
+import { createCaller } from "../../src/server/trpc/root";
+import { getAppErrorCode } from "../../src/server/errors";
+import { getUserPlanAccess, setUserPlan } from "../../src/server/services/plans";
+import { deleteUser } from "../../src/server/services/users";
+import { POST } from "../../src/app/api/webhooks/stripe/route";
+import { createAuthContext, createTestUser } from "./helpers";
+
+const WEBHOOK_SECRET = "whsec_test";
+
+interface FakeSubscription {
+  id: string;
+  status: Stripe.Subscription.Status;
+  lookupKey: string;
+}
+
+/** What the fake Stripe holds and saw. */
+const stripeState = {
+  customers: new Map<string, { email: string; idempotencyKey: string | undefined }>(),
+  subscriptions: new Map<string, FakeSubscription[]>(),
+  deletedCustomers: [] as string[],
+  checkoutRequests: [] as URLSearchParams[],
+};
+
+const PRICES = [
+  { id: "price_monthly", lookup_key: "paid_monthly", unit_amount: 600, interval: "month" },
+  { id: "price_annual", lookup_key: "paid_annual", unit_amount: 6000, interval: "year" },
+];
+
+function priceObject(price: (typeof PRICES)[number]) {
+  return {
+    id: price.id,
+    object: "price",
+    active: true,
+    currency: "usd",
+    lookup_key: price.lookup_key,
+    unit_amount: price.unit_amount,
+    recurring: { interval: price.interval },
+  };
+}
+
+function list(data: unknown[], url: string) {
+  return { object: "list", data, has_more: false, url };
+}
+
+let server: Server;
+
+function handle(method: string, path: string, params: URLSearchParams, headers: Headers) {
+  if (method === "GET" && path === "/v1/prices") {
+    const keys = [...params.entries()]
+      .filter(([key]) => key.startsWith("lookup_keys"))
+      .map(([, value]) => value);
+    return list(PRICES.filter((price) => keys.includes(price.lookup_key)).map(priceObject), path);
+  }
+  if (method === "POST" && path === "/v1/customers") {
+    const idempotencyKey = headers.get("idempotency-key") ?? undefined;
+    for (const [id, customer] of stripeState.customers) {
+      if (idempotencyKey && customer.idempotencyKey === idempotencyKey) {
+        return { id, object: "customer" };
+      }
+    }
+    const id = `cus_${stripeState.customers.size + 1}_${Date.now()}`;
+    stripeState.customers.set(id, { email: params.get("email") ?? "", idempotencyKey });
+    return { id, object: "customer" };
+  }
+  const deleted = method === "DELETE" && path.match(/^\/v1\/customers\/(.+)$/);
+  if (deleted) {
+    const id = deleted[1];
+    if (!stripeState.customers.delete(id)) return null;
+    stripeState.deletedCustomers.push(id);
+    return { id, object: "customer", deleted: true };
+  }
+  if (method === "POST" && path === "/v1/checkout/sessions") {
+    stripeState.checkoutRequests.push(params);
+    return { id: "cs_test", object: "checkout.session", url: "https://checkout.test/cs_test" };
+  }
+  if (method === "POST" && path === "/v1/billing_portal/sessions") {
+    return {
+      id: "bps_test",
+      object: "billing_portal.session",
+      url: `https://portal.test/${params.get("customer")}`,
+    };
+  }
+  if (method === "GET" && path === "/v1/subscriptions") {
+    const subscriptions = stripeState.subscriptions.get(params.get("customer") ?? "") ?? [];
+    return list(
+      subscriptions.map((subscription) => ({
+        id: subscription.id,
+        object: "subscription",
+        status: subscription.status,
+        customer: params.get("customer"),
+        items: list(
+          [
+            {
+              id: `si_${subscription.id}`,
+              object: "subscription_item",
+              price: priceObject(
+                PRICES.find((price) => price.lookup_key === subscription.lookupKey) ?? {
+                  ...PRICES[0],
+                  id: "price_other",
+                  lookup_key: subscription.lookupKey,
+                }
+              ),
+            },
+          ],
+          "/v1/subscription_items"
+        ),
+      })),
+      path
+    );
+  }
+  return null;
+}
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    req.on("end", () => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const params = new URLSearchParams(req.method === "GET" ? url.search : body);
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (typeof value === "string") headers.set(name, value);
+      }
+      const result = handle(req.method ?? "GET", url.pathname, params, headers);
+      res.setHeader("content-type", "application/json");
+      if (result === null) {
+        res.statusCode = 404;
+        res.end(
+          JSON.stringify({
+            error: { type: "invalid_request_error", code: "resource_missing", message: "No such" },
+          })
+        );
+        return;
+      }
+      res.end(JSON.stringify(result));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+function enableBilling(): void {
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Fake Stripe isn't listening");
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fake");
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET);
+  vi.stubEnv("STRIPE_API_BASE_URL", `http://127.0.0.1:${address.port}`);
+}
+
+beforeEach(() => {
+  enableBilling();
+  stripeState.customers.clear();
+  stripeState.subscriptions.clear();
+  stripeState.deletedCustomers.length = 0;
+  stripeState.checkoutRequests.length = 0;
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+async function callerFor(userId: string) {
+  return createCaller(await createAuthContext(userId));
+}
+
+async function customerOf(userId: string): Promise<string> {
+  const [row] = await db
+    .select({ customer: users.stripeCustomerId })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (!row?.customer) throw new Error("User has no Stripe customer");
+  return row.customer;
+}
+
+/** Sends the webhook Stripe sends when one of `customer`'s subscriptions changes. */
+function sendSubscriptionWebhook(
+  customer: string,
+  options: { type?: string; secret?: string; object?: string } = {}
+): Promise<Response> {
+  const payload = JSON.stringify({
+    id: "evt_test",
+    object: "event",
+    type: options.type ?? "customer.subscription.updated",
+    data: { object: { id: "sub_test", object: options.object ?? "subscription", customer } },
+  });
+  const signature = Stripe.webhooks.generateTestHeaderString({
+    payload,
+    secret: options.secret ?? WEBHOOK_SECRET,
+  });
+  return POST(
+    new Request("http://localhost/api/webhooks/stripe", {
+      method: "POST",
+      headers: { "stripe-signature": signature },
+      body: payload,
+    })
+  );
+}
+
+/** A user who went through Checkout and now has the given subscriptions. */
+async function payingUser(
+  subscriptions: FakeSubscription[],
+  plan: "free" | "paid" | "unlimited" = "free"
+): Promise<{ userId: string; customer: string }> {
+  const userId = await createTestUser({ plan });
+  await (await callerFor(userId)).billing.checkout({ interval: "month" });
+  const customer = await customerOf(userId);
+  stripeState.subscriptions.set(customer, subscriptions);
+  return { userId, customer };
+}
+
+const active: FakeSubscription = { id: "sub_1", status: "active", lookupKey: "paid_monthly" };
+
+describe("billing", () => {
+  it("offers the paid plan's prices, or nothing when billing is off", async () => {
+    const caller = await callerFor(await createTestUser({ plan: "free" }));
+
+    const { prices } = await caller.billing.options();
+    expect(prices).toEqual(
+      expect.arrayContaining([
+        { plan: "paid", interval: "month", unitAmount: 600, currency: "usd" },
+        { plan: "paid", interval: "year", unitAmount: 6000, currency: "usd" },
+      ])
+    );
+
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    expect((await caller.billing.options()).prices).toBeNull();
+    await expect(caller.billing.checkout({ interval: "month" })).rejects.toSatisfy(
+      (error) => getAppErrorCode(error) === "BILLING_NOT_CONFIGURED"
+    );
+  });
+
+  it("checks out the chosen price for the user's one Stripe customer", async () => {
+    const userId = await createTestUser({ plan: "free" });
+    const caller = await callerFor(userId);
+
+    expect((await caller.billing.checkout({ interval: "year" })).url).toBe(
+      "https://checkout.test/cs_test"
+    );
+    await caller.billing.checkout({ interval: "month" });
+
+    const customer = await customerOf(userId);
+    expect([...stripeState.customers.keys()]).toEqual([customer]);
+    const sessions = stripeState.checkoutRequests;
+    expect(sessions.map((params) => params.get("customer"))).toEqual([customer, customer]);
+    expect(sessions.map((params) => params.get("line_items[0][price]"))).toEqual([
+      "price_annual",
+      "price_monthly",
+    ]);
+    expect(sessions[0].get("client_reference_id")).toBe(userId);
+  });
+
+  it("gives the paid plan while a subscription is paid for, and takes it back when it ends", async () => {
+    const { userId, customer } = await payingUser([active]);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+
+    expect((await sendSubscriptionWebhook(customer)).status).toBe(200);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
+    expect(await (await callerFor(userId)).billing.options()).toMatchObject({
+      billingPlan: "paid",
+      hasBillingAccount: true,
+    });
+
+    // Stripe still retrying a failed renewal keeps the plan.
+    stripeState.subscriptions.set(customer, [{ ...active, status: "past_due" }]);
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
+
+    stripeState.subscriptions.set(customer, [{ ...active, status: "canceled" }]);
+    await sendSubscriptionWebhook(customer, { type: "customer.subscription.deleted" });
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+  });
+
+  it("reads the plan from Stripe, not the event, so a replayed event can't restore it", async () => {
+    const { userId, customer } = await payingUser([active]);
+    await sendSubscriptionWebhook(customer);
+    stripeState.subscriptions.set(customer, [{ ...active, status: "canceled" }]);
+    await sendSubscriptionWebhook(customer, { type: "customer.subscription.deleted" });
+
+    await sendSubscriptionWebhook(customer, { type: "customer.subscription.created" });
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+  });
+
+  it("ignores subscriptions to prices it doesn't sell", async () => {
+    const { userId, customer } = await payingUser([{ ...active, lookupKey: "something_else" }]);
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+  });
+
+  it("keeps an admin's grant and billing apart: the user gets the higher", async () => {
+    const { userId, customer } = await payingUser([active], "unlimited");
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("unlimited");
+
+    await setUserPlan(db, userId, "free");
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
+
+    // Ending the subscription falls back to the grant, not past it.
+    await setUserPlan(db, userId, "paid");
+    stripeState.subscriptions.set(customer, []);
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
+  });
+
+  it("won't sell a second subscription to someone already paying", async () => {
+    const { userId, customer } = await payingUser([active]);
+    await sendSubscriptionWebhook(customer);
+
+    await expect(
+      (await callerFor(userId)).billing.checkout({ interval: "year" })
+    ).rejects.toSatisfy((error) => getAppErrorCode(error) === "ALREADY_SUBSCRIBED");
+    expect((await (await callerFor(userId)).billing.portal()).url).toBe(
+      `https://portal.test/${customer}`
+    );
+  });
+
+  it("syncs when the user comes back from Stripe, before the webhook", async () => {
+    const { userId } = await payingUser([active]);
+    await (await callerFor(userId)).billing.sync();
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
+  });
+
+  it("rejects a webhook with a bad signature, and ignores events about anything else", async () => {
+    const { userId, customer } = await payingUser([active]);
+
+    expect((await sendSubscriptionWebhook(customer, { secret: "whsec_wrong" })).status).toBe(400);
+    expect(
+      (await sendSubscriptionWebhook(customer, { type: "invoice.paid", object: "invoice" })).status
+    ).toBe(200);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    expect((await sendSubscriptionWebhook(customer)).status).toBe(404);
+  });
+
+  it("deletes the Stripe customer with the account, so it's never charged again", async () => {
+    const { userId, customer } = await payingUser([active]);
+    await deleteUser(db, userId);
+    expect(stripeState.deletedCustomers).toEqual([customer]);
+
+    // A customer already gone from Stripe doesn't block deleting the account.
+    const other = await payingUser([active]);
+    stripeState.customers.delete(other.customer);
+    await deleteUser(db, other.userId);
+    expect(await db.select().from(users).where(eq(users.id, other.userId))).toEqual([]);
+  });
+});

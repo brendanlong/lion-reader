@@ -102,6 +102,7 @@ export const POST_ROUTE_HANDLER_PATHS = [
   "/api/wallabag/developer/client/create",
   "/api/wallabag/oauth/v2/token",
   "/api/webhooks/email/mailgun",
+  "/api/webhooks/stripe",
   "/api/webhooks/websub/*/*",
   "/oauth/authorize",
   "/oauth/register",
