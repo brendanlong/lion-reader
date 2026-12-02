@@ -141,10 +141,16 @@ export const users = pgTable(
     // expired sessions (the previous MAX(sessions.last_active_at) source).
     lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
 
-    // Sets the user's quotas (`@/lib/plans`). The column default covers rows
-    // from before plans and the previous release's inserts; signup sets the
-    // instance's default plan.
+    // The plan granted by an admin or, at signup, the instance's default plan.
+    // The column default covers rows from before plans and the previous
+    // release's inserts. The user's quotas come from the higher of this and
+    // `billingPlan` (`services/plans.ts`).
     plan: text("plan", { enum: PLAN_IDS }).notNull().default("unlimited"),
+    // The plan the user's Stripe subscriptions pay for, null for none. Written
+    // only by `syncCustomerBilling` from Stripe's state, so admin changes and
+    // billing never overwrite each other.
+    billingPlan: text("billing_plan", { enum: PLAN_IDS }),
+    stripeCustomerId: text("stripe_customer_id").unique("users_stripe_customer_id_unique"),
 
     // Trigger-maintained unread counters (spam excluded; rules in migration
     // 0133, kept by `apply_unread_memberships` / `recompute_list_counters`):
@@ -179,6 +185,7 @@ export const users = pgTable(
       .on(table.id)
       .where(sql`getting_started_at IS NULL`),
     check("users_plan_known", sql`${table.plan} IN ('free', 'paid', 'unlimited')`),
+    check("users_billing_plan_known", sql`${table.billingPlan} IN ('free', 'paid', 'unlimited')`),
   ]
 );
 
