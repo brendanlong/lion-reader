@@ -9,6 +9,7 @@
 #[macro_use]
 extern crate napi_derive;
 
+use dom_smoothie::dom_query::Document;
 use dom_smoothie::{Config, Readability};
 use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Error, Result, Status, Task};
@@ -74,6 +75,15 @@ fn exceeds_max_depth(reader: &Readability) -> bool {
     false
 }
 
+/// Text content of an HTML fragment, entities decoded and whitespace collapsed.
+fn html_to_text(html: &str) -> String {
+    Document::fragment(html)
+        .formatted_text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn run_extract(html: &str, options: Option<&ExtractOptions>) -> Result<Option<ExtractedArticle>> {
     // A panic inside the extractor (dom_smoothie has a
     // partial_cmp().unwrap() on f32 scores) would otherwise unwind
@@ -103,15 +113,19 @@ fn extract_inner(html: &str, options: Option<&ExtractOptions>) -> Result<Option<
     // pass through a description the page actually declared. This repeats the
     // metadata pass `parse()` makes (with JSON-LD, which our config leaves on),
     // since `Article` doesn't say where its excerpt came from.
-    let has_description = reader
-        .get_article_metadata(reader.parse_json_ld())
-        .excerpt
-        .is_some();
+    let json_ld_description = reader.parse_json_ld().and_then(|meta| meta.excerpt);
+    let has_description =
+        json_ld_description.is_some() || reader.get_article_metadata(None).excerpt.is_some();
     match reader.parse() {
         Ok(article) => Ok(Some(ExtractedArticle {
             content: article.content.to_string(),
             text_content: article.text_content.to_string(),
-            excerpt: article.excerpt.filter(|_| has_description),
+            // A JSON-LD description (which wins over meta tags, as in
+            // readability.js) is often HTML, but the excerpt is plain text.
+            excerpt: match json_ld_description {
+                Some(description) => Some(html_to_text(&description)),
+                None => article.excerpt.filter(|_| has_description),
+            },
             title: article.title,
             byline: article.byline,
         })),

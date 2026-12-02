@@ -277,6 +277,25 @@ describe("cleanContent", () => {
       expect(cleanContent(html)!.excerpt).toBe("A per-article description of the topic.");
     });
 
+    it("strips markup from a JSON-LD description excerpt (#2362)", () => {
+      const jsonLd = JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "Article",
+        description: "<p>JSON-LD with <b>markup</b> &amp; an entity.</p><p>Second</p>",
+      });
+      const html = `
+        <html><head><script type="application/ld+json">${jsonLd}</script></head>
+        <body><article>
+          <h1>Long Article</h1>
+          <p>This is the opening paragraph that introduces the topic. It should not be the excerpt.</p>
+          <p>The second paragraph continues with more detail about the subject matter.</p>
+          <p>A third paragraph adds depth to the article content.</p>
+        </article></body></html>
+      `;
+
+      expect(cleanContent(html)!.excerpt).toBe("JSON-LD with markup & an entity. Second");
+    });
+
     it("leaves the excerpt empty without a description, rather than the first paragraph's raw text", () => {
       // summarizeCleanedContent summarizes the article HTML instead, applying the
       // summary rules (footnote markers, superscripts) that raw text would bypass.
