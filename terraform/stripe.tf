@@ -1,0 +1,84 @@
+# Paid plans (src/server/services/billing.ts). The app finds prices by
+# lookup_key, so those must match PRICES in billing.ts. A price's amount can't
+# change in Stripe: to change one, add a new price with transfer_lookup_key =
+# true, which moves the key to it; existing subscribers keep the old price
+# until moved.
+
+resource "stripe_product" "paid" {
+  name        = "Lion Reader Paid"
+  description = "Higher limits and AI features on Lion Reader's keys."
+}
+
+resource "stripe_price" "paid_monthly" {
+  product     = stripe_product.paid.id
+  currency    = "usd"
+  unit_amount = 600
+  lookup_key  = "paid_monthly"
+
+  recurring {
+    interval = "month"
+  }
+}
+
+resource "stripe_price" "paid_annual" {
+  product     = stripe_product.paid.id
+  currency    = "usd"
+  unit_amount = 6000
+  lookup_key  = "paid_annual"
+
+  recurring {
+    interval = "year"
+  }
+}
+
+# The app re-reads the customer's subscriptions on any of these, so it needs
+# no other events.
+resource "stripe_webhook_endpoint" "app" {
+  url = "https://${var.domain}/api/webhooks/stripe"
+  enabled_events = [
+    "customer.subscription.created",
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
+    "customer.subscription.paused",
+    "customer.subscription.resumed",
+  ]
+}
+
+# The app passes this to every portal session as STRIPE_PORTAL_CONFIGURATION.
+resource "stripe_billing_portal_configuration" "app" {
+  name               = "Lion Reader"
+  default_return_url = "https://${var.domain}/settings?billing=done#plan"
+
+  business_profile = {
+    privacy_policy_url   = "https://${var.domain}/privacy"
+    terms_of_service_url = "https://${var.domain}/terms"
+  }
+
+  features = {
+    customer_update = {
+      enabled         = true
+      allowed_updates = ["email", "address"]
+    }
+    invoice_history = {
+      enabled = true
+    }
+    payment_method_update = {
+      enabled = true
+    }
+    # Cancelling keeps the plan to the end of the period already paid for.
+    subscription_cancel = {
+      enabled = true
+      mode    = "at_period_end"
+    }
+    # Switching between monthly and annual billing.
+    subscription_update = {
+      enabled                 = true
+      default_allowed_updates = ["price"]
+      proration_behavior      = "create_prorations"
+      products = [{
+        product = stripe_product.paid.id
+        prices  = [stripe_price.paid_monthly.id, stripe_price.paid_annual.id]
+      }]
+    }
+  }
+}
