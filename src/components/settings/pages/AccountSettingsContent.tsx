@@ -23,6 +23,7 @@ import { LinkedAccounts } from "@/components/settings/LinkedAccounts";
 import { type OAuthProvider, providerNames } from "@/components/auth/oauth-helpers";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { DeleteAccountSection } from "@/components/settings/DeleteAccountSection";
+import { BillingControls, BillingReturnSync } from "@/components/settings/BillingControls";
 import {
   AI_PLAN_QUOTAS,
   PLAN_NAMES,
@@ -202,6 +203,7 @@ export function PlanSection() {
           limited.
         </p>
       )}
+      {data && <BillingControls plan={data.plan} />}
     </SettingsSection>
   );
 }
@@ -372,6 +374,7 @@ export default function AccountSettingsContent() {
       {/* OAuth link success/error messages (needs Suspense for useSearchParams) */}
       <Suspense fallback={null}>
         <OAuthMessages />
+        <BillingReturnSync />
       </Suspense>
 
       {/* Account Information Section - shows title immediately, content loads inline */}

@@ -105,6 +105,7 @@ interface User {
   email: string;
   createdAt: Date;
   plan: PlanId;
+  billingPlan: PlanId | null;
   lastActiveAt: Date | null;
   lastTokenUsedAt: Date | null;
   providers: string[];
@@ -149,7 +150,12 @@ function UserRow({ user }: { user: User }) {
         <span>Entries: {user.entryCount.toLocaleString()}</span>
       </div>
 
-      <PlanPicker userId={user.id} email={user.email} plan={user.plan} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <PlanPicker userId={user.id} email={user.email} plan={user.plan} />
+        {user.billingPlan && (
+          <span className="ui-text-xs text-muted">Pays for {PLAN_NAMES[user.billingPlan]}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -170,7 +176,7 @@ function PlanPicker({ userId, email, plan }: { userId: string; email: string; pl
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={selectId} className="ui-text-xs text-muted">
-        Plan
+        Granted plan
       </label>
       <select
         id={selectId}
