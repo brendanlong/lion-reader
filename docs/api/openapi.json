@@ -940,6 +940,21 @@
                               "unlimited"
                             ]
                           },
+                          "billingPlan": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "free",
+                                  "paid",
+                                  "unlimited"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "providers": {
                             "type": "array",
                             "items": {
@@ -970,6 +985,7 @@
                           "email",
                           "createdAt",
                           "plan",
+                          "billingPlan",
                           "providers",
                           "subscriptionCount",
                           "entryCount",
