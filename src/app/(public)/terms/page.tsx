@@ -20,12 +20,12 @@ export const metadata: Metadata = {
 
 export default function TermsOfServicePage() {
   return (
-    <LegalPage title="Terms of Service" lastUpdated="November 2026">
+    <LegalPage title="Terms of Service" lastUpdated="December 2026">
       <LegalSection id="overview" title="Overview">
         <LegalParagraph>
-          Lion Reader is a free, open-source feed reader service. By creating an account or using
-          the service, you agree to these Terms of Service. If you do not agree to these terms, you
-          may not use the service.
+          Lion Reader is an open-source feed reader service with free and paid plans. By creating an
+          account or using the service, you agree to these Terms of Service. If you do not agree to
+          these terms, you may not use the service.
         </LegalParagraph>
         <LegalParagraph>
           Please also review our{" "}
@@ -51,10 +51,10 @@ export default function TermsOfServicePage() {
 
       <LegalSection id="the-service" title="The Service">
         <LegalParagraph>
-          Lion Reader is a free service provided on an &quot;as is&quot; and &quot;as
-          available&quot; basis. We make no warranties or guarantees regarding uptime, availability,
-          or reliability. The service may be modified, suspended, or discontinued at any time
-          without notice.
+          Lion Reader is provided on an &quot;as is&quot; and &quot;as available&quot; basis, on
+          free and paid plans alike. We make no warranties or guarantees regarding uptime,
+          availability, or reliability. The service may be modified, suspended, or discontinued at
+          any time without notice.
         </LegalParagraph>
       </LegalSection>
 
@@ -117,14 +117,49 @@ export default function TermsOfServicePage() {
         </LegalParagraph>
       </LegalSection>
 
+      <LegalSection id="paid-plans" title="Paid Plans and Billing">
+        <LegalParagraph>
+          Paid plans are billed in advance, monthly or yearly, through our payment processor,
+          Stripe. The price is shown before you buy, and taxes may be added where they apply.
+        </LegalParagraph>
+        <LegalList>
+          <li>
+            <strong>Renewal:</strong> Your plan renews automatically at the end of each billing
+            period, at the then-current price, until you cancel.
+          </li>
+          <li>
+            <strong>Cancelling:</strong> You can cancel at any time under Settings → Account → Plan
+            → Manage billing. You keep the paid plan until the end of the period you&apos;ve paid
+            for, and you won&apos;t be charged again.
+          </li>
+          <li>
+            <strong>Refunds:</strong> Payments aren&apos;t refunded for partly used billing periods,
+            except where the law requires it. If we close your account for a reason other than your
+            breaking these terms, we refund the unused part of your current period.
+          </li>
+          <li>
+            <strong>Price changes:</strong> We&apos;ll tell you by email before a new price applies
+            to your next renewal, so you can cancel first.
+          </li>
+          <li>
+            <strong>Failed payments:</strong> If a renewal can&apos;t be charged, Stripe retries it
+            for a while; if it still fails, your account moves to the free plan. Nothing is deleted,
+            but you can&apos;t add more than the free plan allows.
+          </li>
+          <li>
+            <strong>Deleting your account</strong> cancels your plan immediately, without a refund
+            for the rest of the period.
+          </li>
+        </LegalList>
+      </LegalSection>
+
       <LegalSection id="account-termination" title="Account Termination">
         <LegalParagraph>
           <strong>
             We reserve the right to suspend or terminate any account at any time and for any reason,
             with or without notice.
           </strong>{" "}
-          This is a free service and access is provided at our discretion. Reasons for termination
-          may include, but are not limited to:
+          Reasons for termination may include, but are not limited to:
         </LegalParagraph>
         <LegalList>
           <li>Violation of these Terms of Service</li>
