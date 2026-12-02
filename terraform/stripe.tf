@@ -1,8 +1,9 @@
-# Paid plans (src/server/services/billing.ts). The app finds prices by
-# lookup_key, so those must match PRICES in billing.ts. A price's amount can't
-# change in Stripe: to change one, add a new price with transfer_lookup_key =
-# true, which moves the key to it; existing subscribers keep the old price
-# until moved.
+# Paid plans (src/server/services/billing.ts). Checkout sells the prices whose
+# lookup_key is in SALE_LOOKUP_KEYS there, and a subscription gets the plan in
+# its price's `plan` metadata. A price's amount can't change in Stripe: to
+# change one, add a new price (with the same metadata) and transfer_lookup_key
+# = true, which moves the key to it; existing subscribers keep the old price,
+# and their plan, until moved.
 #
 # Set by hand in the dashboard, as the provider can't: in the subscription
 # payment retry settings, cancel the subscription if all retries fail. The app keeps the
@@ -19,6 +20,7 @@ resource "stripe_price" "paid_monthly" {
   currency    = "usd"
   unit_amount = 600
   lookup_key  = "paid_monthly"
+  metadata    = { plan = "paid" }
 
   recurring {
     interval = "month"
@@ -30,6 +32,7 @@ resource "stripe_price" "paid_annual" {
   currency    = "usd"
   unit_amount = 6000
   lookup_key  = "paid_annual"
+  metadata    = { plan = "paid" }
 
   recurring {
     interval = "year"

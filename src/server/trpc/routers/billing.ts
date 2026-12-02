@@ -10,7 +10,8 @@ import {
   BILLING_INTERVALS,
   createBillingPortalSession,
   createCheckoutSession,
-  getBillingOptions,
+  getBillingStatus,
+  listPlanPrices,
   syncUserBilling,
 } from "@/server/services/billing";
 import {
@@ -22,25 +23,30 @@ import {
 const urlOutput = z.object({ url: z.string() });
 
 export const billingRouter = createTRPCRouter({
-  /** What the user can buy, and what they pay for now. */
-  options: confirmedProtectedProcedure
+  /** Whether this server sells plans, and what the user pays for now. */
+  status: confirmedProtectedProcedure
     .output(
       z.object({
-        prices: z
-          .array(
-            z.object({
-              plan: z.enum(PLAN_IDS),
-              interval: z.enum(BILLING_INTERVALS),
-              unitAmount: z.number(),
-              currency: z.string(),
-            })
-          )
-          .nullable(),
+        enabled: z.boolean(),
         billingPlan: z.enum(PLAN_IDS).nullable(),
         hasBillingAccount: z.boolean(),
       })
     )
-    .query(({ ctx }) => getBillingOptions(ctx.db, ctx.session.user.id)),
+    .query(({ ctx }) => getBillingStatus(ctx.db, ctx.session.user.id)),
+
+  /** The prices on sale, read from Stripe. */
+  prices: confirmedProtectedProcedure
+    .output(
+      z.array(
+        z.object({
+          plan: z.enum(PLAN_IDS),
+          interval: z.enum(BILLING_INTERVALS),
+          unitAmount: z.number(),
+          currency: z.string(),
+        })
+      )
+    )
+    .query(() => listPlanPrices()),
 
   /** A Stripe Checkout URL for buying the paid plan, billed every `interval`. */
   checkout: expensiveConfirmedProtectedProcedure

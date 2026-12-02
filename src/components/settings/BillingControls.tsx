@@ -53,8 +53,13 @@ export function BillingReturnSync() {
   const sync = trpc.billing.sync.useMutation({
     onSettled: () => {
       utils.users["me.plan"].invalidate();
-      utils.billing.options.invalidate();
+      utils.billing.status.invalidate();
     },
+    // Stripe's webhook still updates the plan; this only says it may lag.
+    onError: (error) =>
+      toast.error("Failed to update your plan from Stripe", {
+        description: `${error.message} It should update within a few minutes.`,
+      }),
   });
   const { mutate } = sync;
 
@@ -69,7 +74,12 @@ export function BillingReturnSync() {
 
 /** Upgrade buttons, or a link to manage billing; nothing when billing is off. */
 export function BillingControls({ plan }: { plan: PlanId }) {
-  const options = trpc.billing.options.useQuery();
+  const status = trpc.billing.status.useQuery();
+  const canUpgrade =
+    status.data?.enabled === true &&
+    status.data.billingPlan === null &&
+    PLAN_IDS.indexOf(plan) < PLAN_IDS.indexOf("paid");
+  const prices = trpc.billing.prices.useQuery(undefined, { enabled: canUpgrade });
   const checkout = trpc.billing.checkout.useMutation({
     onSuccess: ({ url }) => redirectTo(url),
     onError: (error) => toast.error("Failed to start checkout", { description: error.message }),
@@ -79,13 +89,11 @@ export function BillingControls({ plan }: { plan: PlanId }) {
     onError: (error) => toast.error("Failed to open billing", { description: error.message }),
   });
 
-  const data = options.data;
-  if (!data?.prices) return null;
+  if (!status.data?.enabled) return null;
 
-  const paidPrices = data.prices.filter((price) => price.plan === "paid");
+  const paidPrices = prices.data?.filter((price) => price.plan === "paid") ?? [];
   const monthly = paidPrices.find((price) => price.interval === "month");
   const annual = paidPrices.find((price) => price.interval === "year");
-  const canUpgrade = data.billingPlan === null && PLAN_IDS.indexOf(plan) < PLAN_IDS.indexOf("paid");
   const busy = checkout.isPending || portal.isPending;
 
   return (
@@ -120,7 +128,10 @@ export function BillingControls({ plan }: { plan: PlanId }) {
           </div>
         </div>
       )}
-      {data.hasBillingAccount && (
+      {canUpgrade && prices.error && (
+        <p className="ui-text-sm text-danger">Failed to load prices: {prices.error.message}</p>
+      )}
+      {status.data.hasBillingAccount && (
         <Button
           variant="secondary"
           disabled={busy}

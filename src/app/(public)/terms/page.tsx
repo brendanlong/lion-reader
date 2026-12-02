@@ -125,7 +125,8 @@ export default function TermsOfServicePage() {
         <LegalList>
           <li>
             <strong>Renewal:</strong> Your plan renews automatically at the end of each billing
-            period, at the then-current price, until you cancel.
+            period, at the price you bought it at unless we&apos;ve told you of a change as below,
+            until you cancel.
           </li>
           <li>
             <strong>Cancelling:</strong> You can cancel at any time under Settings → Account → Plan

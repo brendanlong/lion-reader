@@ -8,10 +8,10 @@
  */
 
 import Stripe from "stripe";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { higherPlan, type PlanId } from "@/lib/plans";
+import { and, eq, sql } from "drizzle-orm";
+import { higherPlan, isPlanId, type PlanId } from "@/lib/plans";
 import { logger } from "@/lib/logger";
-import type { DbOrTx } from "@/server/db";
+import type { DbOrTx, Transaction } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { billingConfig, readAppUrl } from "@/server/config/env";
 import { errors } from "@/server/errors";
@@ -21,13 +21,23 @@ export const BILLING_INTERVALS = ["month", "year"] as const;
 export type BillingInterval = (typeof BILLING_INTERVALS)[number];
 
 /**
- * The Stripe prices we sell, by lookup key, and the plan each pays for. The
- * keys must match `lookup_key` in `terraform/stripe.tf`.
+ * The lookup keys of the prices on sale, which must match `terraform/stripe.tf`.
+ * They only pick what Checkout sells: changing a price moves its key to the new
+ * price, while existing subscribers keep paying the old one.
  */
-const PRICES: Record<string, { plan: PlanId; interval: BillingInterval }> = {
-  paid_monthly: { plan: "paid", interval: "month" },
-  paid_annual: { plan: "paid", interval: "year" },
+const SALE_LOOKUP_KEYS: Record<BillingInterval, string> = {
+  month: "paid_monthly",
+  year: "paid_annual",
 };
+
+/**
+ * The plan a price pays for, from its `plan` metadata, which (unlike its
+ * lookup key) stays on a price that's no longer sold.
+ */
+function pricePlan(price: Stripe.Price): PlanId | null {
+  const plan = price.metadata?.plan;
+  return plan && isPlanId(plan) ? plan : null;
+}
 
 /**
  * Subscription statuses that keep the plan. `past_due` is included: Stripe
@@ -74,35 +84,52 @@ export interface PlanPrice {
   currency: string;
 }
 
-export interface BillingOptions {
-  /** What the user can buy; null when this server doesn't sell plans. */
-  prices: PlanPrice[] | null;
+export interface BillingStatus {
+  /** Whether this server sells plans. */
+  enabled: boolean;
   /** The plan the user pays for, if any. */
   billingPlan: PlanId | null;
   /** Whether the user has a Stripe customer, so the portal can show their invoices. */
   hasBillingAccount: boolean;
 }
 
-export async function getBillingOptions(db: DbOrTx, userId: string): Promise<BillingOptions> {
-  const [prices, row] = await Promise.all([listPlanPrices(), getBillingRow(db, userId)]);
+/** What the user pays for, from our copy; no call to Stripe. */
+export async function getBillingStatus(db: DbOrTx, userId: string): Promise<BillingStatus> {
+  const row = await getBillingRow(db, userId);
   return {
-    prices,
+    enabled: billingConfig.enabled,
     billingPlan: row.billingPlan,
     hasBillingAccount: row.stripeCustomerId !== null,
   };
 }
 
-async function listPlanPrices(): Promise<PlanPrice[] | null> {
-  if (!billingConfig.enabled) return null;
+/** The prices on sale. */
+export async function listPlanPrices(): Promise<PlanPrice[]> {
   const prices = await getStripe().prices.list({
-    lookup_keys: Object.keys(PRICES),
+    lookup_keys: Object.values(SALE_LOOKUP_KEYS),
     active: true,
   });
   return prices.data.flatMap((price) => {
-    const sold = price.lookup_key ? PRICES[price.lookup_key] : undefined;
-    if (!sold || price.unit_amount === null) return [];
-    return [{ ...sold, unitAmount: price.unit_amount, currency: price.currency }];
+    const interval = BILLING_INTERVALS.find((i) => SALE_LOOKUP_KEYS[i] === price.lookup_key);
+    const plan = pricePlan(price);
+    if (!interval || !plan || price.unit_amount === null) return [];
+    return [{ plan, interval, unitAmount: price.unit_amount, currency: price.currency }];
   });
+}
+
+/**
+ * Serializes a user's billing changes (checkout, account deletion) for the
+ * rest of `tx`, and returns their Stripe customer as of then. Without it, two
+ * tabs could each open a Checkout session, or an account could be deleted
+ * while its first Checkout was creating a customer that would outlive it.
+ */
+export async function lockUserBilling(tx: Transaction, userId: string): Promise<string | null> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`stripe-user:${userId}`}))`);
+  const [row] = await tx
+    .select({ stripeCustomerId: users.stripeCustomerId })
+    .from(users)
+    .where(eq(users.id, userId));
+  return row?.stripeCustomerId ?? null;
 }
 
 async function getBillingRow(db: DbOrTx, userId: string) {
@@ -119,31 +146,19 @@ async function getBillingRow(db: DbOrTx, userId: string) {
   return row;
 }
 
-/**
- * The user's Stripe customer, created on first use. The idempotency key makes
- * concurrent first uses get the same customer from Stripe.
- */
-async function ensureCustomer(
-  db: DbOrTx,
-  userId: string,
-  row: { email: string; stripeCustomerId: string | null }
-): Promise<string> {
-  if (row.stripeCustomerId) return row.stripeCustomerId;
-  const customer = await getStripe().customers.create(
-    { email: row.email, metadata: { userId } },
-    { idempotencyKey: `create-customer:${userId}` }
-  );
-  await db
-    .update(users)
-    .set({ stripeCustomerId: customer.id })
-    .where(and(eq(users.id, userId), isNull(users.stripeCustomerId)));
+/** Creates the user's Stripe customer; the caller holds {@link lockUserBilling}. */
+async function createCustomer(tx: Transaction, userId: string): Promise<string> {
+  const { email } = await getBillingRow(tx, userId);
+  const customer = await getStripe().customers.create({ email, metadata: { userId } });
+  await tx.update(users).set({ stripeCustomerId: customer.id }).where(eq(users.id, userId));
   return customer.id;
 }
 
 /**
- * A Stripe Checkout URL for buying the plan at `interval`. Asks Stripe, not our
- * copy, whether the user already pays, and expires their other open Checkout
- * sessions, so two tabs can't sell them two subscriptions.
+ * A Stripe Checkout URL for buying the plan at `interval`. Under the user's
+ * billing lock, it asks Stripe (not our copy, which lags the webhook) whether
+ * they already pay, and expires their other open Checkout sessions, so they
+ * can't be sold two subscriptions.
  */
 export async function createCheckoutSession(
   db: DbOrTx,
@@ -151,37 +166,37 @@ export async function createCheckoutSession(
   interval: BillingInterval
 ): Promise<string> {
   const stripe = getStripe();
-  const row = await getBillingRow(db, userId);
-  if (row.stripeCustomerId) {
-    if ((await syncCustomerBilling(db, row.stripeCustomerId)) !== null) {
-      throw errors.alreadySubscribed();
+  return db.transaction(async (tx) => {
+    const existing = await lockUserBilling(tx, userId);
+    if (existing) {
+      if ((await syncCustomerBilling(tx, existing)) !== null) throw errors.alreadySubscribed();
+      for await (const open of stripe.checkout.sessions.list({
+        customer: existing,
+        status: "open",
+      })) {
+        await stripe.checkout.sessions.expire(open.id);
+      }
     }
-    for await (const open of stripe.checkout.sessions.list({
-      customer: row.stripeCustomerId,
-      status: "open",
-    })) {
-      await stripe.checkout.sessions.expire(open.id);
-    }
-  }
 
-  const lookupKey = Object.keys(PRICES).find((key) => PRICES[key].interval === interval);
-  const prices = lookupKey
-    ? await stripe.prices.list({ lookup_keys: [lookupKey], active: true })
-    : undefined;
-  const price = prices?.data[0];
-  if (!price) throw errors.billingNotConfigured();
+    const prices = await stripe.prices.list({
+      lookup_keys: [SALE_LOOKUP_KEYS[interval]],
+      active: true,
+    });
+    const price = prices.data[0];
+    if (!price) throw errors.billingNotConfigured();
 
-  const customer = await ensureCustomer(db, userId, row);
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer,
-    client_reference_id: userId,
-    line_items: [{ price: price.id, quantity: 1 }],
-    success_url: `${readAppUrl()}${RETURN_PATH}`,
-    cancel_url: `${readAppUrl()}${RETURN_PATH}`,
+    const customer = existing ?? (await createCustomer(tx, userId));
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      customer,
+      client_reference_id: userId,
+      line_items: [{ price: price.id, quantity: 1 }],
+      success_url: `${readAppUrl()}${RETURN_PATH}`,
+      cancel_url: `${readAppUrl()}${RETURN_PATH}`,
+    });
+    if (!session.url) throw errors.internal("Stripe returned no Checkout URL");
+    return session.url;
   });
-  if (!session.url) throw errors.internal("Stripe returned no Checkout URL");
-  return session.url;
 }
 
 /** A Stripe customer portal URL, where the user manages what they pay for. */
@@ -205,16 +220,15 @@ function planFromSubscriptions(subscriptions: Stripe.Subscription[]): PlanId | n
   for (const subscription of subscriptions) {
     if (!PAYING_STATUSES.has(subscription.status)) continue;
     for (const item of subscription.items.data) {
-      const lookupKey = item.price.lookup_key;
-      const sold = lookupKey ? PRICES[lookupKey] : undefined;
-      if (!sold) {
-        logger.warn("Stripe subscription has a price we don't sell", {
+      const itemPlan = pricePlan(item.price);
+      if (!itemPlan) {
+        logger.warn("Stripe subscription has a price with no plan", {
           subscriptionId: subscription.id,
           priceId: item.price.id,
         });
         continue;
       }
-      plan = higherPlan(sold.plan, plan);
+      plan = higherPlan(itemPlan, plan);
     }
   }
   return plan;
@@ -286,22 +300,16 @@ export async function handleStripeWebhook(
 }
 
 /**
- * Deletes the user's Stripe customer, which cancels their subscriptions at
- * once, so a deleted account is never charged again. Throws, keeping the
- * account, when Stripe can't be reached or billing has been turned off since.
+ * Deletes a Stripe customer, which cancels their subscriptions at once, so a
+ * deleted account is never charged again. Throws when Stripe can't be reached
+ * or billing has been turned off since, so the caller can keep the account.
  */
-export async function deleteStripeCustomer(db: DbOrTx, userId: string): Promise<void> {
-  const { stripeCustomerId } = await getBillingRow(db, userId);
-  if (!stripeCustomerId) return;
+export async function deleteStripeCustomer(customerId: string): Promise<void> {
   try {
-    await getStripe().customers.del(stripeCustomerId);
+    await getStripe().customers.del(customerId);
   } catch (error) {
     const alreadyGone =
       error instanceof Stripe.errors.StripeInvalidRequestError && error.statusCode === 404;
     if (!alreadyGone) throw error;
   }
-  await db
-    .update(users)
-    .set({ stripeCustomerId: null, billingPlan: null, updatedAt: new Date() })
-    .where(eq(users.id, userId));
 }

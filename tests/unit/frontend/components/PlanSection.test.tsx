@@ -22,16 +22,22 @@ const PRICES = [
   { plan: "paid", interval: "year", unitAmount: 6000, currency: "usd" },
 ] as const;
 
-function billingOptions(options: {
-  prices?: typeof PRICES | null;
-  billingPlan?: PlanId | null;
-  hasBillingAccount?: boolean;
-}) {
-  return () => ({
-    prices: options.prices === undefined ? PRICES : options.prices,
-    billingPlan: options.billingPlan ?? null,
-    hasBillingAccount: options.hasBillingAccount ?? false,
-  });
+/** Handlers for the billing procedures, with billing on unless `enabled` is false. */
+function billing(
+  options: {
+    enabled?: boolean;
+    billingPlan?: PlanId | null;
+    hasBillingAccount?: boolean;
+  } = {}
+) {
+  return {
+    "billing.status": () => ({
+      enabled: options.enabled ?? true,
+      billingPlan: options.billingPlan ?? null,
+      hasBillingAccount: options.hasBillingAccount ?? false,
+    }),
+    "billing.prices": () => PRICES,
+  };
 }
 
 function planResponse(plan: PlanId) {
@@ -59,7 +65,7 @@ describe("PlanSection", () => {
   it("shows usage against each limit and each quota's rate", async () => {
     renderWithTrpc(<PlanSection />, {
       handlers: {
-        "billing.options": billingOptions({ prices: null }),
+        ...billing({ enabled: false }),
         "users.me.plan": () => ({
           plan: "free",
           limits: {
@@ -94,7 +100,7 @@ describe("PlanSection", () => {
   it("offers a free user the paid plan, monthly or yearly", async () => {
     renderWithTrpc(<PlanSection />, {
       handlers: {
-        "billing.options": billingOptions({}),
+        ...billing(),
         "users.me.plan": planResponse("free"),
       },
     });
@@ -107,7 +113,7 @@ describe("PlanSection", () => {
   });
 
   // Each user has a Stripe account, so "Manage billing" showing proves the
-  // billing options have loaded before the upgrade buttons are checked.
+  // billing status has loaded before the upgrade buttons are checked.
   it.each([
     ["a paying user", "paid", "paid"],
     ["a user granted the paid plan", "paid", null],
@@ -115,7 +121,7 @@ describe("PlanSection", () => {
   ] as const)("doesn't offer %s an upgrade", async (_name, plan, billingPlan) => {
     renderWithTrpc(<PlanSection />, {
       handlers: {
-        "billing.options": billingOptions({ billingPlan, hasBillingAccount: true }),
+        ...billing({ billingPlan, hasBillingAccount: true }),
         "users.me.plan": planResponse(plan),
       },
     });

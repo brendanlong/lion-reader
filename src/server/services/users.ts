@@ -12,7 +12,7 @@ import { logger } from "@/lib/logger";
 import { retryDeadlocks } from "@/server/db/errors";
 import { enqueueFullContentArchiveDeletion } from "./full-content-archive";
 import { enqueueStoredObjectsDeletion, userObjectsPrefix } from "./stored-objects";
-import { deleteStripeCustomer } from "./billing";
+import { deleteStripeCustomer, lockUserBilling } from "./billing";
 
 /**
  * Deletes a user account and all associated data.
@@ -21,8 +21,9 @@ import { deleteStripeCustomer } from "./billing";
  * user row is deleted. This function also cleans up orphaned feeds and entries
  * that are no longer referenced by any other user.
  *
- * The user's Stripe customer is deleted first, cancelling what they pay for,
- * so a failure there leaves the account intact rather than still billed.
+ * The user's Stripe customer is deleted last in the transaction, cancelling
+ * what they pay for, so a failure there leaves the account intact rather than
+ * still billed. The billing lock stops a Checkout creating a customer meanwhile.
  *
  * Orphan cleanup:
  * - Web feeds the user subscribed to that no other user subscribes to or
@@ -41,7 +42,6 @@ import { deleteStripeCustomer } from "./billing";
  * @param userId - The user ID to delete
  */
 export async function deleteUser(db: Database, userId: string): Promise<void> {
-  await deleteStripeCustomer(db, userId);
   await retryDeadlocks(
     () => deleteUserOnce(db, userId),
     (attempt) => logger.warn("Account deletion lost a deadlock; retrying", { userId, attempt })
@@ -52,6 +52,8 @@ export async function deleteUser(db: Database, userId: string): Promise<void> {
 
 async function deleteUserOnce(db: Database, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    const stripeCustomerId = await lockUserBilling(tx, userId);
+
     // Step 1: The web feeds the user subscribes to may become orphaned.
     const candidates = await tx
       .select({ id: feeds.id })
@@ -137,5 +139,7 @@ async function deleteUserOnce(db: Database, userId: string): Promise<void> {
       ...ownedArchived.map((e) => e.id),
       ...feedArchived.filter((e) => e.feedId && deletedFeedIds.has(e.feedId)).map((e) => e.id),
     ]);
+
+    if (stripeCustomerId) await deleteStripeCustomer(stripeCustomerId);
   });
 }

@@ -15,19 +15,29 @@ import { getAppErrorCode } from "../../src/server/errors";
 import { getUserPlanAccess, setUserPlan } from "../../src/server/services/plans";
 import { deleteUser } from "../../src/server/services/users";
 import { POST } from "../../src/app/api/webhooks/stripe/route";
+import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { createAuthContext, createTestUser } from "./helpers";
 
 const WEBHOOK_SECRET = "whsec_test";
 
+interface FakePrice {
+  id: string;
+  lookup_key: string | null;
+  unit_amount: number;
+  interval: string;
+  /** The price's `plan` metadata. */
+  plan?: string;
+}
+
 interface FakeSubscription {
   id: string;
   status: Stripe.Subscription.Status;
-  lookupKey: string;
+  price: FakePrice;
 }
 
 /** What the fake Stripe holds and saw. */
 const stripeState = {
-  customers: new Map<string, { email: string; idempotencyKey: string | undefined }>(),
+  customers: new Map<string, { email: string }>(),
   subscriptions: new Map<string, FakeSubscription[]>(),
   deletedCustomers: [] as string[],
   checkoutRequests: [] as URLSearchParams[],
@@ -36,12 +46,24 @@ const stripeState = {
   expiredCheckouts: [] as string[],
 };
 
-const PRICES = [
-  { id: "price_monthly", lookup_key: "paid_monthly", unit_amount: 600, interval: "month" },
-  { id: "price_annual", lookup_key: "paid_annual", unit_amount: 6000, interval: "year" },
+const PRICES: FakePrice[] = [
+  {
+    id: "price_monthly",
+    lookup_key: "paid_monthly",
+    unit_amount: 600,
+    interval: "month",
+    plan: "paid",
+  },
+  {
+    id: "price_annual",
+    lookup_key: "paid_annual",
+    unit_amount: 6000,
+    interval: "year",
+    plan: "paid",
+  },
 ];
 
-function priceObject(price: (typeof PRICES)[number]) {
+function priceObject(price: FakePrice) {
   return {
     id: price.id,
     object: "price",
@@ -50,6 +72,7 @@ function priceObject(price: (typeof PRICES)[number]) {
     lookup_key: price.lookup_key,
     unit_amount: price.unit_amount,
     recurring: { interval: price.interval },
+    metadata: price.plan ? { plan: price.plan } : {},
   };
 }
 
@@ -59,22 +82,21 @@ function list(data: unknown[], url: string) {
 
 let server: Server;
 
-function handle(method: string, path: string, params: URLSearchParams, headers: Headers) {
+function handle(method: string, path: string, params: URLSearchParams) {
   if (method === "GET" && path === "/v1/prices") {
     const keys = [...params.entries()]
       .filter(([key]) => key.startsWith("lookup_keys"))
       .map(([, value]) => value);
-    return list(PRICES.filter((price) => keys.includes(price.lookup_key)).map(priceObject), path);
+    return list(
+      PRICES.filter((price) => price.lookup_key && keys.includes(price.lookup_key)).map(
+        priceObject
+      ),
+      path
+    );
   }
   if (method === "POST" && path === "/v1/customers") {
-    const idempotencyKey = headers.get("idempotency-key") ?? undefined;
-    for (const [id, customer] of stripeState.customers) {
-      if (idempotencyKey && customer.idempotencyKey === idempotencyKey) {
-        return { id, object: "customer" };
-      }
-    }
-    const id = `cus_${stripeState.customers.size + 1}_${Date.now()}`;
-    stripeState.customers.set(id, { email: params.get("email") ?? "", idempotencyKey });
+    const id = `cus_${generateUuidv7()}`;
+    stripeState.customers.set(id, { email: params.get("email") ?? "" });
     return { id, object: "customer" };
   }
   const deleted = method === "DELETE" && path.match(/^\/v1\/customers\/(.+)$/);
@@ -122,13 +144,7 @@ function handle(method: string, path: string, params: URLSearchParams, headers: 
             {
               id: `si_${subscription.id}`,
               object: "subscription_item",
-              price: priceObject(
-                PRICES.find((price) => price.lookup_key === subscription.lookupKey) ?? {
-                  ...PRICES[0],
-                  id: "price_other",
-                  lookup_key: subscription.lookupKey,
-                }
-              ),
+              price: priceObject(subscription.price),
             },
           ],
           "/v1/subscription_items"
@@ -147,11 +163,7 @@ beforeAll(async () => {
     req.on("end", () => {
       const url = new URL(req.url ?? "/", "http://localhost");
       const params = new URLSearchParams(req.method === "GET" ? url.search : body);
-      const headers = new Headers();
-      for (const [name, value] of Object.entries(req.headers)) {
-        if (typeof value === "string") headers.set(name, value);
-      }
-      const result = handle(req.method ?? "GET", url.pathname, params, headers);
+      const result = handle(req.method ?? "GET", url.pathname, params);
       res.setHeader("content-type", "application/json");
       if (result === null) {
         res.statusCode = 404;
@@ -253,22 +265,22 @@ async function payingUser(
   return { userId, customer };
 }
 
-const active: FakeSubscription = { id: "sub_1", status: "active", lookupKey: "paid_monthly" };
+const active: FakeSubscription = { id: "sub_1", status: "active", price: PRICES[0] };
 
 describe("billing", () => {
   it("offers the paid plan's prices, or nothing when billing is off", async () => {
     const caller = await callerFor(await createTestUser({ plan: "free" }));
 
-    const { prices } = await caller.billing.options();
-    expect(prices).toEqual(
+    expect(await caller.billing.prices()).toEqual(
       expect.arrayContaining([
         { plan: "paid", interval: "month", unitAmount: 600, currency: "usd" },
         { plan: "paid", interval: "year", unitAmount: 6000, currency: "usd" },
       ])
     );
+    expect((await caller.billing.status()).enabled).toBe(true);
 
     vi.stubEnv("STRIPE_SECRET_KEY", "");
-    expect((await caller.billing.options()).prices).toBeNull();
+    expect((await caller.billing.status()).enabled).toBe(false);
     await expect(caller.billing.checkout({ interval: "month" })).rejects.toSatisfy(
       (error) => getAppErrorCode(error) === "BILLING_NOT_CONFIGURED"
     );
@@ -296,13 +308,39 @@ describe("billing", () => {
     expect(sessions[0].get("client_reference_id")).toBe(userId);
   });
 
+  it("leaves one customer and one open checkout when two start at once", async () => {
+    const userId = await createTestUser({ plan: "free" });
+    const caller = await callerFor(userId);
+
+    await Promise.all([
+      caller.billing.checkout({ interval: "year" }),
+      caller.billing.checkout({ interval: "month" }),
+    ]);
+
+    expect([...stripeState.customers.keys()]).toEqual([await customerOf(userId)]);
+    expect(stripeState.openCheckouts.size).toBe(1);
+  });
+
+  it("leaves no Stripe customer behind when the account is deleted during a first checkout", async () => {
+    const userId = await createTestUser({ plan: "free" });
+    const caller = await callerFor(userId);
+
+    await Promise.allSettled([
+      caller.billing.checkout({ interval: "month" }),
+      deleteUser(db, userId),
+    ]);
+
+    expect(await db.select().from(users).where(eq(users.id, userId))).toEqual([]);
+    expect(stripeState.customers.size).toBe(0);
+  });
+
   it("gives the paid plan while a subscription is paid for, and takes it back when it ends", async () => {
     const { userId, customer } = await payingUser([active]);
     expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
 
     expect((await sendSubscriptionWebhook(customer)).status).toBe(200);
     expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
-    expect(await (await callerFor(userId)).billing.options()).toMatchObject({
+    expect(await (await callerFor(userId)).billing.status()).toMatchObject({
       billingPlan: "paid",
       hasBillingAccount: true,
     });
@@ -327,10 +365,24 @@ describe("billing", () => {
     expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
   });
 
-  it("ignores subscriptions to prices it doesn't sell", async () => {
-    const { userId, customer } = await payingUser([{ ...active, lookupKey: "something_else" }]);
+  it("ignores subscriptions to prices with no plan", async () => {
+    const { userId, customer } = await payingUser([
+      {
+        ...active,
+        price: { ...PRICES[0], id: "price_other", lookup_key: "other", plan: undefined },
+      },
+    ]);
     await sendSubscriptionWebhook(customer);
     expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+  });
+
+  it("keeps the plan for subscribers to a price that's no longer on sale", async () => {
+    // Changing a price moves its lookup key to the new one; the old keeps its metadata.
+    const { userId, customer } = await payingUser([
+      { ...active, price: { ...PRICES[0], id: "price_old", lookup_key: null } },
+    ]);
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
   });
 
   it("keeps an admin's grant and billing apart: the user gets the higher", async () => {
