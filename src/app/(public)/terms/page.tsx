@@ -143,8 +143,9 @@ export default function TermsOfServicePage() {
           </li>
           <li>
             <strong>Failed payments:</strong> If a renewal can&apos;t be charged, Stripe retries it
-            for a while; if it still fails, your account moves to the free plan. Nothing is deleted,
-            but you can&apos;t add more than the free plan allows.
+            for a while; if it still fails, the subscription ends and you lose the paid plan&apos;s
+            limits and features. Nothing is deleted, but you can&apos;t add more than your plan then
+            allows.
           </li>
           <li>
             <strong>Deleting your account</strong> cancels your plan immediately, without a refund

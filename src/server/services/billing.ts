@@ -140,7 +140,11 @@ async function ensureCustomer(
   return customer.id;
 }
 
-/** A Stripe Checkout URL for buying the plan at `interval`. */
+/**
+ * A Stripe Checkout URL for buying the plan at `interval`. Asks Stripe, not our
+ * copy, whether the user already pays, and expires their other open Checkout
+ * sessions, so two tabs can't sell them two subscriptions.
+ */
 export async function createCheckoutSession(
   db: DbOrTx,
   userId: string,
@@ -148,7 +152,17 @@ export async function createCheckoutSession(
 ): Promise<string> {
   const stripe = getStripe();
   const row = await getBillingRow(db, userId);
-  if (row.billingPlan !== null) throw errors.alreadySubscribed();
+  if (row.stripeCustomerId) {
+    if ((await syncCustomerBilling(db, row.stripeCustomerId)) !== null) {
+      throw errors.alreadySubscribed();
+    }
+    for await (const open of stripe.checkout.sessions.list({
+      customer: row.stripeCustomerId,
+      status: "open",
+    })) {
+      await stripe.checkout.sessions.expire(open.id);
+    }
+  }
 
   const lookupKey = Object.keys(PRICES).find((key) => PRICES[key].interval === interval);
   const prices = lookupKey
@@ -208,32 +222,42 @@ function planFromSubscriptions(subscriptions: Stripe.Subscription[]): PlanId | n
 
 /**
  * Sets the plan a Stripe customer pays for from their subscriptions as Stripe
- * has them now.
+ * has them now, and returns it. Syncs of one customer run one at a time, so the
+ * one that read Stripe last writes last: otherwise a slow sync that read an
+ * active subscription could overwrite a newer one that saw it cancelled, and
+ * no later event would correct it. The lock is advisory rather than on the
+ * user's row, which the unread-count triggers also lock.
  */
-async function syncCustomerBilling(db: DbOrTx, customerId: string): Promise<void> {
-  const subscriptions: Stripe.Subscription[] = [];
-  for await (const subscription of getStripe().subscriptions.list({
-    customer: customerId,
-    status: "all",
-  })) {
-    subscriptions.push(subscription);
-  }
-  const plan = planFromSubscriptions(subscriptions);
-
-  const changed = await db
-    .update(users)
-    .set({ billingPlan: plan, updatedAt: new Date() })
-    .where(
-      and(
-        eq(users.stripeCustomerId, customerId),
-        sql`${users.billingPlan} IS DISTINCT FROM ${plan}`
+async function syncCustomerBilling(db: DbOrTx, customerId: string): Promise<PlanId | null> {
+  const { plan, changed } = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`stripe-customer:${customerId}`}))`
+    );
+    const subscriptions: Stripe.Subscription[] = [];
+    for await (const subscription of getStripe().subscriptions.list({
+      customer: customerId,
+      status: "all",
+    })) {
+      subscriptions.push(subscription);
+    }
+    const plan = planFromSubscriptions(subscriptions);
+    const changed = await tx
+      .update(users)
+      .set({ billingPlan: plan, updatedAt: new Date() })
+      .where(
+        and(
+          eq(users.stripeCustomerId, customerId),
+          sql`${users.billingPlan} IS DISTINCT FROM ${plan}`
+        )
       )
-    )
-    .returning({ id: users.id });
+      .returning({ id: users.id });
+    return { plan, changed };
+  });
   for (const { id } of changed) {
     logger.info("Billing plan changed", { userId: id, plan });
     await resetPlanQuotas(id);
   }
+  return plan;
 }
 
 /** {@link syncCustomerBilling} for a user, e.g. when they return from Checkout. */
@@ -263,26 +287,21 @@ export async function handleStripeWebhook(
 
 /**
  * Deletes the user's Stripe customer, which cancels their subscriptions at
- * once, so a deleted account is never charged again.
+ * once, so a deleted account is never charged again. Throws, keeping the
+ * account, when Stripe can't be reached or billing has been turned off since.
  */
 export async function deleteStripeCustomer(db: DbOrTx, userId: string): Promise<void> {
   const { stripeCustomerId } = await getBillingRow(db, userId);
   if (!stripeCustomerId) return;
-  if (!billingConfig.enabled) {
-    // Billing was turned off after this user paid; only the operator can
-    // cancel what Stripe still bills.
-    logger.error("Deleting a Stripe customer's account with billing off", {
-      userId,
-      stripeCustomerId,
-    });
-    return;
-  }
   try {
     await getStripe().customers.del(stripeCustomerId);
   } catch (error) {
-    if (error instanceof Stripe.errors.StripeInvalidRequestError && error.statusCode === 404) {
-      return;
-    }
-    throw error;
+    const alreadyGone =
+      error instanceof Stripe.errors.StripeInvalidRequestError && error.statusCode === 404;
+    if (!alreadyGone) throw error;
   }
+  await db
+    .update(users)
+    .set({ stripeCustomerId: null, billingPlan: null, updatedAt: new Date() })
+    .where(eq(users.id, userId));
 }

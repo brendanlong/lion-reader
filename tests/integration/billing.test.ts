@@ -31,6 +31,9 @@ const stripeState = {
   subscriptions: new Map<string, FakeSubscription[]>(),
   deletedCustomers: [] as string[],
   checkoutRequests: [] as URLSearchParams[],
+  /** Open Checkout sessions, by id, with their customer. */
+  openCheckouts: new Map<string, string>(),
+  expiredCheckouts: [] as string[],
 };
 
 const PRICES = [
@@ -83,7 +86,21 @@ function handle(method: string, path: string, params: URLSearchParams, headers: 
   }
   if (method === "POST" && path === "/v1/checkout/sessions") {
     stripeState.checkoutRequests.push(params);
-    return { id: "cs_test", object: "checkout.session", url: "https://checkout.test/cs_test" };
+    const id = `cs_${stripeState.checkoutRequests.length}`;
+    stripeState.openCheckouts.set(id, params.get("customer") ?? "");
+    return { id, object: "checkout.session", url: `https://checkout.test/${id}` };
+  }
+  if (method === "GET" && path === "/v1/checkout/sessions") {
+    const open = [...stripeState.openCheckouts]
+      .filter(([, customer]) => customer === params.get("customer"))
+      .map(([id]) => ({ id, object: "checkout.session", status: "open" }));
+    return list(open, path);
+  }
+  const expired = method === "POST" && path.match(/^\/v1\/checkout\/sessions\/(.+)\/expire$/);
+  if (expired) {
+    stripeState.openCheckouts.delete(expired[1]);
+    stripeState.expiredCheckouts.push(expired[1]);
+    return { id: expired[1], object: "checkout.session", status: "expired" };
   }
   if (method === "POST" && path === "/v1/billing_portal/sessions") {
     return {
@@ -169,6 +186,8 @@ beforeEach(() => {
   stripeState.subscriptions.clear();
   stripeState.deletedCustomers.length = 0;
   stripeState.checkoutRequests.length = 0;
+  stripeState.openCheckouts.clear();
+  stripeState.expiredCheckouts.length = 0;
 });
 
 afterEach(() => {
@@ -197,7 +216,17 @@ function sendSubscriptionWebhook(
     id: "evt_test",
     object: "event",
     type: options.type ?? "customer.subscription.updated",
-    data: { object: { id: "sub_test", object: options.object ?? "subscription", customer } },
+    // What the subscription looked like when the event was sent; the handler
+    // must read its state from Stripe instead.
+    data: {
+      object: {
+        id: "sub_test",
+        object: options.object ?? "subscription",
+        customer,
+        status: "active",
+        items: { data: [{ price: { lookup_key: "paid_monthly" } }] },
+      },
+    },
   });
   const signature = Stripe.webhooks.generateTestHeaderString({
     payload,
@@ -250,9 +279,11 @@ describe("billing", () => {
     const caller = await callerFor(userId);
 
     expect((await caller.billing.checkout({ interval: "year" })).url).toBe(
-      "https://checkout.test/cs_test"
+      "https://checkout.test/cs_1"
     );
+    // A second checkout (another tab) expires the first, so only one can be paid.
     await caller.billing.checkout({ interval: "month" });
+    expect(stripeState.expiredCheckouts).toEqual(["cs_1"]);
 
     const customer = await customerOf(userId);
     expect([...stripeState.customers.keys()]).toEqual([customer]);
@@ -317,9 +348,8 @@ describe("billing", () => {
     expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
   });
 
-  it("won't sell a second subscription to someone already paying", async () => {
+  it("won't sell a second subscription to someone already paying, even before the webhook", async () => {
     const { userId, customer } = await payingUser([active]);
-    await sendSubscriptionWebhook(customer);
 
     await expect(
       (await callerFor(userId)).billing.checkout({ interval: "year" })
@@ -352,6 +382,16 @@ describe("billing", () => {
     const { userId, customer } = await payingUser([active]);
     await deleteUser(db, userId);
     expect(stripeState.deletedCustomers).toEqual([customer]);
+
+    // With billing turned off, the account stays rather than being deleted
+    // while Stripe still bills it.
+    const kept = await payingUser([active]);
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    await expect(deleteUser(db, kept.userId)).rejects.toSatisfy(
+      (error) => getAppErrorCode(error) === "BILLING_NOT_CONFIGURED"
+    );
+    expect(await db.select().from(users).where(eq(users.id, kept.userId))).toHaveLength(1);
+    enableBilling();
 
     // A customer already gone from Stripe doesn't block deleting the account.
     const other = await payingUser([active]);

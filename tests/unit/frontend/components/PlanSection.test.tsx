@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { PlanSection } from "@/components/settings/pages/AccountSettingsContent";
 import { renderWithTrpc } from "../../../utils/component-test-helpers";
 
@@ -106,22 +106,21 @@ describe("PlanSection", () => {
     expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
   });
 
+  // Each user has a Stripe account, so "Manage billing" showing proves the
+  // billing options have loaded before the upgrade buttons are checked.
   it.each([
-    ["a paying user", "paid", { billingPlan: "paid", hasBillingAccount: true }, true],
-    ["a user granted the paid plan", "paid", {}, false],
-    ["a user granted the unlimited plan", "unlimited", {}, false],
-  ] as const)("doesn't offer %s an upgrade", async (_name, plan, options, canManage) => {
+    ["a paying user", "paid", "paid"],
+    ["a user granted the paid plan", "paid", null],
+    ["a user granted the unlimited plan", "unlimited", null],
+  ] as const)("doesn't offer %s an upgrade", async (_name, plan, billingPlan) => {
     renderWithTrpc(<PlanSection />, {
       handlers: {
-        "billing.options": billingOptions(options),
+        "billing.options": billingOptions({ billingPlan, hasBillingAccount: true }),
         "users.me.plan": planResponse(plan),
       },
     });
 
-    expect(await screen.findByText(plan === "paid" ? "Paid" : "Unlimited")).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Manage billing" }) !== null).toBe(canManage)
-    );
+    expect(await screen.findByRole("button", { name: "Manage billing" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /a month/ })).toBeNull();
   });
 });
