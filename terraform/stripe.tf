@@ -5,10 +5,7 @@
 # = true, which moves the key to it; existing subscribers keep the old price,
 # and their plan, until moved.
 #
-# Set by hand in the dashboard, as the provider can't: in the subscription
-# payment retry settings, cancel the subscription if all retries fail. The app keeps the
-# plan while a subscription is past_due, so leaving it past_due would keep the
-# plan unpaid forever.
+# One setting is dashboard-only: README.md, "Stripe".
 
 resource "stripe_product" "paid" {
   name        = "Lion Reader Paid"

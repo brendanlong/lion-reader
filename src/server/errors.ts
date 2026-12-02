@@ -69,6 +69,7 @@ const errorCodeToTRPCCode = {
   AI_NOT_CONFIGURED: "PRECONDITION_FAILED",
   BILLING_NOT_CONFIGURED: "PRECONDITION_FAILED",
   ALREADY_SUBSCRIBED: "CONFLICT",
+  PAYMENT_PENDING: "CONFLICT",
 } as const satisfies Record<string, TRPCError["code"]>;
 
 type ErrorCode = keyof typeof errorCodeToTRPCCode;
@@ -214,6 +215,12 @@ export const errors = {
     createError(
       "ALREADY_SUBSCRIBED",
       "You already pay for a plan. Change it under Manage billing in Settings."
+    ),
+
+  paymentPending: () =>
+    createError(
+      "PAYMENT_PENDING",
+      "Your last payment is still being processed. Check Manage billing in Settings, or try again later."
     ),
 
   serverBusy: (work: string) =>

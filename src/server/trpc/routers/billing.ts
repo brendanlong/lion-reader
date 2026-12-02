@@ -34,8 +34,8 @@ export const billingRouter = createTRPCRouter({
     )
     .query(({ ctx }) => getBillingStatus(ctx.db, ctx.session.user.id)),
 
-  /** The prices on sale, read from Stripe. */
-  prices: confirmedProtectedProcedure
+  /** The prices on sale, read from Stripe (rate-limited, as each call is one to Stripe). */
+  prices: expensiveConfirmedProtectedProcedure
     .output(
       z.array(
         z.object({

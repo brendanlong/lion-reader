@@ -62,6 +62,17 @@ Runs from any machine — state and locking live in S3. This module does **not**
 run in CI; infra changes are rare and we don't want CI holding cloud-admin
 credentials. Keep applies manual and local.
 
+## Stripe
+
+The provider can't set one thing Billing depends on, so set it in the Stripe
+dashboard: in the subscription payment retry settings, **cancel the
+subscription if all retries fail**. The app keeps the paid plan while a
+subscription is `past_due`, so leaving failed subscriptions past due keeps the
+plan unpaid indefinitely.
+
+The app's `STRIPE_SECRET_KEY` is a restricted key (`.env.example` lists its
+permissions), not the secret key this module runs with.
+
 ## Wiring outputs into Fly secrets
 
 ```sh

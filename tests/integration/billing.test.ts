@@ -33,6 +33,7 @@ interface FakeSubscription {
   id: string;
   status: Stripe.Subscription.Status;
   price: FakePrice;
+  cancelAtPeriodEnd?: boolean;
 }
 
 /** What the fake Stripe holds and saw. */
@@ -138,6 +139,7 @@ function handle(method: string, path: string, params: URLSearchParams) {
         id: subscription.id,
         object: "subscription",
         status: subscription.status,
+        cancel_at_period_end: subscription.cancelAtPeriodEnd ?? false,
         customer: params.get("customer"),
         items: list(
           [
@@ -306,6 +308,11 @@ describe("billing", () => {
       "price_monthly",
     ]);
     expect(sessions[0].get("client_reference_id")).toBe(userId);
+    // Only payment methods that succeed or fail at once (no multi-day bank debits).
+    const methods = [...sessions[0].entries()]
+      .filter(([key]) => key.startsWith("allowed_payment_method_types"))
+      .map(([, value]) => value);
+    expect(methods.sort()).toEqual(["card", "link"]);
   });
 
   it("leaves one customer and one open checkout when two start at once", async () => {
@@ -406,9 +413,42 @@ describe("billing", () => {
     await expect(
       (await callerFor(userId)).billing.checkout({ interval: "year" })
     ).rejects.toSatisfy((error) => getAppErrorCode(error) === "ALREADY_SUBSCRIBED");
+    // The check's sync is kept, so the plan shows without waiting for the webhook.
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
     expect((await (await callerFor(userId)).billing.portal()).url).toBe(
       `https://portal.test/${customer}`
     );
+  });
+
+  it("won't start another checkout while a first payment is still in progress", async () => {
+    const { userId } = await payingUser([{ ...active, status: "incomplete" }]);
+
+    await expect(
+      (await callerFor(userId)).billing.checkout({ interval: "year" })
+    ).rejects.toSatisfy((error) => getAppErrorCode(error) === "PAYMENT_PENDING");
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("free");
+  });
+
+  it.each([
+    ["active", "paid"],
+    ["trialing", "paid"],
+    // Stripe is still retrying a failed renewal.
+    ["past_due", "paid"],
+    ["incomplete", "free"],
+    ["incomplete_expired", "free"],
+    ["unpaid", "free"],
+    ["paused", "free"],
+    ["canceled", "free"],
+  ] as const)("a %s subscription gives the %s plan", async (status, plan) => {
+    const { userId, customer } = await payingUser([{ ...active, status }]);
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe(plan);
+  });
+
+  it("keeps the plan to the end of a period after cancelling", async () => {
+    const { userId, customer } = await payingUser([{ ...active, cancelAtPeriodEnd: true }]);
+    await sendSubscriptionWebhook(customer);
+    expect((await getUserPlanAccess(db, userId)).plan).toBe("paid");
   });
 
   it("syncs when the user comes back from Stripe, before the webhook", async () => {

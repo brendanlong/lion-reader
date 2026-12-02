@@ -157,8 +157,9 @@ async function createCustomer(tx: Transaction, userId: string): Promise<string> 
 /**
  * A Stripe Checkout URL for buying the plan at `interval`. Under the user's
  * billing lock, it asks Stripe (not our copy, which lags the webhook) whether
- * they already pay, and expires their other open Checkout sessions, so they
- * can't be sold two subscriptions.
+ * they already pay or have a first payment in progress, and expires their
+ * other open Checkout sessions, so they can't be sold two subscriptions.
+ * Refusals are thrown after the transaction, so the sync's update commits.
  */
 export async function createCheckoutSession(
   db: DbOrTx,
@@ -166,10 +167,12 @@ export async function createCheckoutSession(
   interval: BillingInterval
 ): Promise<string> {
   const stripe = getStripe();
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const existing = await lockUserBilling(tx, userId);
     if (existing) {
-      if ((await syncCustomerBilling(tx, existing)) !== null) throw errors.alreadySubscribed();
+      const { plan, paymentPending } = await syncCustomerBilling(tx, existing);
+      if (plan !== null) return { refused: errors.alreadySubscribed() };
+      if (paymentPending) return { refused: errors.paymentPending() };
       for await (const open of stripe.checkout.sessions.list({
         customer: existing,
         status: "open",
@@ -191,12 +194,17 @@ export async function createCheckoutSession(
       customer,
       client_reference_id: userId,
       line_items: [{ price: price.id, quantity: 1 }],
+      // Cards only: a bank debit can take days to fail, and a subscription is
+      // active (and its plan granted) while its first payment is processing.
+      allowed_payment_method_types: ["card", "link"],
       success_url: `${readAppUrl()}${RETURN_PATH}`,
       cancel_url: `${readAppUrl()}${RETURN_PATH}`,
     });
     if (!session.url) throw errors.internal("Stripe returned no Checkout URL");
-    return session.url;
+    return { url: session.url };
   });
+  if ("refused" in result) throw result.refused;
+  return result.url;
 }
 
 /** A Stripe customer portal URL, where the user manages what they pay for. */
@@ -236,14 +244,18 @@ function planFromSubscriptions(subscriptions: Stripe.Subscription[]): PlanId | n
 
 /**
  * Sets the plan a Stripe customer pays for from their subscriptions as Stripe
- * has them now, and returns it. Syncs of one customer run one at a time, so the
+ * has them now, and returns it, and whether a subscription is waiting on its
+ * first payment (`incomplete`, e.g. on 3D Secure). Syncs of one customer run one at a time, so the
  * one that read Stripe last writes last: otherwise a slow sync that read an
  * active subscription could overwrite a newer one that saw it cancelled, and
  * no later event would correct it. The lock is advisory rather than on the
  * user's row, which the unread-count triggers also lock.
  */
-async function syncCustomerBilling(db: DbOrTx, customerId: string): Promise<PlanId | null> {
-  const { plan, changed } = await db.transaction(async (tx) => {
+async function syncCustomerBilling(
+  db: DbOrTx,
+  customerId: string
+): Promise<{ plan: PlanId | null; paymentPending: boolean }> {
+  const { plan, paymentPending, changed } = await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`stripe-customer:${customerId}`}))`
     );
@@ -255,6 +267,7 @@ async function syncCustomerBilling(db: DbOrTx, customerId: string): Promise<Plan
       subscriptions.push(subscription);
     }
     const plan = planFromSubscriptions(subscriptions);
+    const paymentPending = subscriptions.some((s) => s.status === "incomplete");
     const changed = await tx
       .update(users)
       .set({ billingPlan: plan, updatedAt: new Date() })
@@ -265,13 +278,13 @@ async function syncCustomerBilling(db: DbOrTx, customerId: string): Promise<Plan
         )
       )
       .returning({ id: users.id });
-    return { plan, changed };
+    return { plan, paymentPending, changed };
   });
   for (const { id } of changed) {
     logger.info("Billing plan changed", { userId: id, plan });
     await resetPlanQuotas(id);
   }
-  return plan;
+  return { plan, paymentPending };
 }
 
 /** {@link syncCustomerBilling} for a user, e.g. when they return from Checkout. */
