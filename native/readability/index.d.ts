@@ -15,8 +15,10 @@ export interface ExtractedArticle {
   content: string;
   /** Plain text of the extracted article. */
   textContent: string;
-  /** The page's own description (meta tags or JSON-LD), when it has one (key absent otherwise). */
+  /** The page's meta-tag description (plain text), when it has one (key absent otherwise). */
   excerpt?: string;
+  /** The page's JSON-LD `description`, undecoded and often HTML (key absent otherwise). */
+  jsonLdDescription?: string;
   /** Extracted title ("" when none was found, matching readability.js). */
   title: string;
   /** Author byline, when one was found (key absent otherwise). */

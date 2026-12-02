@@ -9,7 +9,6 @@
 #[macro_use]
 extern crate napi_derive;
 
-use dom_smoothie::dom_query::Document;
 use dom_smoothie::{Config, Readability};
 use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Error, Result, Status, Task};
@@ -28,8 +27,11 @@ pub struct ExtractedArticle {
     pub content: String,
     /// Plain text of the extracted article.
     pub text_content: String,
-    /// The page's own description (meta tags or JSON-LD), when it has one.
+    /// The page's meta-tag description (plain text), when it has one.
     pub excerpt: Option<String>,
+    /// The page's JSON-LD `description`, which is often HTML, so it's left
+    /// undecoded for the caller to convert to text.
+    pub json_ld_description: Option<String>,
     /// Extracted title ("" when none was found, matching readability.js).
     pub title: String,
     /// Author byline, when one was found.
@@ -75,15 +77,6 @@ fn exceeds_max_depth(reader: &Readability) -> bool {
     false
 }
 
-/// Text content of an HTML fragment, entities decoded and whitespace collapsed.
-fn html_to_text(html: &str) -> String {
-    Document::fragment(html)
-        .formatted_text()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn run_extract(html: &str, options: Option<&ExtractOptions>) -> Result<Option<ExtractedArticle>> {
     // A panic inside the extractor (dom_smoothie has a
     // partial_cmp().unwrap() on f32 scores) would otherwise unwind
@@ -108,24 +101,18 @@ fn extract_inner(html: &str, options: Option<&ExtractOptions>) -> Result<Option<
     if exceeds_max_depth(&reader) {
         return Ok(None);
     }
-    // Without a description, dom_smoothie falls back to the first paragraph's
-    // raw text; callers summarize the article HTML themselves instead, so only
-    // pass through a description the page actually declared. This repeats the
-    // metadata pass `parse()` makes (with JSON-LD, which our config leaves on),
-    // since `Article` doesn't say where its excerpt came from.
+    // Readability's own excerpt doesn't say where it came from, and without a
+    // description it falls back to the first paragraph's raw text (callers
+    // summarize the article HTML themselves instead). So rerun its metadata
+    // passes and return each declared description separately.
     let json_ld_description = reader.parse_json_ld().and_then(|meta| meta.excerpt);
-    let has_description =
-        json_ld_description.is_some() || reader.get_article_metadata(None).excerpt.is_some();
+    let excerpt = reader.get_article_metadata(None).excerpt;
     match reader.parse() {
         Ok(article) => Ok(Some(ExtractedArticle {
             content: article.content.to_string(),
             text_content: article.text_content.to_string(),
-            // A JSON-LD description (which wins over meta tags, as in
-            // readability.js) is often HTML, but the excerpt is plain text.
-            excerpt: match json_ld_description {
-                Some(description) => Some(html_to_text(&description)),
-                None => article.excerpt.filter(|_| has_description),
-            },
+            excerpt,
+            json_ld_description,
             title: article.title,
             byline: article.byline,
         })),

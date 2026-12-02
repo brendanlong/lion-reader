@@ -277,23 +277,41 @@ describe("cleanContent", () => {
       expect(cleanContent(html)!.excerpt).toBe("A per-article description of the topic.");
     });
 
-    it("strips markup from a JSON-LD description excerpt (#2362)", () => {
-      const jsonLd = JSON.stringify({
-        "@context": "https://schema.org",
-        "@type": "Article",
-        description: "<p>JSON-LD with <b>markup</b> &amp; an entity.</p><p>Second</p>",
-      });
-      const html = `
-        <html><head><script type="application/ld+json">${jsonLd}</script></head>
-        <body><article>
-          <h1>Long Article</h1>
-          <p>This is the opening paragraph that introduces the topic. It should not be the excerpt.</p>
-          <p>The second paragraph continues with more detail about the subject matter.</p>
-          <p>A third paragraph adds depth to the article content.</p>
-        </article></body></html>
-      `;
+    describe("JSON-LD description (#2362)", () => {
+      function pageWithJsonLd(description: string, head = ""): string {
+        // Escape "</" so a "</script>" inside the description can't end the block.
+        const jsonLd = JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "Article",
+          description,
+        }).replace(/<\//g, "<\\/");
+        return `
+          <html><head>${head}<script type="application/ld+json">${jsonLd}</script></head>
+          <body><article>
+            <h1>Long Article</h1>
+            <p>This is the opening paragraph that introduces the topic. It should not be the excerpt.</p>
+            <p>The second paragraph continues with more detail about the subject matter.</p>
+            <p>A third paragraph adds depth to the article content.</p>
+          </article></body></html>
+        `;
+      }
 
-      expect(cleanContent(html)!.excerpt).toBe("JSON-LD with markup & an entity. Second");
+      it("is converted to plain text, decoding entities once and dropping scripts", () => {
+        const html = pageWithJsonLd(
+          "<p>JSON-LD with <b>markup</b> &amp;lt;tag&amp;gt;</p><script>alert(1)</script><p>Second</p>"
+        );
+
+        expect(cleanContent(html)!.excerpt).toBe("JSON-LD with markup &lt;tag&gt; Second");
+      });
+
+      it("falls back to the meta description when it has no text", () => {
+        const html = pageWithJsonLd(
+          '<p><img src="x.png"></p>',
+          '<meta name="description" content="The meta description.">'
+        );
+
+        expect(cleanContent(html)!.excerpt).toBe("The meta description.");
+      });
     });
 
     it("leaves the excerpt empty without a description, rather than the first paragraph's raw text", () => {

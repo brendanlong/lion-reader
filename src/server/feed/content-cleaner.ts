@@ -15,6 +15,7 @@ import {
 } from "@lion-reader/sanitizer";
 import type { AbsolutizeOptions, AbsolutizeOutput, ExtractedImage } from "@lion-reader/sanitizer";
 import { logger } from "@/lib/logger";
+import { stripHtml } from "@/server/html/strip-html";
 import { startReadabilityTimer } from "@/server/metrics/metrics";
 import { NATIVE_INLINE_MAX_CHARS } from "@/server/native-inline";
 
@@ -120,7 +121,7 @@ export interface CleanedContent {
   content: string;
   /** Plain text content (HTML stripped) */
   textContent: string;
-  /** Excerpt from the content */
+  /** The page's own description as plain text, or "" when it declares none */
   excerpt: string;
   /** Article title extracted by Readability */
   title: string | null;
@@ -303,9 +304,18 @@ function finishCleaned(
   return {
     content,
     textContent,
-    excerpt: article.excerpt ?? "",
+    excerpt: pageDescription(article),
     title: article.title ?? null,
     byline: article.byline ?? null,
     images,
   };
+}
+
+/**
+ * JSON-LD wins over meta tags, as in readability.js. Its `description` is
+ * often HTML, so it's read as HTML (#2362), which costs a plain-text one any
+ * literal `<tag`-like text.
+ */
+function pageDescription(article: ExtractedArticle): string {
+  return stripHtml(article.jsonLdDescription ?? "") || (article.excerpt ?? "");
 }
