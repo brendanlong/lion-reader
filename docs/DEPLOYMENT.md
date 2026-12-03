@@ -102,7 +102,7 @@ This automatically:
 
 ## Redis Provisioning (Upstash)
 
-Lion Reader uses Redis for short-lived state (rate limits, OAuth state), pub/sub for
+Lion Reader uses Redis for rate limits, plan quota buckets, OAuth state, pub/sub for
 real-time updates, and the site status ("Site Status" in `src/server/CLAUDE.md`).
 
 ### Option A: Fly.io Upstash Redis (Recommended)
@@ -110,16 +110,16 @@ real-time updates, and the site status ("Site Status" in `src/server/CLAUDE.md`)
 Fly.io offers managed Upstash Redis:
 
 ```bash
-flyctl redis create
+flyctl redis create --name lion-reader-redis --region sjc --disable-eviction --no-replicas
 ```
 
-When prompted:
+`flyctl` can't change either setting afterwards (moving means a new database), so get them right here:
 
-- **Name**: `lion-reader-redis`
-- **Region**: Same as your app (e.g., `sjc`)
-- **Plan**: Pay-as-you-go
-- **Eviction**: Disabled. The announcement banner and maintenance mode are
-  stored in Redis with no expiry, so eviction could silently drop them.
+- **Region**: the same as your app and Postgres (`sjc` here).
+- **Eviction**: disabled. Plan quota buckets (`services/plan-quota-keys.ts`), the
+  announcement banner and maintenance mode are long-lived on purpose; evicting a
+  quota bucket hands that user a fresh quota, and evicting the site status silently
+  drops it.
 
 After creation, attach it to your app:
 
