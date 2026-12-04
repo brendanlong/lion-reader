@@ -111,7 +111,7 @@ export function BillingControls({ plan }: { plan: PlanId }) {
                 loading={checkout.isPending && checkout.variables.interval === "year"}
                 onClick={() => checkout.mutate({ interval: "year" })}
               >
-                {formatAmount(annual)} a year
+                {formatAmount(annual)}/year
                 {annualSaving(monthly, annual) && ` (${annualSaving(monthly, annual)})`}
               </Button>
             )}
@@ -122,7 +122,7 @@ export function BillingControls({ plan }: { plan: PlanId }) {
                 loading={checkout.isPending && checkout.variables.interval === "month"}
                 onClick={() => checkout.mutate({ interval: "month" })}
               >
-                {formatAmount(monthly)} a month
+                {formatAmount(monthly)}/month
               </Button>
             )}
           </div>
