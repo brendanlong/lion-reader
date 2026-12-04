@@ -33,6 +33,10 @@ terraform {
       source  = "tigrisdata/tigris"
       version = "~> 1.1"
     }
+    stripe = {
+      source  = "stripe/stripe"
+      version = "~> 0.3.1"
+    }
   }
 
   # The bucket holds state for more than this project, so the key is what

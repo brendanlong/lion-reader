@@ -220,6 +220,40 @@ export const ingestConfig = {
 };
 
 /**
+ * Paid plans through Stripe (`services/billing.ts`). Billing is on only when
+ * both keys are set; without them nobody can buy a plan, which suits a
+ * self-hosted instance.
+ */
+export const billingConfig = {
+  /** A secret or restricted Stripe API key. */
+  get secretKey(): string | undefined {
+    return process.env.STRIPE_SECRET_KEY || undefined;
+  },
+
+  /** The signing secret of the webhook endpoint at `/api/webhooks/stripe`. */
+  get webhookSecret(): string | undefined {
+    return process.env.STRIPE_WEBHOOK_SECRET || undefined;
+  },
+
+  /**
+   * The customer portal configuration to use, from `terraform output`. Unset,
+   * Stripe uses the account's default one.
+   */
+  get portalConfiguration(): string | undefined {
+    return process.env.STRIPE_PORTAL_CONFIGURATION || undefined;
+  },
+
+  /** Another Stripe API server, such as stripe-mock (default: Stripe's own). */
+  get apiBaseUrl(): string | undefined {
+    return process.env.STRIPE_API_BASE_URL || undefined;
+  },
+
+  get enabled(): boolean {
+    return Boolean(this.secretKey && this.webhookSecret);
+  },
+};
+
+/**
  * Google API configuration.
  * Service account credentials are used for accessing Google APIs (like Docs API).
  * This is separate from OAuth credentials which are used for user authentication.

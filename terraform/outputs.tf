@@ -43,3 +43,15 @@ output "turnstile_secret_key" {
   value       = cloudflare_turnstile_widget.signup.secret
   sensitive   = true
 }
+
+# Stripe returns the signing secret only when it creates the endpoint.
+output "stripe_webhook_secret" {
+  description = "The app's STRIPE_WEBHOOK_SECRET."
+  value       = stripe_webhook_endpoint.app.secret
+  sensitive   = true
+}
+
+output "stripe_portal_configuration" {
+  description = "The app's STRIPE_PORTAL_CONFIGURATION."
+  value       = stripe_billing_portal_configuration.app.id
+}

@@ -1057,6 +1057,9 @@ CREATE TABLE public.users (
     uncategorized_unread_count integer DEFAULT 0 NOT NULL,
     all_unread_count integer DEFAULT 0 NOT NULL,
     plan text DEFAULT 'unlimited'::text NOT NULL,
+    stripe_customer_id text,
+    billing_plan text,
+    CONSTRAINT users_billing_plan_known CHECK ((billing_plan = ANY (ARRAY['free'::text, 'paid'::text, 'unlimited'::text]))),
     CONSTRAINT users_plan_known CHECK ((plan = ANY (ARRAY['free'::text, 'paid'::text, 'unlimited'::text])))
 );
 
@@ -1279,6 +1282,9 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_stripe_customer_id_unique UNIQUE (stripe_customer_id);
 
 ALTER TABLE ONLY public.websub_hub_stats
     ADD CONSTRAINT websub_hub_stats_pkey PRIMARY KEY (hub_url);

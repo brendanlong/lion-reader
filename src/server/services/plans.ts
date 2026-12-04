@@ -1,10 +1,15 @@
 /**
  * Reading and setting a user's plan (`@/lib/plans`). Quota checks read limits
  * through {@link getUserPlanLimits}, so every entry point gets the same ones.
+ *
+ * A user's plan is the higher of the one granted to them (`users.plan`, set by
+ * admins and signup) and the one they pay for (`users.billing_plan`, set from
+ * Stripe by `services/billing.ts`).
  */
 
 import { eq } from "drizzle-orm";
 import {
+  higherPlan,
   PLAN_LIMITS,
   PLAN_QUOTAS,
   quotaNameInSentence,
@@ -25,12 +30,12 @@ import { countIngestAddresses } from "@/server/services/ingest-addresses";
 
 async function getUserPlan(db: DbOrTx, userId: string): Promise<PlanId> {
   const [row] = await db
-    .select({ plan: users.plan })
+    .select({ plan: users.plan, billingPlan: users.billingPlan })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   if (!row) throw errors.notFound("User");
-  return row.plan;
+  return higherPlan(row.plan, row.billingPlan);
 }
 
 export async function getUserPlanLimits(db: DbOrTx, userId: string): Promise<PlanLimits> {
@@ -84,10 +89,9 @@ export async function consumeQuota(
 }
 
 /**
- * Changes a user's plan. Moving to a smaller plan never deletes anything: a
- * user over a new limit just can't add more until they're back under it.
- * Their quotas start full on the new plan, so an upgrade takes effect at
- * once rather than refilling from what the old plan left.
+ * Changes the plan granted to a user. Moving to a smaller plan never deletes
+ * anything: a user over a new limit just can't add more until they're back
+ * under it.
  */
 export async function setUserPlan(db: DbOrTx, userId: string, plan: PlanId): Promise<void> {
   const updated = await db
@@ -96,6 +100,14 @@ export async function setUserPlan(db: DbOrTx, userId: string, plan: PlanId): Pro
     .where(eq(users.id, userId))
     .returning({ id: users.id });
   if (updated.length === 0) throw errors.notFound("User");
+  await resetPlanQuotas(userId);
+}
+
+/**
+ * Starts the user's quotas full after a plan change, so an upgrade takes
+ * effect at once rather than refilling from what the old plan left.
+ */
+export async function resetPlanQuotas(userId: string): Promise<void> {
   try {
     await getRedisClient()?.del(...PLAN_QUOTAS.map((quota) => planQuotaKey(quota, userId)));
   } catch (error) {

@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="November 3, 2026">
+    <LegalPage title="Privacy Policy" lastUpdated="December 2, 2026">
       <LegalSection id="overview" title="Overview">
         <LegalParagraph>
           Lion Reader is committed to protecting your privacy. We collect only the data necessary to
@@ -474,6 +474,23 @@ export default function PrivacyPolicyPage() {
                 className="ui-text-sm"
               >
                 View Mailgun&apos;s Privacy Policy &rarr;
+              </TextLink>
+            </p>
+          </LegalSubsection>
+
+          <LegalSubsection id="payments" title="Payments (Stripe) — Paid Plans Only">
+            <LegalParagraph tight>
+              When you start buying a paid plan, we send Stripe, which processes the payment, your
+              email address and your Lion Reader account ID, whether or not you finish. You enter
+              your card and billing details on Stripe&apos;s own pages (checkout and the billing
+              portal), so they never reach our servers. We store only your Stripe customer ID and
+              which plan you pay for. Stripe keeps your payment and billing records as the law
+              requires, including after you delete your Lion Reader account, which cancels your
+              subscription. Nothing is sent to Stripe unless you start buying a plan.
+            </LegalParagraph>
+            <p className="mt-2">
+              <TextLink href="https://stripe.com/privacy" external className="ui-text-sm">
+                View Stripe&apos;s Privacy Policy &rarr;
               </TextLink>
             </p>
           </LegalSubsection>

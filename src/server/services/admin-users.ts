@@ -62,7 +62,10 @@ interface AdminUser {
   id: string;
   email: string;
   createdAt: Date;
+  /** The plan granted by an admin or signup. */
   plan: PlanId;
+  /** The plan the user pays for, if any. */
+  billingPlan: PlanId | null;
   providers: string[];
   subscriptionCount: number;
   entryCount: number;
@@ -198,6 +201,7 @@ export async function listAdminUsers(
       email: users.email,
       createdAt: users.createdAt,
       plan: users.plan,
+      billingPlan: users.billingPlan,
       providers: sql<string[]>`(${providersSq})`.as("providers"),
       subscriptionCount: sql<number>`(${subscriptionCountSq})`.as("subscription_count"),
       entryCount: sql<number>`(${entryCountSq})`.as("entry_count"),
@@ -226,6 +230,7 @@ export async function listAdminUsers(
       email: row.email,
       createdAt: row.createdAt,
       plan: row.plan,
+      billingPlan: row.billingPlan,
       providers: Array.isArray(row.providers) ? (row.providers as string[]) : ([] as string[]),
       subscriptionCount: Number(row.subscriptionCount),
       entryCount: Number(row.entryCount),

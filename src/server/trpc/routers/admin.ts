@@ -279,6 +279,7 @@ const userEndpoints = {
             email: z.string(),
             createdAt: z.date(),
             plan: z.enum(PLAN_IDS),
+            billingPlan: z.enum(PLAN_IDS).nullable(),
             providers: z.array(z.string()),
             subscriptionCount: z.number(),
             entryCount: z.number(),
@@ -298,7 +299,10 @@ const userEndpoints = {
       })
     ),
 
-  /** Change a user's plan, which sets their quotas. */
+  /**
+   * Change the plan granted to a user. Their quotas come from the higher of
+   * this and the plan they pay for, which only Stripe changes.
+   */
   setUserPlan: adminProcedure
     .meta({
       openapi: {

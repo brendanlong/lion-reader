@@ -6,8 +6,14 @@
  * (`DEFAULT_PLAN`), which is `unlimited` unless the operator chooses one.
  */
 
+/** Every plan, smallest first. */
 export const PLAN_IDS = ["free", "paid", "unlimited"] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
+
+/** The larger of two plans; `null` (no plan) loses to any plan. */
+export function higherPlan(a: PlanId, b: PlanId | null): PlanId {
+  return b !== null && PLAN_IDS.indexOf(b) > PLAN_IDS.indexOf(a) ? b : a;
+}
 
 /**
  * The plan quotas that refill continuously: a user may use up to `burst` at

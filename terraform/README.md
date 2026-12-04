@@ -3,8 +3,8 @@
 Everything about the deployment is managed either by Fly.io (`../fly.toml`) or
 here. This module owns `lionreader.com` DNS (Cloudflare), the Bunny CDN pull
 zone, Mailgun, Sentry, the Turnstile signup widget, the healthchecks.io monitors, the backup-health Cloudflare
-Worker, both Tigris buckets, and the domain registration at Amazon
-Registrar. Change them here, not in a dashboard.
+Worker, both Tigris buckets, the Stripe product, prices, webhook endpoint and
+customer portal, and the domain registration at Amazon Registrar. Change them here, not in a dashboard.
 
 ## Credentials
 
@@ -14,6 +14,7 @@ export BUNNYNET_API_KEY=...       # see providers.tf on the name
 export MAILGUN_API_KEY=...        # account key; a Sending key can't read routes
 export SENTRY_AUTH_TOKEN=...      # org:read + project:write
 export HEALTHCHECKSIO_API_KEY=... # must be read-write; see providers.tf
+export STRIPE_API_KEY=...         # live secret key (sk_live_...), not the app's restricted key
 # AWS creds via the normal chain — for the S3 state backend and route53domains
 export TF_VAR_tigris_access_key_id=...     # Tigris admin key; see providers.tf on why not AWS_*
 export TF_VAR_tigris_secret_access_key=...
@@ -61,6 +62,17 @@ Runs from any machine — state and locking live in S3. This module does **not**
 run in CI; infra changes are rare and we don't want CI holding cloud-admin
 credentials. Keep applies manual and local.
 
+## Stripe
+
+The provider can't set one thing Billing depends on, so set it in the Stripe
+dashboard: in the subscription payment retry settings, **cancel the
+subscription if all retries fail**. The app keeps the paid plan while a
+subscription is `past_due`, so leaving failed subscriptions past due keeps the
+plan unpaid indefinitely.
+
+The app's `STRIPE_SECRET_KEY` is a restricted key (`.env.example` lists its
+permissions), not the secret key this module runs with.
+
 ## Wiring outputs into Fly secrets
 
 ```sh
@@ -68,6 +80,9 @@ flyctl secrets set -a lion-reader SENTRY_DSN="$(terraform output -raw sentry_dsn
 flyctl secrets set -a lion-reader MAILGUN_SENDING_KEY="$(terraform output -raw mailgun_sending_key)"
 flyctl secrets set -a lion-reader TURNSTILE_SITE_KEY="$(terraform output -raw turnstile_site_key)" \
   TURNSTILE_SECRET_KEY="$(terraform output -raw turnstile_secret_key)"
+
+flyctl secrets set -a lion-reader STRIPE_WEBHOOK_SECRET="$(terraform output -raw stripe_webhook_secret)" \
+  STRIPE_PORTAL_CONFIGURATION="$(terraform output -raw stripe_portal_configuration)"
 
 terraform output -json healthcheck_ping_urls \
   | python3 -c 'import json,sys;[print(f"{k}={v}") for k,v in json.load(sys.stdin).items()]' \
