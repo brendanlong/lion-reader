@@ -16,7 +16,7 @@ import { getUserPlanAccess, setUserPlan } from "../../src/server/services/plans"
 import { deleteUser } from "../../src/server/services/users";
 import { POST } from "../../src/app/api/webhooks/stripe/route";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
-import { createAuthContext, createTestUser } from "./helpers";
+import { createAuthContext, createTestUser, deleteUsers } from "./helpers";
 
 const WEBHOOK_SECRET = "whsec_test";
 
@@ -204,7 +204,12 @@ beforeEach(() => {
   stripeState.expiredCheckouts.length = 0;
 });
 
-afterEach(() => {
+// Delete this file's users while the fake Stripe still answers: a user left
+// with a Stripe customer can't be deleted with billing off, which is how other
+// files on this worker clean up.
+afterEach(async () => {
+  enableBilling();
+  await deleteUsers();
   vi.unstubAllEnvs();
 });
 
