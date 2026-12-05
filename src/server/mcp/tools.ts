@@ -133,6 +133,29 @@ function withoutContent<T extends savedService.SavedArticle>(
   return rest;
 }
 
+type ContentVersion = z.infer<typeof getEntryArgs>["contentVersion"];
+
+/**
+ * Keeps only the requested body: returning every variant of a long article
+ * multiplies its size and can exceed client tool-output limits (#2342).
+ */
+function withOneContent(
+  entry: entryReadsService.EntryFull,
+  version: ContentVersion
+): Omit<entryReadsService.EntryFull, "contentOriginal" | "contentCleaned" | "fullContent"> & {
+  content: string | null;
+} {
+  const { contentOriginal, contentCleaned, fullContent, ...rest } = entry;
+  const feedContent = contentCleaned ?? contentOriginal;
+  const content =
+    version === "original"
+      ? contentOriginal
+      : version === "cleaned"
+        ? feedContent
+        : (fullContent ?? feedContent);
+  return { ...rest, content };
+}
+
 /**
  * Derives the advertised MCP inputSchema from the Zod schema so the schema
  * clients see is exactly the one the handler enforces.
@@ -225,6 +248,15 @@ const collectionPositionsArgs = z
 
 const getEntryArgs = z.object({
   entryId: uuidSchema.describe("Entry ID"),
+  contentVersion: z
+    .enum(["shown", "cleaned", "original"])
+    .default("shown")
+    .describe(
+      "Which body to return as `content`. shown (default): what the reader shows, the article " +
+        "fetched from its URL when the subscription has full content enabled, else the cleaned " +
+        "feed content. cleaned: the cleaned feed content even when the full article is shown. " +
+        "original: the feed content as published, before cleaning."
+    ),
 });
 
 const markEntriesReadArgs = z.object({
@@ -474,15 +506,16 @@ function buildTools(): Tool[] {
     defineTool({
       name: "get_entry",
       description:
-        "Get one entry with its content: the original and cleaned HTML, plus `fullContent` (the " +
-        "article fetched from its URL) when its subscription has full content enabled. Use this " +
+        "Get one entry with its HTML `content` (by default what the reader shows; see " +
+        "contentVersion). Use this " +
         "to read an entry whose ID you got from list_entries, save_article or upload_article. " +
         "Doesn't mark it read (use mark_entries_read). Fails with a not-found error if the entry " +
         "doesn't exist or isn't visible to the user.",
       annotations: { title: "Get entry", ...readOnly },
       args: getEntryArgs,
       handler: async (db, user, params) => {
-        return entryReadsService.getEntry(db, user.id, params.entryId);
+        const entry = await entryReadsService.getEntry(db, user.id, params.entryId);
+        return withOneContent(entry, params.contentVersion);
       },
     }),
 
