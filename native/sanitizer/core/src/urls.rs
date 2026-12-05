@@ -170,12 +170,13 @@ pub struct SrcsetCandidate<'a> {
     pub descriptors: &'a str,
 }
 
-/// Splits a srcset into candidates exactly as browsers do (the HTML spec's
-/// "parse a srcset attribute", minus descriptor validation): the sanitizer
-/// must check every URL a browser would fetch, and a heuristic split can hide
-/// one inside another. A URL is a run of non-ASCII-whitespace (Rust's
-/// `is_ascii_whitespace` is the spec's set), so commas
-/// inside it stay (Cloudinary's `f_auto,q_auto`) unless they end it.
+/// Splits a srcset into candidates as browsers do (the HTML spec's "parse a
+/// srcset attribute"): the sanitizer must check every URL a browser would
+/// fetch, and a heuristic split can hide one inside another. Candidates whose
+/// descriptors a browser would reject are kept, so callers check more URLs,
+/// never fewer. A URL is a run of non-ASCII-whitespace (Rust's
+/// `is_ascii_whitespace` is the spec's set), so commas inside it stay
+/// (Cloudinary's `f_auto,q_auto`) unless they end it.
 pub fn split_srcset(srcset: &str) -> Vec<SrcsetCandidate<'_>> {
     let bytes = srcset.as_bytes();
     let mut candidates = Vec::new();
@@ -244,6 +245,8 @@ mod tests {
         );
         // U+0085 isn't ASCII whitespace, so it's part of the URL.
         assert_eq!(split("a\u{85}2x, b"), [("a\u{85}2x", ""), ("b", "")]);
+        // A trailing comma ends the candidate, so what follows is a new URL.
+        assert_eq!(split("a, 1x"), [("a", ""), ("1x", "")]);
         assert!(split(" , ,").is_empty());
     }
 

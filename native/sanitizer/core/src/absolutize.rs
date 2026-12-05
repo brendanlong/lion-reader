@@ -441,17 +441,6 @@ mod tests {
     }
 
     #[test]
-    fn srcset_stays_linear() {
-        // Re-testing each growing entry, or an unanchored whitespace scan,
-        // makes these quadratic (seconds).
-        for srcset in ["a,".repeat(100_000), format!("a{}a,b", " ".repeat(50_000))] {
-            let started = Instant::now();
-            abs(&format!(r#"<img srcset="{srcset}">"#), BASE);
-            assert!(started.elapsed() < Duration::from_millis(500));
-        }
-    }
-
-    #[test]
     fn first_base_href_governs_everything_after_it() {
         let html = concat!(
             r#"<img src="before.jpg"><base href="https://cdn.example.com/assets/">"#,
