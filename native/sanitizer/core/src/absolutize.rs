@@ -5,8 +5,8 @@
 //! still runs on everything this outputs.
 //!
 //! One streaming lol_html pass. Only start tags whose URL actually changes are
-//! re-serialized; every other byte passes through untouched. Values are read
-//! and written raw (not entity-decoded), the way lol_html does.
+//! re-serialized; every other byte passes through untouched. URLs are resolved
+//! from the entity-decoded value, as the browser reads it.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -102,8 +102,9 @@ pub fn rewrite_urls(
                 return Ok(());
             }
             state.base_href_set = true;
-            let href = el.get_attribute("href").unwrap_or_default();
-            let href = href.trim_matches(is_js_whitespace);
+            let raw = el.get_attribute("href").unwrap_or_default();
+            let decoded = decode_attr(&raw);
+            let href = decoded.trim_matches(is_js_whitespace);
             if href.is_empty() || href.starts_with('#') {
                 return Ok(());
             }
@@ -422,8 +423,12 @@ mod tests {
                 r#"<img srcset="https://example.com/articles/small.jpg 1x, https://example.com/large.jpg 2x">"#,
             ),
             (
-                r#"<img srcset="&#32;,,/b.pngc,d.png">"#,
-                r#"<img srcset="https://example.com/b.pngc,d.png">"#,
+                r##"<a href="&#35;fn1">x</a>"##,
+                r##"<a href="&#35;fn1">x</a>"##,
+            ),
+            (
+                r#"<base href="&#47;sub/"><img src="a.png">"#,
+                r#"<base href="&#47;sub/"><img src="https://example.com/sub/a.png">"#,
             ),
             (
                 r#"<a href="&#47;x?a=1&amp;b=2">x</a>"#,
@@ -437,9 +442,12 @@ mod tests {
 
     #[test]
     fn srcset_stays_linear() {
-        // A split that re-tests each growing entry, or an unanchored
-        // whitespace scan, is quadratic (seconds).
-        for srcset in ["a,".repeat(100_000), format!("a{}a,b", " ".repeat(50_000))] {
+        // Decoding then splitting must stay linear too; quadratic takes
+        // seconds.
+        for srcset in [
+            "a&#44;".repeat(100_000),
+            format!("a{}a,b", "&#32;".repeat(50_000)),
+        ] {
             let started = Instant::now();
             abs(&format!(r#"<img srcset="{srcset}">"#), BASE);
             assert!(started.elapsed() < Duration::from_secs(3));
