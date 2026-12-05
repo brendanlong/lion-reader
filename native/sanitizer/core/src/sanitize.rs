@@ -697,10 +697,10 @@ fn handle_element(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Se
             }
         } else if name == "srcset" && matches!(tag.as_str(), "img" | "source") {
             let decoded = decode_attr(&attr.value()).into_owned();
-            if !split_srcset(&decoded).iter().all(|entry| {
-                let url = entry.split_whitespace().next().unwrap_or_default();
-                is_image_url_allowed(url, IMAGE_SCHEMES)
-            }) {
+            if !split_srcset(&decoded)
+                .iter()
+                .all(|candidate| is_image_url_allowed(candidate.url, IMAGE_SCHEMES))
+            {
                 to_remove.push(name);
                 continue;
             }
@@ -1274,10 +1274,21 @@ mod tests {
         );
         let ok = r#"<img src="a.png" srcset="https://x.com/f_auto,q_auto/a.png 1x, /b.png 2x" loading="lazy">"#;
         assert_eq!(sanitize(ok), ok);
-        // Any descriptor-like word ends an entry, so the bad candidate after
-        // it is checked rather than hidden inside the previous URL; a
-        // non-ASCII space before the descriptor is fine.
-        for srcset in ["a.png .5x, javascript:x 1x", "a.png\u{85}2x, javascript:x"] {
+        // Every candidate a browser would split out is checked (#2335).
+        for srcset in [
+            "a.png .5x, javascript:x 1x",
+            "a.png\u{85}2x, javascript:x",
+            "a.png, javascript:x 1x",
+            "a.png ,javascript:x",
+            "a.png, DATA:text/html,x",
+            "a.png, Https://evil/x, javascript:x",
+            "a 1e1x, javascript:x",
+            "a 1.5h, javascript:x",
+            "a 2E0x, javascript:x",
+            "a (1x, y) 2x, javascript:x",
+            // What absolutize makes of `,&#32;x,javascript:x`.
+            "https://ex.com/p/&#32;x,javascript:x",
+        ] {
             assert_eq!(
                 sanitize(&format!(r#"<img src="a.png" srcset="{srcset}">"#)),
                 r#"<img src="a.png" loading="lazy">"#,

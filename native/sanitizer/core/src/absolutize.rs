@@ -326,14 +326,12 @@ fn resolve_url<'a>(url: &'a str, base: &ResolveBase) -> Option<Cow<'a, str>> {
 fn absolutize_srcset(srcset: &str, base: &ResolveBase) -> String {
     split_srcset(srcset)
         .iter()
-        .map(|entry| {
-            let mut words = entry.split_whitespace();
-            let url = words.next().unwrap_or_default();
-            let descriptor = words.collect::<Vec<_>>().join(" ");
-            match resolve_url(url, base) {
-                Some(absolute) if descriptor.is_empty() => absolute.into_owned(),
-                Some(absolute) => format!("{absolute} {descriptor}"),
-                None => entry.clone(),
+        .map(|candidate| {
+            let url = resolve_url(candidate.url, base).unwrap_or(Cow::Borrowed(candidate.url));
+            if candidate.descriptors.is_empty() {
+                url.into_owned()
+            } else {
+                format!("{url} {}", candidate.descriptors)
             }
         })
         .collect::<Vec<_>>()
