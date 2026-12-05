@@ -88,7 +88,7 @@ async function paidPrice(): Promise<string | null> {
           ? ` (${annualSaving(monthly.unitAmount, annual.unitAmount)})`
           : ""),
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" or ") : null;
+  return parts.length > 0 ? `${parts.join(" or ")}, plus tax` : null;
 }
 
 export default async function PricingPage() {
@@ -146,9 +146,9 @@ export default async function PricingPage() {
 
         <div className="ui-text-sm text-muted mt-6 space-y-2">
           <p>
-            Quotas refill through the day, so running out means a short wait, not a lockout until
-            tomorrow. AI limits count only what runs on Lion Reader&apos;s keys; your own API keys
-            aren&apos;t limited.
+            Sales tax is added at checkout where it applies. Quotas refill through the day, so
+            running out means a short wait, not a lockout until tomorrow. AI limits count only what
+            runs on Lion Reader&apos;s keys; your own API keys aren&apos;t limited.
           </p>
           <p>
             Upgrade, change or cancel under{" "}

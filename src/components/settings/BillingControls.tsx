@@ -78,7 +78,7 @@ export function BillingControls({ plan }: { plan: PlanId }) {
         <div className="space-y-2">
           <p className="ui-text-sm text-body">
             Upgrade to {PLAN_NAMES.paid} for higher limits and AI features on Lion Reader&apos;s
-            keys.{" "}
+            keys. Prices are before sales tax, which is added at checkout where it applies.{" "}
             <PageLink href="/pricing" className="text-accent hover:text-accent-hover font-medium">
               Compare plans
             </PageLink>

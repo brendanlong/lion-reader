@@ -10,6 +10,8 @@
 resource "stripe_product" "paid" {
   name        = "Lion Reader Paid"
   description = "Higher limits and AI features on Lion Reader's keys."
+  # Software as a service for personal use (Stripe Tax).
+  tax_code = "txcd_10103000"
 }
 
 resource "stripe_price" "paid_monthly" {
@@ -18,6 +20,8 @@ resource "stripe_price" "paid_monthly" {
   unit_amount = 600
   lookup_key  = "paid_monthly"
   metadata    = { plan = "paid" }
+  # Tax is added on top (Checkout's automatic_tax). Can't change once set.
+  tax_behavior = "exclusive"
 
   recurring {
     interval = "month"
@@ -30,6 +34,8 @@ resource "stripe_price" "paid_annual" {
   unit_amount = 6000
   lookup_key  = "paid_annual"
   metadata    = { plan = "paid" }
+  # Tax is added on top (Checkout's automatic_tax). Can't change once set.
+  tax_behavior = "exclusive"
 
   recurring {
     interval = "year"

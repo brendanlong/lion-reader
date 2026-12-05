@@ -197,6 +197,11 @@ export async function createCheckoutSession(
       // Cards only: a bank debit can take days to fail, and a subscription is
       // active (and its plan granted) while its first payment is processing.
       allowed_payment_method_types: ["card", "link"],
+      // Stripe Tax adds sales tax on top of the price (the prices are
+      // tax-exclusive), from the billing address the customer enters, which
+      // is saved to their customer so renewals are taxed the same way.
+      automatic_tax: { enabled: true },
+      customer_update: { address: "auto" },
       success_url: `${readAppUrl()}${RETURN_PATH}`,
       cancel_url: `${readAppUrl()}${RETURN_PATH}`,
     });
