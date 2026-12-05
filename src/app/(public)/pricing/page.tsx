@@ -9,6 +9,7 @@
  * prices because the build has no Stripe key.
  */
 
+import { cache } from "react";
 import type { Metadata } from "next";
 import {
   AI_PLAN_QUOTAS,
@@ -20,19 +21,22 @@ import {
   PLAN_QUOTAS,
   PLAN_QUOTA_NAMES,
   type PlanId,
+  type PlanLimits,
   type PlanQuota,
 } from "@/lib/plans";
 import { billingConfig } from "@/server/config/env";
-import { listPlanPrices } from "@/server/services/billing";
+import { listPlanPrices, type PlanPrice } from "@/server/services/billing";
 import { planServerKeyModels } from "@/server/services/server-key-models";
 import { PageLink } from "@/components/ui/page-link";
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
-  title: "Plans and Pricing - Lion Reader",
-  description: "What Lion Reader's free and paid plans include, and what Paid costs.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "Plans and Pricing - Lion Reader",
+    description: describePlans(await paidPrices()),
+  };
+}
 
 /** The plans anyone can have; Unlimited is only granted by an admin. */
 const SHOWN_PLANS = ["free", "paid"] as const satisfies readonly PlanId[];
@@ -75,24 +79,71 @@ function rows(): Row[] {
   ];
 }
 
-async function paidPrice(): Promise<string | null> {
+/** The paid plan's prices on sale, or null when this server doesn't sell plans. */
+const paidPrices = cache(async (): Promise<{ monthly?: PlanPrice; annual?: PlanPrice } | null> => {
   if (!billingConfig.enabled) return null;
   const prices = (await listPlanPrices()).filter((price) => price.plan === "paid");
-  const monthly = prices.find((price) => price.interval === "month");
-  const annual = prices.find((price) => price.interval === "year");
+  return {
+    monthly: prices.find((price) => price.interval === "month"),
+    annual: prices.find((price) => price.interval === "year"),
+  };
+});
+
+function priceText(
+  prices: { monthly?: PlanPrice; annual?: PlanPrice } | null,
+  { full }: { full: boolean }
+): string | null {
+  const { monthly, annual } = prices ?? {};
+  const saving =
+    full && monthly && annual ? annualSaving(monthly.unitAmount, annual.unitAmount) : null;
   const parts = [
     monthly && `${formatPrice(monthly.unitAmount, monthly.currency)}/month`,
     annual &&
-      `${formatPrice(annual.unitAmount, annual.currency)}/year` +
-        (monthly && annualSaving(monthly.unitAmount, annual.unitAmount)
-          ? ` (${annualSaving(monthly.unitAmount, annual.unitAmount)})`
-          : ""),
+      `${formatPrice(annual.unitAmount, annual.currency)}/year${saving ? ` (${saving})` : ""}`,
   ].filter(Boolean);
-  return parts.length > 0 ? `${parts.join(" or ")}, plus tax` : null;
+  if (parts.length === 0) return null;
+  return full ? `${parts.join(" or ")}, plus tax` : parts.join(" or ");
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+}
+
+/** One plan's headline limits, e.g. "150 feeds, 1 newsletter address, 5 AI summaries/day". */
+function planSummary(limits: PlanLimits): string {
+  const summaries = limits.quotas.summaries;
+  return [
+    limits.maxSubscriptions === null
+      ? "unlimited feeds"
+      : plural(limits.maxSubscriptions, "feed", "feeds"),
+    limits.maxIngestAddresses === null
+      ? "unlimited newsletter addresses"
+      : plural(limits.maxIngestAddresses, "newsletter address", "newsletter addresses"),
+    summaries === null
+      ? "unlimited AI summaries"
+      : summaries === "excluded"
+        ? null
+        : `${plural(summaries.perDay, "AI summary", "AI summaries")}/day`,
+    limits.quotas.speechCharacters === null ? "unlimited cloud voices" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/**
+ * The page's meta description: what each plan offers and what Paid costs,
+ * short enough (about 160 characters) that search results show all of it.
+ */
+function describePlans(prices: { monthly?: PlanPrice; annual?: PlanPrice } | null): string {
+  const price = priceText(prices, { full: false });
+  return (
+    `${PLAN_NAMES.free}: ${planSummary(PLAN_LIMITS.free)}. ` +
+    `${PLAN_NAMES.paid}${price ? `, ${price}` : ""}: ${planSummary(PLAN_LIMITS.paid)}.`
+  );
 }
 
 export default async function PricingPage() {
-  const price = await paidPrice();
+  const price = priceText(await paidPrices(), { full: true });
 
   return (
     <div className="bg-canvas min-h-screen px-4 py-12">
