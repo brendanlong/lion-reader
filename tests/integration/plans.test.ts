@@ -6,7 +6,7 @@ process.env.ALLOWLIST_SECRET = "test-admin-secret";
  * change it, and users can see it with their usage.
  */
 
-import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import { db } from "../../src/server/db";
 import { users } from "../../src/server/db/schema";
 import { createCaller } from "../../src/server/trpc/root";
@@ -17,6 +17,7 @@ import { retrySubscriptionFeed } from "../../src/server/services/feeds";
 import { getAppErrorCode } from "../../src/server/errors";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { PLAN_LIMITS } from "../../src/lib/plans";
+import { planConfig } from "../../src/server/config/env";
 import {
   createAuthContext,
   createTestEntry,
@@ -44,6 +45,15 @@ function subscribe(userId: string) {
 }
 
 describe("plans", () => {
+  // A plan above the instance's default can be a gift; the test env's default
+  // is unlimited, which nothing is above.
+  const originalDefaultPlan = planConfig.defaultPlan;
+  beforeAll(() => {
+    planConfig.defaultPlan = "free";
+  });
+  afterAll(() => {
+    planConfig.defaultPlan = originalDefaultPlan;
+  });
   beforeEach(cleanup);
   afterAll(cleanup);
   afterEach(() => {
@@ -210,11 +220,26 @@ describe("plans", () => {
 
     await expect(caller.users["me.plan"]()).resolves.toEqual({
       plan: "paid",
+      gifted: true,
       limits: PLAN_LIMITS.paid,
       serverKeyModels: null,
       usage: { subscriptions: 1, ingestAddresses: 0 },
     });
   });
+
+  it.each([
+    ["the default plan", "free", null, false],
+    ["a plan above the default", "paid", null, true],
+    ["a plan they also pay for", "paid", "paid", false],
+    ["a plan below what they pay for", "free", "paid", false],
+  ] as const)(
+    "treats %s as a gift only when it's above both the default and what's paid for",
+    async (_name, plan, billingPlan, gifted) => {
+      const userId = await createTestUser({ plan, billingPlan });
+      const caller = createCaller(await createAuthContext(userId));
+      expect((await caller.users["me.plan"]()).gifted).toBe(gifted);
+    }
+  );
 
   it("lists each user's plan for admins", async () => {
     const userId = await createTestUser({ plan: "free" });
