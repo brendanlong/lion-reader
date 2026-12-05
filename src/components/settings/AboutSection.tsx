@@ -52,6 +52,12 @@ export function AboutSection() {
       </p>
       <div className="mt-4 flex flex-wrap gap-x-6">
         <PageLink
+          href="/pricing"
+          className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-11 items-center font-medium"
+        >
+          Plans and Pricing
+        </PageLink>
+        <PageLink
           href="/privacy"
           className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-11 items-center font-medium"
         >
