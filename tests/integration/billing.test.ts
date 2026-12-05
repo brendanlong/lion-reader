@@ -318,6 +318,9 @@ describe("billing", () => {
       .filter(([key]) => key.startsWith("allowed_payment_method_types"))
       .map(([, value]) => value);
     expect(methods.sort()).toEqual(["card", "link"]);
+    // Sales tax added on top, from the billing address saved to the customer.
+    expect(sessions[0].get("automatic_tax[enabled]")).toBe("true");
+    expect(sessions[0].get("customer_update[address]")).toBe("auto");
   });
 
   it("leaves one customer and one open checkout when two start at once", async () => {
