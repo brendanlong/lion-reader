@@ -267,11 +267,13 @@ fn rewrite(
     if value.is_empty() {
         return Ok(());
     }
-    if let Some(new_value) = absolutize(&value) {
+    // Resolve the value the browser reads, not its raw source text.
+    let decoded = decode_attr(&value);
+    if let Some(new_value) = absolutize(&decoded) {
         // Skip no-op writes: `set_attribute` re-serializes the whole tag.
-        if *new_value != *value {
-            let new_value = new_value.into_owned();
-            el.set_attribute(name, &new_value)?;
+        if *new_value != *decoded {
+            // `set_attribute` takes source text and escapes only `"`.
+            el.set_attribute(name, &new_value.replace('&', "&amp;"))?;
         }
     }
     Ok(())
@@ -410,6 +412,38 @@ mod tests {
             abs(r#"<img srcset="/s.jpg 1x,/l.jpg   2x">"#, BASE),
             r#"<img srcset="https://example.com/s.jpg 1x, https://example.com/l.jpg 2x">"#
         );
+    }
+
+    #[test]
+    fn resolves_the_decoded_value() {
+        let cases = [
+            (
+                r#"<img srcset="small.jpg&#32;1x,&#32;/large.jpg&#32;2x">"#,
+                r#"<img srcset="https://example.com/articles/small.jpg 1x, https://example.com/large.jpg 2x">"#,
+            ),
+            (
+                r#"<img srcset="&#32;,,/b.pngc,d.png">"#,
+                r#"<img srcset="https://example.com/b.pngc,d.png">"#,
+            ),
+            (
+                r#"<a href="&#47;x?a=1&amp;b=2">x</a>"#,
+                r#"<a href="https://example.com/x?a=1&amp;b=2">x</a>"#,
+            ),
+        ];
+        for (html, expected) in cases {
+            assert_eq!(abs(html, BASE), expected, "{html}");
+        }
+    }
+
+    #[test]
+    fn srcset_stays_linear() {
+        // A split that re-tests each growing entry, or an unanchored
+        // whitespace scan, is quadratic (seconds).
+        for srcset in ["a,".repeat(100_000), format!("a{}a,b", " ".repeat(50_000))] {
+            let started = Instant::now();
+            abs(&format!(r#"<img srcset="{srcset}">"#), BASE);
+            assert!(started.elapsed() < Duration::from_secs(3));
+        }
     }
 
     #[test]
