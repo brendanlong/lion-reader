@@ -164,7 +164,15 @@ export function PlanSection() {
         <dl className="space-y-4">
           <div>
             <dt className="ui-text-sm text-muted font-medium">Plan</dt>
-            <dd className="ui-text-sm text-body mt-1">{PLAN_NAMES[data.plan]}</dd>
+            <dd className="ui-text-sm text-body mt-1">
+              {PLAN_NAMES[data.plan]}
+              {data.gifted && (
+                <span className="text-muted">
+                  {" "}
+                  — given to you by Lion Reader, so there&apos;s nothing to pay
+                </span>
+              )}
+            </dd>
           </div>
           <div>
             <dt className="ui-text-sm text-muted font-medium">Subscriptions and collections</dt>

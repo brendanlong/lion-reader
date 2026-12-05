@@ -10,6 +10,7 @@
 import { eq } from "drizzle-orm";
 import {
   higherPlan,
+  PLAN_IDS,
   PLAN_LIMITS,
   PLAN_QUOTAS,
   quotaNameInSentence,
@@ -25,17 +26,35 @@ import { planServerKeyModels } from "@/server/services/server-key-models";
 import type { DbOrTx } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { errors } from "@/server/errors";
+import { planConfig } from "@/server/config/env";
 import { countActiveSubscriptions } from "@/server/services/subscriptions";
 import { countIngestAddresses } from "@/server/services/ingest-addresses";
 
-async function getUserPlan(db: DbOrTx, userId: string): Promise<PlanId> {
+async function readUserPlans(
+  db: DbOrTx,
+  userId: string
+): Promise<{ plan: PlanId; billingPlan: PlanId | null }> {
   const [row] = await db
     .select({ plan: users.plan, billingPlan: users.billingPlan })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   if (!row) throw errors.notFound("User");
-  return higherPlan(row.plan, row.billingPlan);
+  return row;
+}
+
+async function getUserPlan(db: DbOrTx, userId: string): Promise<PlanId> {
+  const { plan, billingPlan } = await readUserPlans(db, userId);
+  return higherPlan(plan, billingPlan);
+}
+
+/**
+ * Whether the user's plan was given to them rather than paid for: an admin
+ * granted more than new accounts get, and more than the user pays for.
+ */
+function isGiftedPlan(plan: PlanId, billingPlan: PlanId | null): boolean {
+  const rank = (id: PlanId | null) => (id === null ? -1 : PLAN_IDS.indexOf(id));
+  return rank(plan) > rank(planConfig.defaultPlan) && rank(plan) > rank(billingPlan);
 }
 
 export async function getUserPlanLimits(db: DbOrTx, userId: string): Promise<PlanLimits> {
@@ -121,6 +140,8 @@ export async function resetPlanQuotas(userId: string): Promise<void> {
 
 export interface PlanUsage {
   plan: PlanId;
+  /** Whether {@link plan} was given to the user by an admin rather than paid for. */
+  gifted: boolean;
   limits: PlanLimits;
   /** The models the plan may run on the server's AI keys; null for all. */
   serverKeyModels: readonly string[] | null;
@@ -132,13 +153,17 @@ export interface PlanUsage {
 
 /** A user's plan, its limits, and how much of each the user is using. */
 export async function getPlanUsage(db: DbOrTx, userId: string): Promise<PlanUsage> {
-  const [access, subscriptionCount, addressCount] = await Promise.all([
-    getUserPlanAccess(db, userId),
+  const [plans, subscriptionCount, addressCount] = await Promise.all([
+    readUserPlans(db, userId),
     countActiveSubscriptions(db, userId),
     countIngestAddresses(db, userId),
   ]);
+  const plan = higherPlan(plans.plan, plans.billingPlan);
   return {
-    ...access,
+    plan,
+    gifted: isGiftedPlan(plans.plan, plans.billingPlan),
+    limits: PLAN_LIMITS[plan],
+    serverKeyModels: planServerKeyModels(plan),
     usage: { subscriptions: subscriptionCount, ingestAddresses: addressCount },
   };
 }

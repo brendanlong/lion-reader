@@ -40,9 +40,10 @@ function billing(
   };
 }
 
-function planResponse(plan: PlanId) {
+function planResponse(plan: PlanId, gifted = false) {
   return () => ({
     plan,
+    gifted,
     limits: {
       maxSubscriptions: null,
       maxIngestAddresses: null,
@@ -68,6 +69,7 @@ describe("PlanSection", () => {
         ...billing({ enabled: false }),
         "users.me.plan": () => ({
           plan: "free",
+          gifted: false,
           limits: {
             maxSubscriptions: 150,
             maxIngestAddresses: null,
@@ -128,5 +130,30 @@ describe("PlanSection", () => {
 
     expect(await screen.findByRole("button", { name: "Manage billing" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /\/month/ })).toBeNull();
+  });
+
+  it("says when an admin gave the user their plan, and offers no upgrade", async () => {
+    renderWithTrpc(<PlanSection />, {
+      handlers: {
+        ...billing({ hasBillingAccount: true }),
+        "users.me.plan": planResponse("paid", true),
+      },
+    });
+
+    expect(await screen.findByText(/given to you by Lion Reader/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Manage billing" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /\/month/ })).toBeNull();
+  });
+
+  it("doesn't call a plan the user pays for a gift", async () => {
+    renderWithTrpc(<PlanSection />, {
+      handlers: {
+        ...billing({ billingPlan: "paid", hasBillingAccount: true }),
+        "users.me.plan": planResponse("paid"),
+      },
+    });
+
+    expect(await screen.findByRole("button", { name: "Manage billing" })).toBeTruthy();
+    expect(screen.queryByText(/given to you/)).toBeNull();
   });
 });

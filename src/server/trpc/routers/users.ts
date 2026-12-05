@@ -390,6 +390,7 @@ export const usersRouter = createTRPCRouter({
     .output(
       z.object({
         plan: z.enum(PLAN_IDS),
+        gifted: z.boolean(),
         limits: z.object({
           maxSubscriptions: z.number().nullable(),
           maxIngestAddresses: z.number().nullable(),
