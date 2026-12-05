@@ -14,6 +14,9 @@ resource "mailgun_domain" "app" {
   # Anyone can mail an ingest address, so Mailgun tags spam with
   # X-Mailgun-Sflag/X-Mailgun-Sscore and the app hides it unless the user turns
   # on show_spam. Not `block`: dropping mail outright would lose false positives.
+  # The provider replaces the domain when this changes (and prevent_destroy
+  # then fails the plan), so change it with Mailgun's domain API first
+  # (PUT /v3/domains/{name}, spam_action=tag); the next plan reads it back.
   spam_action = "tag"
 
   # Account emails carry single-use links; tracking would rewrite them. This is

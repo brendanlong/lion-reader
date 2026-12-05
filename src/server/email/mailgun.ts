@@ -154,7 +154,9 @@ function extractSpamVerdict(headersJson: string | null): {
 } {
   const flags = getHeaderValues(headersJson, "X-Mailgun-Sflag");
   const scores = getHeaderValues(headersJson, "X-Mailgun-Sscore")
-    .map((value) => Number.parseFloat(value))
+    // Math.fround: the column is a 4-byte real, so an out-of-range score (which
+    // a sender could add) becomes Infinity and is dropped rather than failing the insert.
+    .map((value) => Math.fround(Number.parseFloat(value)))
     .filter((score) => Number.isFinite(score));
 
   return {
@@ -175,9 +177,9 @@ function extractMessageId(
   subject: string,
   body: string
 ): string {
-  const messageId = getHeader(headersJson, "Message-ID");
+  const messageId = getHeader(headersJson, "Message-ID")?.trim().replace(/^<|>$/g, "").trim();
   if (messageId) {
-    return messageId.replace(/^<|>$/g, "");
+    return messageId;
   }
 
   const hash = createHash("sha256")

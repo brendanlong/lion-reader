@@ -21,7 +21,7 @@ describe("parseMailgunEmail", () => {
         ])
       );
       expect(email.isSpam).toBe(true);
-      expect(email.spamScore).toBe(7.4);
+      expect(email.spamScore).toBeCloseTo(7.4);
     });
 
     it("marks a message Mailgun flagged No as not spam", () => {
@@ -32,7 +32,7 @@ describe("parseMailgunEmail", () => {
         ])
       );
       expect(email.isSpam).toBe(false);
-      expect(email.spamScore).toBe(-1.2);
+      expect(email.spamScore).toBeCloseTo(-1.2);
     });
 
     it("leaves the verdict unset when Mailgun didn't check the message", () => {
@@ -51,7 +51,12 @@ describe("parseMailgunEmail", () => {
         ])
       );
       expect(email.isSpam).toBe(true);
-      expect(email.spamScore).toBe(9.1);
+      expect(email.spamScore).toBeCloseTo(9.1);
+    });
+
+    it("drops a score too large to store", () => {
+      const email = parseMailgunEmail(mailgunForm([["X-Mailgun-Sscore", "1e39"]]));
+      expect(email.spamScore).toBeUndefined();
     });
   });
 
@@ -66,6 +71,11 @@ describe("parseMailgunEmail", () => {
       const first = parseMailgunEmail(mailgunForm(headers));
       const redelivery = parseMailgunEmail(mailgunForm(headers));
       expect(redelivery.messageId).toBe(first.messageId);
+    });
+
+    it("falls back to a generated ID for an empty Message-ID", () => {
+      const email = parseMailgunEmail(mailgunForm([["Message-Id", "< >"]]));
+      expect(email.messageId.trim()).not.toBe("");
     });
 
     it("gives different messages without a Message-ID different IDs", () => {
