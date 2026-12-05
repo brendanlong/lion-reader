@@ -29,7 +29,7 @@ import {
   PLAN_NAMES,
   PLAN_QUOTAS,
   PLAN_QUOTA_NAMES,
-  type QuotaLimit,
+  formatQuotaLimit,
 } from "@/lib/plans";
 
 function isOAuthProvider(provider: string): provider is OAuthProvider {
@@ -148,12 +148,6 @@ function formatUsage(used: number, limit: number | null): string {
     : `${used.toLocaleString()} of ${limit.toLocaleString()}`;
 }
 
-function formatQuota(limit: QuotaLimit): string {
-  if (limit === null) return "No limit";
-  if (limit === "excluded") return "Not included";
-  return `${limit.perDay.toLocaleString()} a day, up to ${limit.burst.toLocaleString()} at once`;
-}
-
 export function PlanSection() {
   // Usage changes on other pages (subscribing, adding an address), so read it
   // fresh whenever the section is shown instead of patching it from each.
@@ -191,7 +185,7 @@ export function PlanSection() {
                 {AI_PLAN_QUOTAS.has(quota) &&
                 (data.serverKeyModels?.length === 0 || data.limits.quotas[quota] === "excluded")
                   ? "With your own API key only"
-                  : formatQuota(data.limits.quotas[quota])}
+                  : formatQuotaLimit(data.limits.quotas[quota])}
               </dd>
             </div>
           ))}

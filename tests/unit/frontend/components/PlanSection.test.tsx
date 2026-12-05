@@ -106,9 +106,9 @@ describe("PlanSection", () => {
     });
 
     expect(
-      await screen.findByRole("button", { name: /\$60 a year \(2 months free\)/ })
+      await screen.findByRole("button", { name: /\$60\/year \(2 months free\)/ })
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: /\$6 a month/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /\$6\/month/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
   });
 
@@ -127,6 +127,6 @@ describe("PlanSection", () => {
     });
 
     expect(await screen.findByRole("button", { name: "Manage billing" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /a month/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /\/month/ })).toBeNull();
   });
 });

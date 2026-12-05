@@ -38,6 +38,7 @@ const STATIC_ROUTES = {
   "/register": "/register",
   "/terms": "/terms",
   "/privacy": "/privacy",
+  "/pricing": "/pricing",
   // App — entry lists
   "/all": "/app/list/all",
   "/saved": "/app/list/saved",

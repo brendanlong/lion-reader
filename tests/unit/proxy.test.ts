@@ -37,6 +37,7 @@ describe("proxy CSP tiering (issue #1359)", () => {
     "/login",
     "/terms",
     "/privacy",
+    "/pricing",
   ];
   const DYNAMIC_PATHS = [
     // An unauthenticated protected path passes through untouched: auth is the

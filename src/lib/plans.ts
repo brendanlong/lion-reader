@@ -138,6 +138,30 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   },
 };
 
+/** A quota's limit as the user reads it ("5 a day, up to 50 at once"). */
+export function formatQuotaLimit(limit: QuotaLimit): string {
+  if (limit === null) return "No limit";
+  if (limit === "excluded") return "Not included";
+  return `${limit.perDay.toLocaleString()} a day, up to ${limit.burst.toLocaleString()} at once`;
+}
+
+/** A price in a currency's smallest unit (cents), as "$6" or "$6.50". */
+export function formatPrice(unitAmount: number, currency: string): string {
+  const amount = unitAmount / 100;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  }).format(amount);
+}
+
+/** "2 months free" when a year costs that many months less than paying monthly. */
+export function annualSaving(monthlyAmount: number, annualAmount: number): string | null {
+  const months = Math.round(12 - annualAmount / monthlyAmount);
+  if (months <= 0) return null;
+  return months === 1 ? "1 month free" : `${months} months free`;
+}
+
 export function isPlanId(value: string): value is PlanId {
   return (PLAN_IDS as readonly string[]).includes(value);
 }

@@ -10,6 +10,10 @@ export function AuthFooter() {
   return (
     <footer className="border-edge mt-8 border-t pt-6">
       <p className="ui-text-xs text-muted text-center">
+        <PageLink href="/pricing" className="hover:text-body hover:underline">
+          Pricing
+        </PageLink>{" "}
+        •{" "}
         <PageLink href="/terms" className="hover:text-body hover:underline">
           Terms of Service
         </PageLink>{" "}
