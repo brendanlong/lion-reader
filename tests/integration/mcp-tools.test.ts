@@ -86,6 +86,8 @@ describe("MCP tool argument validation", () => {
     // Internal service params must not be advertised
     expect(Object.keys(listSchema.properties)).not.toContain("maxLimit");
     expect(Object.keys(listSchema.properties)).not.toContain("userId");
+    // Optional args must not be advertised as required.
+    expect(tool("get_entry").inputSchema.required).toEqual(["entryId"]);
   });
 
   it("advertises every tool's annotations to clients", async () => {
@@ -202,6 +204,29 @@ describe("MCP tool argument validation", () => {
 });
 
 describe("MCP tool results", () => {
+  it("get_entry returns only the requested content version (#2342)", async () => {
+    const feedId = await createTestFeed();
+    await createTestSubscription(userId, feedId, { fetchFullContent: true });
+    const id = await createTestEntry(feedId, {
+      userIds: [userId],
+      contentOriginal: "<p>original body</p>",
+      contentCleaned: "<p>cleaned body</p>",
+      fullContentCleaned: "<p>full body</p>",
+      fullContentFetchedAt: new Date(),
+    });
+    const get = async (args: Record<string, unknown>) =>
+      (await callMcpTool("get_entry", userId, { entryId: id, ...args })) as Record<string, unknown>;
+
+    const shown = await get({});
+    expect(shown.content).toContain("full body");
+    const serialized = JSON.stringify(shown);
+    expect(serialized).not.toContain("cleaned body");
+    expect(serialized).not.toContain("original body");
+
+    expect((await get({ contentVersion: "cleaned" })).content).toContain("cleaned body");
+    expect((await get({ contentVersion: "original" })).content).toContain("original body");
+  });
+
   it("orders a collection by set_collection_positions' entryIds, and lists by score", async () => {
     const feedId = await createTestFeed();
     await createTestSubscription(userId, feedId);
@@ -378,8 +403,7 @@ describe("MCP tool results", () => {
   it("refetches an already-saved URL only when asked, honoring force (#1836)", async () => {
     const paragraph = "A paragraph of the report, long enough to count as real article text. ";
     const content = async (id: string) =>
-      ((await callMcpTool("get_entry", userId, { entryId: id })) as { contentCleaned: string })
-        .contentCleaned;
+      ((await callMcpTool("get_entry", userId, { entryId: id })) as { content: string }).content;
 
     pageBody = `# Report\n\nFirst draft. ${paragraph.repeat(20)}`;
     const original = (await callMcpTool("save_article", userId, { url: pageUrl })) as {
