@@ -86,6 +86,8 @@ describe("MCP tool argument validation", () => {
     // Internal service params must not be advertised
     expect(Object.keys(listSchema.properties)).not.toContain("maxLimit");
     expect(Object.keys(listSchema.properties)).not.toContain("userId");
+    // Optional args must not be advertised as required.
+    expect(tool("get_entry").inputSchema.required).toEqual(["entryId"]);
   });
 
   it("advertises every tool's annotations to clients", async () => {

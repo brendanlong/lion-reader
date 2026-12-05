@@ -133,7 +133,7 @@ function withoutContent<T extends savedService.SavedArticle>(
   return rest;
 }
 
-type ContentVersion = z.infer<typeof getEntryArgs>["contentVersion"];
+type ContentVersion = NonNullable<z.infer<typeof getEntryArgs>["contentVersion"]>;
 
 /**
  * Keeps only the requested body: returning every variant of a long article
@@ -250,11 +250,12 @@ const getEntryArgs = z.object({
   entryId: uuidSchema.describe("Entry ID"),
   contentVersion: z
     .enum(["shown", "cleaned", "original"])
-    .default("shown")
+    .optional()
     .describe(
       "Which body to return as `content`. shown (default): what the reader shows, the article " +
         "fetched from its URL when the subscription has full content enabled, else the cleaned " +
-        "feed content. cleaned: the cleaned feed content even when the full article is shown. " +
+        "feed content. cleaned: the cleaned feed content even when the full article is shown " +
+        "(the original when the feed content has no cleaned version). " +
         "original: the feed content as published, before cleaning."
     ),
 });
@@ -515,7 +516,7 @@ function buildTools(): Tool[] {
       args: getEntryArgs,
       handler: async (db, user, params) => {
         const entry = await entryReadsService.getEntry(db, user.id, params.entryId);
-        return withOneContent(entry, params.contentVersion);
+        return withOneContent(entry, params.contentVersion ?? "shown");
       },
     }),
 
