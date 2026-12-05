@@ -4,7 +4,7 @@
  * Mailgun's form payload to an {@link InboundEmail}.
  */
 
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHash, createHmac, timingSafeEqual } from "crypto";
 import type { InboundEmail } from "@/server/email/process-inbound";
 import { getRedisClient } from "@/server/redis";
 import { logger } from "@/lib/logger";
@@ -122,51 +122,68 @@ export function verifySignature(
 }
 
 /**
- * Extracts a header value from Mailgun's message-headers JSON.
- * The format is an array of [header-name, header-value] tuples.
- *
- * @param headersJson - JSON string of message headers
- * @param headerName - Header name to find (case-insensitive)
- * @returns Header value or undefined
+ * Returns every value of a header in Mailgun's `message-headers` JSON (an array
+ * of `[name, value]` tuples), matching the name case-insensitively.
  */
-function getHeaderFromJson(headersJson: string | null, headerName: string): string | undefined {
-  if (!headersJson) return undefined;
+function getHeaderValues(headersJson: string | null, headerName: string): string[] {
+  if (!headersJson) return [];
 
   try {
     const headers = JSON.parse(headersJson) as Array<[string, string]>;
     const lowerName = headerName.toLowerCase();
-
-    for (const [name, value] of headers) {
-      if (name.toLowerCase() === lowerName) {
-        return value;
-      }
-    }
+    return headers.filter(([name]) => name.toLowerCase() === lowerName).map(([, value]) => value);
   } catch {
     logger.warn("Failed to parse message-headers JSON", { headersJson });
+    return [];
   }
+}
 
-  return undefined;
+function getHeader(headersJson: string | null, headerName: string): string | undefined {
+  return getHeaderValues(headersJson, headerName)[0];
 }
 
 /**
- * Extracts Message-ID from headers.
- * Falls back to generating one if not found.
- *
- * @param headersJson - JSON string of message headers
- * @param from - Sender address for fallback generation
- * @returns Message-ID string
+ * Mailgun's spam verdict, from the headers it adds when the domain's spam
+ * filtering is set to `tag` (terraform/mailgun.tf). A sender can add these
+ * headers to their own mail but can't remove Mailgun's, so the message is spam
+ * if any `X-Mailgun-Sflag` says so, and the score is the highest one present.
  */
-function extractMessageId(headersJson: string | null, from: string): string {
-  const messageId = getHeaderFromJson(headersJson, "Message-ID");
+function extractSpamVerdict(headersJson: string | null): {
+  isSpam: boolean | undefined;
+  spamScore: number | undefined;
+} {
+  const flags = getHeaderValues(headersJson, "X-Mailgun-Sflag");
+  const scores = getHeaderValues(headersJson, "X-Mailgun-Sscore")
+    .map((value) => Number.parseFloat(value))
+    .filter((score) => Number.isFinite(score));
 
+  return {
+    isSpam:
+      flags.length > 0 ? flags.some((flag) => flag.trim().toLowerCase() === "yes") : undefined,
+    spamScore: scores.length > 0 ? Math.max(...scores) : undefined,
+  };
+}
+
+/**
+ * The Message-ID (without angle brackets), which becomes the entry GUID. For
+ * the rare message without one, a hash of its content stands in, so that a
+ * Mailgun redelivery of it dedups to the same entry.
+ */
+function extractMessageId(
+  headersJson: string | null,
+  from: string,
+  subject: string,
+  body: string
+): string {
+  const messageId = getHeader(headersJson, "Message-ID");
   if (messageId) {
-    // Strip angle brackets if present
     return messageId.replace(/^<|>$/g, "");
   }
 
-  // Generate a fallback Message-ID using timestamp and from address
-  const timestamp = Date.now();
-  return `generated-${timestamp}-${from}`;
+  const hash = createHash("sha256")
+    .update(JSON.stringify([from, subject, getHeader(headersJson, "Date") ?? "", body]))
+    .digest("hex");
+  return `generated-${hash}`;
 }
 
 /**
@@ -176,24 +193,23 @@ function extractMessageId(headersJson: string | null, from: string): string {
  * @returns Normalized InboundEmail
  */
 export function parseMailgunEmail(formData: FormData): InboundEmail {
-  const fromRaw = formData.get("from") as string;
-  const from = parseFromAddress(fromRaw);
+  const from = parseFromAddress(formData.get("from") as string);
   const headersJson = formData.get("message-headers") as string | null;
-  const messageId = extractMessageId(headersJson, from.address);
+  const subject = (formData.get("subject") as string | null) ?? "";
+  const html = (formData.get("body-html") as string | null) || undefined;
+  const text = (formData.get("body-plain") as string | null) || undefined;
 
   return {
     to: formData.get("recipient") as string,
     from,
-    subject: (formData.get("subject") as string) ?? "",
-    messageId,
-    html: (formData.get("body-html") as string) || undefined,
-    text: (formData.get("body-plain") as string) || undefined,
+    subject,
+    messageId: extractMessageId(headersJson, from.address, subject, html ?? text ?? ""),
+    html,
+    text,
     headers: {
-      listUnsubscribe: getHeaderFromJson(headersJson, "List-Unsubscribe"),
-      listUnsubscribePost: getHeaderFromJson(headersJson, "List-Unsubscribe-Post"),
+      listUnsubscribe: getHeader(headersJson, "List-Unsubscribe"),
+      listUnsubscribePost: getHeader(headersJson, "List-Unsubscribe-Post"),
     },
-    // Mailgun doesn't provide spam scores in the parsed format
-    spamScore: undefined,
-    isSpam: undefined,
+    ...extractSpamVerdict(headersJson),
   };
 }

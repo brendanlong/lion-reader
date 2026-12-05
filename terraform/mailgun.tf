@@ -11,9 +11,10 @@ resource "mailgun_domain" "app" {
   # a subdomain of this one. Off, every newsletter is silently rejected.
   wildcard = true
 
-  # The app allowlists senders per ingest address, and `tag` would only add a
-  # header we don't read.
-  spam_action = "disabled"
+  # Anyone can mail an ingest address, so Mailgun tags spam with
+  # X-Mailgun-Sflag/X-Mailgun-Sscore and the app hides it unless the user turns
+  # on show_spam. Not `block`: dropping mail outright would lose false positives.
+  spam_action = "tag"
 
   # Account emails carry single-use links; tracking would rewrite them. This is
   # why the `email.app` CNAME in cloudflare.tf is inert — Mailgun creates that
