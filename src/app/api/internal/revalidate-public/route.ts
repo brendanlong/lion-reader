@@ -2,7 +2,7 @@
  * Internal endpoint: re-render the statically-prerendered public pages.
  *
  * The `(public)/(auth)` pages bake the signup/provider config into their
- * prerendered HTML (issue #1359), and the demo pages its narration voice. `next build` runs with build-machine env —
+ * prerendered HTML (issue #1359), the pricing page its prices, and the demo pages its narration voice. `next build` runs with build-machine env —
  * in CI/Docker that is NOT the runtime env — so the custom server calls this
  * once per process startup (scripts/server.ts) to invalidate those pages;
  * the next request re-renders them in the running server with real env and
@@ -24,7 +24,7 @@ import { DEMO_BASE_PATH, DEMO_LANDING_PATH } from "@/lib/routes";
 export const dynamic = "force-dynamic";
 
 /** Paths whose prerendered HTML embeds runtime (not build-time) config. */
-const STARTUP_RENDERED_PATHS = ["/login", "/register"];
+const STARTUP_RENDERED_PATHS = ["/login", "/register", "/pricing"];
 
 /**
  * Layouts whose every page embeds it: the demo carries its narration voice.
