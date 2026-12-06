@@ -112,12 +112,12 @@ impl SluggedHeadings {
 
 impl HeadingAdapter for SluggedHeadings {
     fn enter(&self, output: &mut dyn Write, heading: &HeadingMeta) -> fmt::Result {
-        // The mutex never escapes `render`, so a panic in `anchorize` unwinds
-        // out of the whole render rather than leaving a poisoned lock for a
-        // later heading to trip on — recovering the guard is the honest arm.
         if !has_sluggable_text(&heading.content) {
             return write!(output, "<h{}>", heading.level);
         }
+        // The mutex never escapes `render`, so a panic in `anchorize` unwinds
+        // out of the whole render rather than leaving a poisoned lock for a
+        // later heading to trip on — recovering the guard is the honest arm.
         let mut anchorizer = self.anchorizer.lock().unwrap_or_else(|e| e.into_inner());
         let id = anchorizer.anchorize(&heading.content);
         drop(anchorizer);
@@ -458,11 +458,27 @@ mod tests {
     #[test]
     fn omits_the_id_for_headings_with_no_sluggable_text() {
         // Both, not just the first: the second must not take a dedup suffix.
-        let out = html("## ***\n\n## ***\n\n## 1\n\n## 1\n");
+        // A heading titled `-1` must keep its own slug, not be pushed to `-1-1`.
+        let out = html("## ***\n\n## ***\n\n## -1\n");
         assert_eq!(out.matches("<h2>").count(), 2, "{out}");
-        assert!(!out.contains(r#"id="-"#), "{out}");
-        assert!(out.contains(r#"<h2 id="1">"#), "{out}");
-        assert!(out.contains(r#"<h2 id="1-1">"#), "{out}");
+        assert!(out.contains(r#"<h2 id="-1">-1</h2>"#), "{out}");
+    }
+
+    #[test]
+    fn has_sluggable_text_agrees_with_comrak_on_every_char() {
+        // `has_sluggable_text` mirrors a rule comrak doesn't export (and whose
+        // `Anchorizer` is doc-hidden, so it may change in a patch release). A
+        // fresh anchorizer returns `-1` for one char only if its slug is empty.
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            let s = c.to_string();
+            let comrak_empty = Anchorizer::new().anchorize(&s) == "-1";
+            assert_eq!(
+                has_sluggable_text(&s),
+                !comrak_empty,
+                "{c:?} (U+{:04X})",
+                c as u32
+            );
+        }
     }
 
     // ---- math ----
