@@ -35,6 +35,7 @@ export function UnreadToggle({ showUnreadOnly, onToggle, className = "" }: Unrea
     <StateToggleButton
       icon={<Icon className="h-5 w-5" />}
       name="Unread only"
+      label="Unread only"
       isPressed={showUnreadOnly}
       onToggle={onToggle}
       className={className}

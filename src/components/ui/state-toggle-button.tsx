@@ -6,6 +6,9 @@
 
 import { type MouseEvent, type ReactNode } from "react";
 
+/** A toolbar button's visible label: shown only where there's room for it. */
+export const TOOLBAR_LABEL_CLASSES = "ui-text-sm hidden pr-1 font-medium leading-none lg:inline";
+
 interface StateToggleButtonProps {
   /** Icon to display; may change with the state. */
   icon: ReactNode;
@@ -16,6 +19,9 @@ interface StateToggleButtonProps {
    * flipped with it ("Show…"/"Hide…") would contradict it.
    */
   name: string;
+
+  /** Visible text beside the icon on wide screens; narrower ones show the icon alone. */
+  label?: string;
 
   /** Whether the toggle is on. */
   isPressed: boolean;
@@ -44,6 +50,7 @@ interface StateToggleButtonProps {
 export function StateToggleButton({
   icon,
   name,
+  label,
   isPressed,
   onToggle,
   className = "",
@@ -55,18 +62,19 @@ export function StateToggleButton({
       }
     : undefined;
 
-  // Pressed is a fill, or on e-paper (no fills) a black edge against the
-  // unpressed gray one.
+  // Pressed is a fill plus an edge, so it reads as "on" at a glance; e-paper
+  // (no fills) keeps just the black edge against the unpressed gray one.
   return (
     <button
       type="button"
       onClick={handleClick}
-      className={`control-outline text-muted hover:bg-surface-muted hover:text-body aria-pressed:bg-surface-muted aria-pressed:text-body epaper:aria-[pressed=false]:border-fill-muted inline-flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 transition-colors ${className}`}
+      className={`control-outline text-muted hover:bg-surface-muted hover:text-body aria-pressed:border-edge-input aria-pressed:bg-surface-muted aria-pressed:text-body epaper:aria-[pressed=false]:border-fill-muted inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md p-2 transition-colors ${className}`}
       title={name}
       aria-label={name}
       aria-pressed={isPressed}
     >
       <span className="h-5 w-5">{icon}</span>
+      {label && <span className={TOOLBAR_LABEL_CLASSES}>{label}</span>}
     </button>
   );
 }
