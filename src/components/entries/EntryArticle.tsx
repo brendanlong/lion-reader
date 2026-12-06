@@ -17,7 +17,9 @@ import { formatDate } from "./EntryContentHelpers";
 import { EntryContentRenderer } from "./EntryContentRenderer";
 
 const DEFAULT_TEXT_SIZE_CLASS = "prose prose-zinc dark:prose-invert";
-const ARTICLE_CLASSES = "mx-auto max-w-3xl px-4 py-6 sm:py-8";
+const ARTICLE_CLASSES = "mx-auto max-w-3xl px-4 pt-6 sm:pt-8";
+/** Bottom padding for an article with no action bar, which otherwise provides it. */
+const ARTICLE_END_CLASSES = "pb-6 sm:pb-8";
 const TITLE_TEXT_CLASSES =
   "ui-text-xl sm:ui-text-2xl text-body leading-tight font-bold md:text-3xl";
 const META_ROW_CLASSES =
@@ -111,111 +113,117 @@ export function EntryArticle({
   const displayFooterDomain = footerLinkDomain ?? (url ? getDomain(url) : "original site");
 
   return (
+    // At least as tall as the screen, so the action bar stays at its foot even
+    // when the article is shorter.
     <article
-      className={ARTICLE_CLASSES}
+      className={`${ARTICLE_CLASSES} flex min-h-full flex-col ${actionButtons ? "" : ARTICLE_END_CLASSES}`}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchCancel}
     >
-      {onBack && <BackButton onBack={onBack} />}
+      <div className="flex-1">
+        {onBack && <BackButton onBack={onBack} />}
 
-      {/* Header */}
-      <header className="mb-6 sm:mb-8">
-        {/* Title and meta */}
-        <div className="mb-4 sm:mb-6">
-          {/* Title */}
-          <div className="mb-2">
-            {url ? (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`${TITLE_TEXT_CLASSES} hover:text-accent block transition-colors`}
-              >
-                {title}
-              </a>
-            ) : (
-              <h1 className={TITLE_TEXT_CLASSES}>{title}</h1>
-            )}
+        {/* Header */}
+        <header className="mb-6 sm:mb-8">
+          {/* Title and meta */}
+          <div className="mb-4 sm:mb-6">
+            {/* Title */}
+            <div className="mb-2">
+              {url ? (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${TITLE_TEXT_CLASSES} hover:text-accent block transition-colors`}
+                >
+                  {title}
+                </a>
+              ) : (
+                <h1 className={TITLE_TEXT_CLASSES}>{title}</h1>
+              )}
+            </div>
+
+            {/* Meta row: Source, Author, Date */}
+            <div className={META_ROW_CLASSES}>
+              <span className="font-medium">{source}</span>
+              {author && author.toLowerCase().trim() !== source.toLowerCase().trim() && (
+                <>
+                  <span aria-hidden="true" className="text-faint hidden sm:inline">
+                    |
+                  </span>
+                  <span className="hidden sm:inline">by {author}</span>
+                  <span className="sm:hidden">- {author}</span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-faint hidden sm:inline">
+                |
+              </span>
+              <LocalTime
+                date={date}
+                format={(d) =>
+                  `${datePrefix ? `${datePrefix} ` : ""}${formatDate(d, dateTimeZone)}`
+                }
+                className="basis-full sm:basis-auto"
+              />
+            </div>
           </div>
+        </header>
 
-          {/* Meta row: Source, Author, Date */}
-          <div className={META_ROW_CLASSES}>
-            <span className="font-medium">{source}</span>
-            {author && author.toLowerCase().trim() !== source.toLowerCase().trim() && (
-              <>
-                <span aria-hidden="true" className="text-faint hidden sm:inline">
-                  |
-                </span>
-                <span className="hidden sm:inline">by {author}</span>
-                <span className="sm:hidden">- {author}</span>
-              </>
-            )}
-            <span aria-hidden="true" className="text-faint hidden sm:inline">
-              |
-            </span>
-            <LocalTime
-              date={date}
-              format={(d) => `${datePrefix ? `${datePrefix} ` : ""}${formatDate(d, dateTimeZone)}`}
-              className="basis-full sm:basis-auto"
-            />
-          </div>
-        </div>
-      </header>
+        {/* Divider */}
+        <hr className="border-edge-strong mb-6 sm:mb-8" />
 
-      {/* Divider */}
-      <hr className="border-edge-strong mb-6 sm:mb-8" />
+        {/* Before content slot (summary card, narration highlight styles) */}
+        {beforeContent}
 
-      {/* Before content slot (summary card, narration highlight styles) */}
-      {beforeContent}
+        {/* Content - show skeleton during progressive loading, otherwise render content */}
+        {isContentLoading ? (
+          <ContentSkeleton />
+        ) : (
+          <EntryContentRenderer
+            sanitizedContent={contentHtml}
+            fallbackContent={fallbackContent}
+            contentRef={contentRef}
+            onClick={onContentClick}
+            textSizeClass={textSizeClass}
+            textStyle={textStyle ?? {}}
+          />
+        )}
+        {contentEndRef && !isContentLoading && <div ref={contentEndRef} aria-hidden="true" />}
 
-      {/* Content - show skeleton during progressive loading, otherwise render content */}
-      {isContentLoading ? (
-        <ContentSkeleton />
-      ) : (
-        <EntryContentRenderer
-          sanitizedContent={contentHtml}
-          fallbackContent={fallbackContent}
-          contentRef={contentRef}
-          onClick={onContentClick}
-          textSizeClass={textSizeClass}
-          textStyle={textStyle ?? {}}
-        />
-      )}
-      {contentEndRef && !isContentLoading && <div ref={contentEndRef} aria-hidden="true" />}
+        {/* After content slot (CTA buttons, etc.) */}
+        {afterContent}
 
-      {/* After content slot (CTA buttons, etc.) */}
-      {afterContent}
-
-      {/* Footer with original link and unsubscribe link */}
-      {(url || unsubscribeUrl) && (
-        <footer className="border-edge-strong mt-8 border-t pt-6 sm:mt-12 sm:pt-8">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            {url && (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
-              >
-                <ExternalLinkIcon className="h-4 w-4" />
-                Read on {displayFooterDomain}
-              </a>
-            )}
-            {unsubscribeUrl && (
-              <a
-                href={unsubscribeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ui-text-sm text-muted hover:text-body active:text-body inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
-              >
-                <ExternalLinkIcon className="h-4 w-4" />
-                Unsubscribe
-              </a>
-            )}
-          </div>
-        </footer>
-      )}
+        {/* Footer with original link and unsubscribe link */}
+        {(url || unsubscribeUrl) && (
+          <footer className="border-edge-strong mt-8 border-t pt-6 sm:mt-12 sm:pt-8">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              {url && (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
+                >
+                  <ExternalLinkIcon className="h-4 w-4" />
+                  Read on {displayFooterDomain}
+                </a>
+              )}
+              {unsubscribeUrl && (
+                <a
+                  href={unsubscribeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ui-text-sm text-muted hover:text-body active:text-body inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
+                >
+                  <ExternalLinkIcon className="h-4 w-4" />
+                  Unsubscribe
+                </a>
+              )}
+            </div>
+          </footer>
+        )}
+      </div>
 
       {/* On e-paper the bar's own edge outlines its buttons as a group, so they
           drop their individual outlines; a button that's on is a black fill. */}
@@ -248,7 +256,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
  */
 export function EntryArticleSkeleton({ onBack }: { onBack?: () => void }) {
   return (
-    <div className={ARTICLE_CLASSES}>
+    <div className={`${ARTICLE_CLASSES} ${ARTICLE_END_CLASSES}`}>
       {onBack && <BackButton onBack={onBack} />}
 
       <header className="mb-6 sm:mb-8">
