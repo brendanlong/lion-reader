@@ -13,9 +13,12 @@ import { ClientLink } from "@/components/ui/client-link";
 import { CloseIcon, MenuIcon } from "@/components/ui/icons";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { DynamicFavicon } from "@/components/layout/DynamicFavicon";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 
 const CONTROL_BUTTON_CLASS =
   "control-outline text-muted hover:bg-surface-muted flex h-10 w-10 items-center justify-center rounded-md active:bg-surface-pressed lg:hidden";
+
+const BRAND_LINK_CLASS = "ui-text-lg text-body inline-flex items-center gap-2 font-semibold";
 
 interface LayoutShellProps {
   /** Right side of the header (subscribe + user menu, or sign up/sign in) */
@@ -46,7 +49,8 @@ export function LayoutShell({ headerRight, children }: LayoutShellProps) {
       >
         {/* Sidebar header */}
         <div className="border-edge flex h-14 items-center justify-between border-b px-4">
-          <ClientLink href="/all" className="ui-text-lg text-body font-semibold">
+          <ClientLink href="/all" className={BRAND_LINK_CLASS}>
+            <BrandLogo size={28} />
             Lion Reader
           </ClientLink>
           <button
@@ -68,13 +72,20 @@ export function LayoutShell({ headerRight, children }: LayoutShellProps) {
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Header */}
         <header className="border-edge bg-surface flex h-14 items-center justify-between border-b px-4">
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className={CONTROL_BUTTON_CLASS}
-            aria-label="Open navigation menu"
-          >
-            <MenuIcon className="h-5 w-5" />
-          </button>
+          {/* The sidebar, which carries the brand on desktop, is closed on mobile */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className={CONTROL_BUTTON_CLASS}
+              aria-label="Open navigation menu"
+            >
+              <MenuIcon className="h-5 w-5" />
+            </button>
+            <ClientLink href="/all" className={BRAND_LINK_CLASS}>
+              <BrandLogo size={28} />
+              <span className="max-sm:sr-only">Lion Reader</span>
+            </ClientLink>
+          </div>
 
           {/* Spacer for desktop */}
           <div className="hidden lg:block" />
