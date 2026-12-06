@@ -26,6 +26,7 @@ use comrak::adapters::{HeadingAdapter, HeadingMeta};
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::options::Plugins;
 use comrak::{format_html_with_plugins, parse_document, Anchorizer, Arena, Options};
+use finl_unicode::categories::CharacterCategories;
 use pulldown_latex::config::{DisplayMode, RenderConfig};
 use pulldown_latex::{push_mathml, Parser, Storage};
 
@@ -114,12 +115,12 @@ impl HeadingAdapter for SluggedHeadings {
         // The mutex never escapes `render`, so a panic in `anchorize` unwinds
         // out of the whole render rather than leaving a poisoned lock for a
         // later heading to trip on — recovering the guard is the honest arm.
+        if !has_sluggable_text(&heading.content) {
+            return write!(output, "<h{}>", heading.level);
+        }
         let mut anchorizer = self.anchorizer.lock().unwrap_or_else(|e| e.into_inner());
         let id = anchorizer.anchorize(&heading.content);
         drop(anchorizer);
-        if id.is_empty() {
-            return write!(output, "<h{}>", heading.level);
-        }
         write!(output, "<h{} id=\"", heading.level)?;
         comrak::html::escape(output, &id)?;
         output.write_str("\">")
@@ -128,6 +129,25 @@ impl HeadingAdapter for SluggedHeadings {
     fn exit(&self, output: &mut dyn Write, heading: &HeadingMeta) -> fmt::Result {
         write!(output, "</h{}>", heading.level)
     }
+}
+
+/// Whether `Anchorizer` would produce a non-empty slug for `text`.
+///
+/// comrak gives an empty slug a meaningless id (`-1`, `-2`, …) that can also
+/// take the slug of a heading literally titled `-1`, so an unsluggable heading
+/// gets no id and doesn't consume a dedup slot.
+/// comrak doesn't export its character rule, so this mirrors
+/// `is_permitted_char` in its `html/anchorizer.rs`, with the same
+/// `finl_unicode` categories.
+fn has_sluggable_text(text: &str) -> bool {
+    text.to_lowercase().chars().any(|c| {
+        c == ' '
+            || c == '-'
+            || c.is_letter()
+            || c.is_mark()
+            || c.is_number()
+            || c.is_punctuation_connector()
+    })
 }
 
 /// comrak options pinned to the dialect the whole app renders.
@@ -436,9 +456,13 @@ mod tests {
     }
 
     #[test]
-    fn omits_the_id_for_a_heading_with_no_sluggable_text() {
-        let out = html("## ***\n");
-        assert!(out.contains("<h2>"), "{out}");
+    fn omits_the_id_for_headings_with_no_sluggable_text() {
+        // Both, not just the first: the second must not take a dedup suffix.
+        let out = html("## ***\n\n## ***\n\n## 1\n\n## 1\n");
+        assert_eq!(out.matches("<h2>").count(), 2, "{out}");
+        assert!(!out.contains(r#"id="-"#), "{out}");
+        assert!(out.contains(r#"<h2 id="1">"#), "{out}");
+        assert!(out.contains(r#"<h2 id="1-1">"#), "{out}");
     }
 
     // ---- math ----

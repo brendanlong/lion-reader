@@ -1260,6 +1260,7 @@ name = "lion-reader-markdown-core"
 version = "1.0.0"
 dependencies = [
  "comrak",
+ "finl_unicode",
  "pulldown-latex",
 ]
 
