@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Find any article you've ever had by a word from its title or text, closest matches first, within whatever list you're looking at.",
-  publishedAt: new Date("2025-12-28T10:00:00Z"),
+  publishedAt: new Date("2026-10-04T06:05:24Z"),
   score: 120,
   starred: false,
   summaryHtml: `<p>Searching matches both the title and full text across everything in your reader &mdash; the sites you follow, your newsletters, and your saved articles &mdash; and understands word variations like &ldquo;cook&rdquo; and &ldquo;cooking,&rdquo; including articles you&rsquo;ve already read. You can narrow a search to a single subscription, tag, or your saved items.</p>`,
@@ -22,7 +22,7 @@ const article: DemoArticle = {
 
     <h3>Search Within a Newsletter, Tag, or Your Saved Articles</h3>
 
-    <p>Search narrows the view you&rsquo;re in instead of replacing it. Searching from inside a single subscription, a <a href="/demo/all?entry=tags">tag</a>, your saved articles, or your starred items keeps that scope, so you can look within one newsletter instead of across everything.</p>
+    <p>Search narrows the view you&rsquo;re in instead of replacing it. Searching from inside a single subscription, a <a href="/demo/all?entry=tags">tag</a>, a <a href="/demo/all?entry=collections">collection</a>, your saved articles, or your starred items keeps that scope, so you can look within one newsletter instead of across everything.</p>
 
     <p>Try it here: press <kbd>/</kbd> and search for <em>newsletter</em>.</p>
 

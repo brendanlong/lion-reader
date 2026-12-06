@@ -36,7 +36,7 @@ import welcome from "./welcome";
 import openSource from "./open-source";
 import authSecurity from "./auth-security";
 
-export const DEMO_ARTICLES: DemoArticle[] = [
+const FEATURE_ARTICLES: DemoArticle[] = [
   // Feed Types
   rssAtom,
   emailNewsletters,
@@ -65,9 +65,18 @@ export const DEMO_ARTICLES: DemoArticle[] = [
   plugins,
   pwa,
   // About
-  welcome,
   openSource,
   authSecurity,
+];
+
+/** Welcome is the overview of every feature, so it is as new as the newest of them. */
+const newestFeatureUpdate = new Date(
+  Math.max(...FEATURE_ARTICLES.map((article) => article.publishedAt.getTime()))
+);
+
+export const DEMO_ARTICLES: DemoArticle[] = [
+  { ...welcome, publishedAt: newestFeatureUpdate },
+  ...FEATURE_ARTICLES,
 ];
 
 export type { DemoArticle } from "./types";

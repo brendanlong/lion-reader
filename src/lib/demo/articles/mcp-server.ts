@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Connect Claude or another AI assistant to your reader and ask it to find, triage, organize, and save articles for you.",
-  publishedAt: new Date("2026-01-14T12:00:00Z"),
+  publishedAt: new Date("2026-11-04T16:42:43Z"),
   score: 180,
   starred: true,
   summaryHtml: `<p>Connect Lion Reader to Claude or another MCP-compatible <strong>AI assistant</strong> to search, summarize, star, save, tag, and organize articles in plain language. It can also score unread articles and order collections. Setup is copy-and-paste in Settings, and access can be revoked anytime.</p>`,
@@ -26,7 +26,7 @@ const article: DemoArticle = {
       <li>&ldquo;Save this link for me to read later.&rdquo;</li>
     </ul>
 
-    <p>Your assistant can read, search, star, and save articles, mark things read, look up your subscriptions, create and edit your tags, and build <a href="/demo/all?entry=collections">collections</a> &mdash; with the same results you&rsquo;d get doing it yourself in the app.</p>
+    <p>Your assistant can read, search, star, and save articles (even ones it writes for you, like a research summary), mark things read, look up your subscriptions, create and edit your tags, and build <a href="/demo/all?entry=collections">collections</a> &mdash; with the same results you&rsquo;d get doing it yourself in the app.</p>
 
     <p>It can also do things the app leaves to it: give your articles scores, so sorting a list by score puts what it thinks you&rsquo;ll most want to read at the top, or put a collection in a sensible reading order.</p>
 

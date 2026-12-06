@@ -98,6 +98,10 @@ Without `docker compose` or the shared dev databases, **don't hand-roll Postgres
 
 When you add, remove, or change a third-party service that receives or stores user data (e.g. an LLM/AI provider, auth provider, email, object storage, hosting, error tracking), **update the privacy policy** (`src/app/(public)/privacy/page.tsx`) to keep its "Third-Party Services" section accurate, and bump the "Last updated" date. Note whether the feature is opt-in and what data is sent.
 
+## Demo Articles
+
+When a change adds to or alters what a user can do, update its demo article in the same PR (rules: `src/lib/demo/articles/CLAUDE.md`).
+
 ## Parsing
 
 Prefer SAX-style parsing unless the algorithm requires a DOM. Parse once and pass the parsed structure through.

@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Save any page to read later, from wherever you find it. Lion Reader keeps a clean, readable copy that won't disappear.",
-  publishedAt: new Date("2025-12-27T16:00:00Z"),
+  publishedAt: new Date("2026-11-03T23:06:04Z"),
   score: 230,
   starred: true,
   summaryHtml: `<p>Save a page to Lion Reader for a clean, ad-free copy that stays readable even if the original disappears. Save from the browser, phone, files, Discord, or an AI assistant. <strong>YouTube</strong> videos and Google Docs come through as real content, and saved articles can be starred, searched, and collected.</p>`,
@@ -34,7 +34,7 @@ const article: DemoArticle = {
 
     <h3>Part of Your Library</h3>
 
-    <p>Saved articles get their own section in the sidebar, and you can star, <a href="/demo/all?entry=search">search</a>, <a href="/demo/all?entry=text-to-speech">listen to</a>, or <a href="/demo/all?entry=ai-summaries">summarize</a> them like anything else. Mark one read when you&rsquo;re done and it leaves your unread list. To keep related reading together, group articles into <a href="/demo/all?entry=collections">collections</a> &mdash; each one sits in the sidebar like a feed.</p>
+    <p>Saved articles get their own section in the sidebar, and you can star, <a href="/demo/all?entry=search">search</a>, <a href="/demo/all?entry=text-to-speech">listen to</a>, or <a href="/demo/all?entry=ai-summaries">summarize</a> them like anything else. Mark one read when you&rsquo;re done and it leaves your unread list. To keep related reading together, group articles into <a href="/demo/all?entry=collections">collections</a> &mdash; each one sits in the sidebar like a feed. How many pages you can save and files you can upload each day depends on your <a href="/pricing">plan</a>.</p>
   `,
 };
 

@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Upload or save a PDF and read it as flowing text that fits your screen, with its pictures beside their captions.",
-  publishedAt: new Date("2026-10-19T12:00:00Z"),
+  publishedAt: new Date("2026-10-31T23:09:10Z"),
   score: 40,
   starred: false,
   summaryHtml: `<p>Lion Reader converts an uploaded or saved PDF into a flowing-text article that fits any screen, removing headers, footers, and page numbers and placing pictures above their captions. Charts drawn as shapes, full-page images, and password-protected files don&rsquo;t come through; scanned PDFs need searchable text.</p>`,
@@ -32,7 +32,7 @@ const article: DemoArticle = {
       </ul>
     </details>
 
-    <p>Saving an arXiv paper from its PDF link gets you arXiv&rsquo;s own web version when there is one &mdash; see <a href="/demo/all?entry=plugins">smart content sources</a>. And if your book is an EPUB rather than a PDF, you can <a href="/demo/all?entry=books">import it with its chapters</a>.</p>
+    <p>Saving an arXiv paper, from its abstract page or its PDF link, gets you arXiv&rsquo;s own web version when there is one and the full PDF when there isn&rsquo;t &mdash; see <a href="/demo/all?entry=plugins">smart content sources</a>. And if your book is an EPUB rather than a PDF, you can <a href="/demo/all?entry=books">import it with its chapters</a>.</p>
   `,
 };
 

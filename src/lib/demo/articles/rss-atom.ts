@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Paste a link to a blog, news site, YouTube channel, or other publication and Lion Reader finds a way to follow it. New posts arrive automatically, often within seconds of publishing.",
-  publishedAt: new Date("2025-12-26T12:00:00Z"),
+  publishedAt: new Date("2026-11-03T23:06:04Z"),
   score: 250,
   starred: false,
   summaryHtml: `<p>Paste a link to a blog or news site and Lion Reader finds a way to follow it, showing recent posts before you subscribe. Most sites are checked hourly, and many push new posts within seconds. Feeds that move are followed, and ones that keep failing are flagged in Settings.</p>`,
@@ -22,7 +22,7 @@ const article: DemoArticle = {
 
     <h3>What You Can Follow</h3>
 
-    <p>Lion Reader follows a site through its feed &mdash; RSS, Atom, or JSON Feed &mdash; which almost every blog and news site publishes, including newsletters on platforms like Substack, which you can follow here or <a href="/demo/all?entry=email-newsletters">by email</a>. For popular sites like YouTube and Bluesky, <a href="/demo/all?entry=plugins">smart content sources</a> bring in the parts a plain feed leaves out, and when a feed only sends a teaser, Lion Reader can <a href="/demo/all?entry=full-content">fetch the full article</a>. A site with no feed at all can&rsquo;t be followed, but you can still <a href="/demo/all?entry=save-for-later">save its pages for later</a>.</p>
+    <p>Lion Reader follows a site through its feed &mdash; RSS, Atom, or JSON Feed &mdash; which almost every blog and news site publishes, including newsletters on platforms like Substack, which you can follow here or <a href="/demo/all?entry=email-newsletters">by email</a>. For popular sites like YouTube and Bluesky, <a href="/demo/all?entry=plugins">smart content sources</a> bring in the parts a plain feed leaves out, and when a feed only sends a teaser, Lion Reader can <a href="/demo/all?entry=full-content">fetch the full article</a>. A site with no feed at all can&rsquo;t be followed, but you can still <a href="/demo/all?entry=save-for-later">save its pages for later</a>. How many sites you can follow depends on your <a href="/pricing">plan</a>.</p>
 
     <h3>Feeds That Keep Working</h3>
 
