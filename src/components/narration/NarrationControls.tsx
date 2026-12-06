@@ -28,6 +28,7 @@ import { getNarrationPhase, type UseNarrationReturn } from "./useNarrationTypes"
 import { useNarrationKeyboardShortcuts } from "./useNarrationKeyboardShortcuts";
 import { Button } from "@/components/ui/button";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
+import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShortcutsProvider";
 import {
   ENTRY_ACTION_LABEL_CLASSES,
   entryActionTitle,
@@ -66,6 +67,7 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
   const { state, play, pause, skipForward, skipBackward, isSupported, isCheckingVoices } =
     narration;
   const phase = getNarrationPhase(state);
+  const { enabled: shortcutsEnabled } = useKeyboardShortcutsContext();
 
   // Enable keyboard shortcuts for narration (must be called before early return)
   useNarrationKeyboardShortcuts({
@@ -127,7 +129,10 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
           onClick={skipBackward}
           disabled={!canSkipBackward}
           aria-label="Previous paragraph"
-          title={entryActionTitle("Previous paragraph", SHORTCUTS.previousParagraph.hotkey)}
+          title={entryActionTitle("Previous paragraph", {
+            hotkey: SHORTCUTS.previousParagraph.hotkey,
+            enabled: shortcutsEnabled,
+          })}
           className="min-w-[36px] px-2"
         >
           <SkipBackwardIcon />
@@ -143,7 +148,7 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
         aria-label={mainButtonLabel}
         title={entryActionTitle(
           mainButtonLabel === "Listen" ? "Listen to this article" : mainButtonLabel,
-          SHORTCUTS.playPause.hotkey
+          { hotkey: SHORTCUTS.playPause.hotkey, enabled: shortcutsEnabled }
         )}
       >
         {mainButtonIcon}
@@ -162,7 +167,10 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
           onClick={skipForward}
           disabled={!canSkipForward}
           aria-label="Next paragraph"
-          title={entryActionTitle("Next paragraph", SHORTCUTS.nextParagraph.hotkey)}
+          title={entryActionTitle("Next paragraph", {
+            hotkey: SHORTCUTS.nextParagraph.hotkey,
+            enabled: shortcutsEnabled,
+          })}
           className="min-w-[36px] px-2"
         >
           <SkipForwardIcon />
@@ -175,7 +183,12 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
           className="ui-text-xs text-muted pr-1 tabular-nums"
           title="Click a paragraph to narrate from there"
         >
-          {currentNarrationParagraph + 1}/{totalParagraphs}
+          <span aria-hidden="true">
+            {currentNarrationParagraph + 1}/{totalParagraphs}
+          </span>
+          <span className="sr-only">
+            Paragraph {currentNarrationParagraph + 1} of {totalParagraphs}
+          </span>
         </span>
       )}
     </div>

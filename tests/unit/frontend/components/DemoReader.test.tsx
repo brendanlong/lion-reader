@@ -70,7 +70,7 @@ function renderDemo() {
   return { ...result, store, followNavigation };
 }
 
-const FETCH_FULL_CONTENT = "Fetch and display full article content";
+const FETCH_FULL_CONTENT = "Full Content";
 const STARRED = DEMO_ENTRIES.filter((e) => e.starred).length;
 
 describe("demo reader tree", () => {
@@ -104,7 +104,7 @@ describe("demo reader tree", () => {
     expect(screen.getByRole("heading", { name: "Get started for free" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/register");
     // The canned-summary button is on offer (summarization.isAvailable → true).
-    expect(screen.getByRole("button", { name: "Generate AI summary" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Summarize" })).toBeVisible();
 
     // The reader's auto-mark-read ran against the store.
     await vi.waitFor(() => expect(callsFor("entries.markRead")).toHaveLength(1));
@@ -231,7 +231,7 @@ describe("demo reader tree", () => {
     const welcome = DEMO_ENTRIES.find((entry) => entry.id === "welcome")!;
     const summary = new DOMParser().parseFromString(welcome.summaryHtml, "text/html").body
       .textContent!;
-    fireEvent.click(await screen.findByRole("button", { name: "Generate AI summary" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Summarize" }));
     expect(
       await screen.findByText((_, element) => element?.textContent === summary, {
         selector: "p",

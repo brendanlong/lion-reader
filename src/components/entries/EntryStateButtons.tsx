@@ -14,6 +14,7 @@
 import { Button } from "@/components/ui/button";
 import { StarIcon, StarFilledIcon, CircleIcon, CircleFilledIcon } from "@/components/ui/icons";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
+import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShortcutsProvider";
 import { entryActionTitle } from "./entry-action-bar";
 
 interface StarButtonProps {
@@ -22,16 +23,17 @@ interface StarButtonProps {
 }
 
 export function StarButton({ starred, onToggle }: StarButtonProps) {
+  const { enabled } = useKeyboardShortcutsContext();
   return (
     <Button
       variant="ghost"
       size="sm"
       onClick={onToggle}
       aria-label={starred ? "Remove from starred" : "Add to starred"}
-      title={entryActionTitle(
-        starred ? "Remove from starred" : "Add to starred",
-        SHORTCUTS.toggleStar.hotkey
-      )}
+      title={entryActionTitle(starred ? "Remove from starred" : "Add to starred", {
+        hotkey: SHORTCUTS.toggleStar.hotkey,
+        enabled,
+      })}
     >
       {starred ? (
         <StarFilledIcon className="text-star h-5 w-5" />
@@ -48,16 +50,17 @@ interface ReadToggleButtonProps {
 }
 
 export function ReadToggleButton({ read, onToggle }: ReadToggleButtonProps) {
+  const { enabled } = useKeyboardShortcutsContext();
   return (
     <Button
       variant="ghost"
       size="sm"
       onClick={onToggle}
       aria-label={read ? "Mark as unread" : "Mark as read"}
-      title={entryActionTitle(
-        read ? "Mark as unread" : "Mark as read",
-        SHORTCUTS.toggleRead.hotkey
-      )}
+      title={entryActionTitle(read ? "Mark as unread" : "Mark as read", {
+        hotkey: SHORTCUTS.toggleRead.hotkey,
+        enabled,
+      })}
     >
       {read ? <CircleIcon className="h-4 w-4" /> : <CircleFilledIcon className="h-4 w-4" />}
     </Button>

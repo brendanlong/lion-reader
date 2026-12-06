@@ -345,16 +345,10 @@ export function EntryContentBody({
                 className={
                   fullContentError ? "border-danger-border text-danger hover:bg-danger-subtle" : ""
                 }
-                aria-label={
-                  fullContentError
-                    ? `Retry fetching full content (previous error: ${fullContentError})`
-                    : fetchFullContent
-                      ? "Switch to feed content"
-                      : "Fetch and display full article content"
-                }
+                aria-pressed={!fullContentError && fetchFullContent}
                 title={
                   fullContentError
-                    ? `Error: ${fullContentError}`
+                    ? `Retry fetching full content (previous error: ${fullContentError})`
                     : fetchFullContent
                       ? "Switch to feed content"
                       : "Fetch full article content"
@@ -386,7 +380,6 @@ export function EntryContentBody({
                 size="sm"
                 onClick={handleSummarize}
                 disabled={isSummarizing}
-                aria-label={summary ? "Toggle summary" : "Generate AI summary"}
                 title={summary ? "Toggle summary" : "Generate AI summary"}
               >
                 {isSummarizing ? (

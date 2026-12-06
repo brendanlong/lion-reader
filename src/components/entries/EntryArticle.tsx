@@ -219,7 +219,7 @@ export function EntryArticle({
 
       {actionButtons && (
         <div className="@container/actions pointer-events-none sticky bottom-0 -mx-4 mt-6 flex justify-center px-4 pb-4">
-          <div className="border-edge-strong bg-surface/95 pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-3xl border px-2 py-1.5 shadow-lg backdrop-blur-sm">
+          <div className="border-edge-strong bg-surface/95 epaper:bg-surface epaper:shadow-none epaper:backdrop-blur-none pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0 rounded-3xl border px-1 py-1.5 shadow-lg backdrop-blur-sm sm:gap-1 sm:px-2">
             {actionButtons}
           </div>
         </div>

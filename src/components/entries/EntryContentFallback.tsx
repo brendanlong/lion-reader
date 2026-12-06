@@ -15,7 +15,7 @@
 import { useLocalEntry } from "@/lib/hooks/useLocalEntries";
 import { entrySourceName } from "@/lib/entry-types";
 import { useEntryMutations } from "@/lib/hooks/useEntryMutations";
-import { ScrollContainer } from "@/components/layout/ScrollContainerContext";
+import { EntryReaderScrollContainer } from "./EntryReaderScrollContainer";
 import { StarButton, ReadToggleButton } from "@/components/entries/EntryStateButtons";
 import { Button } from "@/components/ui/button";
 import { DocumentIcon, SparklesIcon } from "@/components/ui/icons";
@@ -47,7 +47,7 @@ export function EntryContentFallback({
   const { offersFullContent } = useEntryContentOptions();
 
   return (
-    <ScrollContainer className="h-full overflow-y-auto">
+    <EntryReaderScrollContainer>
       {cachedEntry ? (
         <EntryArticle
           title={cachedEntry.title ?? "Untitled"}
@@ -89,6 +89,6 @@ export function EntryContentFallback({
       ) : (
         <EntryArticleSkeleton onBack={onBack} />
       )}
-    </ScrollContainer>
+    </EntryReaderScrollContainer>
   );
 }

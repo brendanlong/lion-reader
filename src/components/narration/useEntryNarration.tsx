@@ -6,6 +6,7 @@
 
 "use client";
 
+import { ACTION_BAR_CLEARANCE_PX } from "@/components/entries/entry-action-bar";
 import {
   useCallback,
   useEffect,
@@ -196,7 +197,8 @@ export function useEntryNarration({
     const rect = element.getBoundingClientRect();
     // Account for the header (scroll-margin-top is 100px in CSS)
     const headerHeight = 100;
-    const isInViewport = rect.top >= headerHeight && rect.bottom <= window.innerHeight;
+    const isInViewport =
+      rect.top >= headerHeight && rect.bottom <= window.innerHeight - ACTION_BAR_CLEARANCE_PX;
 
     if (!isInViewport) {
       element.scrollIntoView({

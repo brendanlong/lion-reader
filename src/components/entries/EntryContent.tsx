@@ -22,7 +22,7 @@ import { useSavedSubscriptionId } from "@/lib/hooks/useSavedSubscriptionId";
 import { useCanRenderFromCache, useIsHydrated } from "@/lib/hooks/useIsHydrated";
 import { useMarkReadOn } from "@/lib/hooks/useMarkReadOn";
 import { useTrackEntryView } from "@/lib/analytics/useTrackEntryView";
-import { ScrollContainer } from "@/components/layout/ScrollContainerContext";
+import { EntryReaderScrollContainer } from "./EntryReaderScrollContainer";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { getDomain } from "@/lib/format";
 import { entrySourceName } from "@/lib/entry-types";
@@ -251,9 +251,9 @@ function EntryContentInner({
   // server and client at that point).
   if (!canRenderFromCache) {
     return (
-      <ScrollContainer className="h-full overflow-y-auto">
+      <EntryReaderScrollContainer>
         <EntryArticleSkeleton onBack={onBack} />
-      </ScrollContainer>
+      </EntryReaderScrollContainer>
     );
   }
 
@@ -277,7 +277,7 @@ function EntryContentInner({
   // Wrap in scroll container - each entry gets its own container that starts at scroll 0
   // ScrollContainer provides context so useImagePrefetch can observe this container
   return (
-    <ScrollContainer className="h-full overflow-y-auto">
+    <EntryReaderScrollContainer>
       <EntryContentBody
         articleId={entryId}
         title={entry.title ?? "Untitled"}
@@ -330,7 +330,7 @@ function EntryContentInner({
         afterContent={slots?.afterContent}
         onFinished={onFinished}
       />
-    </ScrollContainer>
+    </EntryReaderScrollContainer>
   );
 }
 
