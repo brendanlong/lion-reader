@@ -25,7 +25,7 @@ const article: DemoArticle = {
 
     <details>
       <summary>How to set it up</summary>
-      <p>The setup details are in Lion Reader under <strong>Settings &rarr; Integrations</strong>. On Android, scan the QR code there (or tap the link next to it) and the app fills in most of the setup for you &mdash; enter your password and check that the username is your email. On iOS, copy the server URL, client ID, and client secret from the same section into the app, along with your email and password. If you sign in with Google or Apple, set a password in Account settings first.</p>
+      <p>The setup details are in Lion Reader under <strong>Settings &rarr; Integrations</strong>. On Android, scan the QR code there (or tap the link next to it) and the app fills in most of the setup for you &mdash; enter your password and check that the username is your email. On iOS, copy the server URL, client ID, and client secret from the same section into the app, along with your email and password. If you sign in with Google or Apple, set a password in Security settings first.</p>
     </details>
   `,
 };

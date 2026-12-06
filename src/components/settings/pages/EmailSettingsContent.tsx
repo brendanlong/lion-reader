@@ -92,7 +92,7 @@ export function IngestAddressesSection() {
   };
 
   const addresses = addressesQuery.data?.items ?? [];
-  // `null` is a plan with no limit; `undefined` is still loading.
+  // `null` is a plan with no limit. Until the plan loads the server alone enforces it.
   const maxAddresses = trpc.users["me.plan"].useQuery().data?.limits.maxIngestAddresses;
   const atLimit = typeof maxAddresses === "number" && addresses.length >= maxAddresses;
 
@@ -169,17 +169,16 @@ export function IngestAddressesSection() {
               </div>
             )}
 
-            {/* Create Button */}
             {atLimit && (
               <p className="ui-text-sm text-muted border-edge border-t p-4">
-                That&apos;s every address your{" "}
+                Your{" "}
                 <ClientLink
                   href="/settings#plan"
                   className="text-accent hover:text-accent-hover font-medium"
                 >
                   plan
                 </ClientLink>{" "}
-                includes.
+                doesn&apos;t include more addresses.
               </p>
             )}
 
