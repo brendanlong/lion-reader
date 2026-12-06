@@ -5,8 +5,9 @@
  * query to check if the provider is enabled, and the provider-specific auth
  * URL endpoint to get the authorization URL.
  *
- * Apple has specific branding requirements (black button style).
- * See: https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple
+ * Every provider shares one outlined style. For Apple that's the "white with
+ * outline" button its guidelines allow, so it doesn't outweigh the primary
+ * "Sign in" button: https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple
  */
 
 "use client";
@@ -24,11 +25,8 @@ interface OAuthSignInButtonProps {
   inviteToken?: string;
 }
 
-const defaultButtonClassName =
+const buttonClassName =
   "ui-text-sm flex min-h-[44px] w-full items-center justify-center gap-3 rounded-md border border-edge-input bg-surface px-4 font-medium text-body transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50";
-
-const appleButtonClassName =
-  "ui-text-sm flex min-h-[44px] w-full items-center justify-center gap-3 rounded-md bg-black px-4 font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-zinc-200";
 
 export function OAuthSignInButton({
   provider,
@@ -76,12 +74,7 @@ export function OAuthSignInButton({
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={isLoading}
-      className={provider === "apple" ? appleButtonClassName : defaultButtonClassName}
-    >
+    <button type="button" onClick={handleClick} disabled={isLoading} className={buttonClassName}>
       {isLoading ? (
         <SpinnerIcon className="h-5 w-5" />
       ) : (
