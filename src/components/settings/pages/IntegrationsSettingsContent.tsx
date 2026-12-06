@@ -1,9 +1,9 @@
 /**
  * Integrations Settings Content
  *
- * Page for the ways to save articles (browser extensions, bookmarklet, Wallabag
- * apps, the Discord bot), then other apps that use the account (our native app
- * beta, Google Reader clients, AI assistants).
+ * Our own extension and app first, then other apps that use the account, from
+ * the most broadly useful (RSS apps that sync everything) to the most
+ * specialized (the Discord bot).
  */
 
 "use client";
@@ -18,15 +18,12 @@ import { NativeAppSettings } from "@/components/settings/NativeAppSettings";
 export default function IntegrationsSettingsContent() {
   return (
     <div className="space-y-8">
-      {/* Ways to save articles */}
       <BookmarkletSettings />
-      <WallabagApiSettings />
-      <DiscordBotSettings />
-
-      {/* Other apps using your account */}
       <NativeAppSettings />
       <GoogleReaderApiSettings />
+      <WallabagApiSettings />
       <IntegrationsSettings />
+      <DiscordBotSettings />
     </div>
   );
 }

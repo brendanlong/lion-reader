@@ -69,7 +69,7 @@ Export an OPML file from your old reader (almost every reader can) and import it
 
 ## Get newsletters here instead of your inbox
 
-Create a private address under [Settings → Email → Newsletter Addresses](/settings/email#ingest-addresses) and use it anywhere a newsletter asks for your email. Each sender becomes its own subscription automatically. For newsletters you already get, change your email address in your account on the newsletter's website; forwarding from your old inbox doesn't work, since every issue would arrive from you.
+Create a private address under [Settings → Newsletters → Newsletter Addresses](/settings/email#ingest-addresses) and use it anywhere a newsletter asks for your email. Each sender becomes its own subscription automatically. For newsletters you already get, change your email address in your account on the newsletter's website; forwarding from your old inbox doesn't work, since every issue would arrive from you.
 
 When you unsubscribe from a newsletter, Lion Reader takes you off its mailing list for you where the newsletter supports it, and can block the sender so nothing more arrives.
 `.trim(),
@@ -169,7 +169,7 @@ Lion Reader can read articles aloud to you, and summarize them so you can decide
 
 Press **Listen** at the top of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
 
-Choose your voice under [Settings → AI & Narration → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all. You can also have an AI model tidy up the text before it's read, so "Dr." is read as "Doctor" and "5 ms" as "5 milliseconds".
+Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all. You can also have an AI model tidy up the text before it's read, so "Dr." is read as "Doctor" and "5 ms" as "5 milliseconds".
 
 ## Get a summary
 
@@ -248,7 +248,7 @@ The free Wallabag read-it-later apps for [Android](${WALLABAG_ANDROID_APP_URL}) 
 
 Prefer an RSS app you already use, like Reeder Classic, NetNewsWire, or Read You? Connect it with the Google Reader API under [Settings → Integrations → Google Reader API](/settings/integrations#google-reader-api), and it syncs your feeds and read state with Lion Reader.
 
-Wallabag apps and RSS apps sign in with your Lion Reader password. Signed up with Google, Apple, or Discord? Set a password first under [Settings → Account → Password](/settings#password).
+Wallabag apps and RSS apps sign in with your Lion Reader password. Signed up with Google, Apple, or Discord? Set a password first under [Settings → Security → Password](/settings/security#password).
 `.trim(),
   },
 ];

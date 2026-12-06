@@ -231,7 +231,7 @@ export function SummarizationSettings() {
     <SettingsSection
       id="summaries"
       title="Summaries"
-      description={"Summarize articles on demand. Needs an API key from any provider above."}
+      description="Press Summarize on an article for a short overview of its main points."
     >
       <div className="space-y-4">
         {/* Model Selection */}
@@ -252,7 +252,7 @@ export function SummarizationSettings() {
             onChange={handleModelChange}
           />
           <p className="ui-text-xs text-muted mt-1.5">
-            Type to search every model from the providers you have keys for.
+            Type to search every model available to you.
           </p>
         </div>
 

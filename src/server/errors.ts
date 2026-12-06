@@ -129,7 +129,7 @@ export const errors = {
   maxIngestAddressesReached: (limit: number) =>
     createError(
       "MAX_INGEST_ADDRESSES_REACHED",
-      `Maximum number of ingest addresses (${limit}) reached`
+      `Your plan includes ${limit} newsletter ${limit === 1 ? "address" : "addresses"}`
     ),
 
   newslettersNotConfigured: () =>

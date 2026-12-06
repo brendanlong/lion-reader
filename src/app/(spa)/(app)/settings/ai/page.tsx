@@ -1,5 +1,5 @@
 /**
- * AI & Narration Page
+ * Narration & AI Page
  *
  * Route marker for /settings/ai. AppRouter handles rendering.
  */

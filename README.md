@@ -66,7 +66,7 @@ curl -X POST https://your-app/api/trpc/admin.revokeInvite \
 
 ### Email Newsletter Subscriptions
 
-Users create ingest addresses in Settings → Email and subscribe to newsletters with them. Each sender becomes a separate feed alongside RSS subscriptions. Unsubscribing uses RFC 2369/8058 List-Unsubscribe headers where available and blocks future emails from the sender.
+Users create ingest addresses in Settings → Newsletters and subscribe to newsletters with them. Each sender becomes a separate feed alongside RSS subscriptions. Unsubscribing uses RFC 2369/8058 List-Unsubscribe headers where available and blocks future emails from the sender.
 
 Inbound email is delivered by [Mailgun](https://www.mailgun.com) receiving routes:
 

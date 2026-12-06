@@ -1,9 +1,8 @@
 /**
- * Email Settings Page
+ * Newsletters Settings Page
  *
- * Manages email ingest addresses for newsletter subscriptions.
- * Users can create, edit, copy, and delete ingest addresses.
- * Also includes spam visibility preference toggle.
+ * The addresses newsletters are sent to, then what to do with unwanted mail:
+ * the spam toggle and blocked senders.
  */
 
 "use client";
@@ -26,7 +25,11 @@ import { SettingsListContainer } from "@/components/settings/SettingsListContain
 import { PlusIcon, EditIcon } from "@/components/ui/icons";
 import BlockedSendersSettingsContent from "./BlockedSendersSettingsContent";
 import { SwitchRow } from "@/components/ui/switch";
+import { ClientLink } from "@/components/ui/client-link";
 import { SettingsSection } from "@/components/settings/SettingsSection";
+import type { SettingsSectionId } from "@/components/settings/settings-search";
+
+const INGEST_ADDRESSES_SECTION_ID: SettingsSectionId = "ingest-addresses";
 
 // ============================================================================
 // Types
@@ -47,13 +50,10 @@ interface IngestAddress {
 export default function EmailSettingsContent() {
   return (
     <div className="space-y-8">
-      {/* Ingest Addresses Section */}
       <IngestAddressesSection />
 
-      {/* Spam Preference Section */}
       <SpamPreferenceSection />
 
-      {/* Blocked Senders Section */}
       <BlockedSendersSettingsContent />
     </div>
   );
@@ -75,10 +75,10 @@ export function IngestAddressesSection() {
       setIsCreating(false);
       setNewLabel("");
       utils.ingestAddresses.list.invalidate();
-      toast.success("Ingest address created");
+      toast.success("Address created");
     },
     onError: (error) => {
-      toast.error("Failed to create ingest address", { description: error.message });
+      toast.error("Failed to create address", { description: error.message });
     },
   });
 
@@ -92,10 +92,13 @@ export function IngestAddressesSection() {
   };
 
   const addresses = addressesQuery.data?.items ?? [];
+  // `null` is a plan with no limit. Until the plan loads the server alone enforces it.
+  const maxAddresses = trpc.users["me.plan"].useQuery().data?.limits.maxIngestAddresses;
+  const atLimit = typeof maxAddresses === "number" && addresses.length >= maxAddresses;
 
   if (addressesQuery.data?.enabled === false) {
     return (
-      <SettingsSection id="ingest-addresses" title="Newsletter Addresses">
+      <SettingsSection id={INGEST_ADDRESSES_SECTION_ID} title="Newsletter Addresses">
         <p className="ui-text-sm text-muted">
           Email newsletters aren&apos;t set up on this server.
         </p>
@@ -104,10 +107,14 @@ export function IngestAddressesSection() {
   }
 
   return (
-    <section>
+    <section id={INGEST_ADDRESSES_SECTION_ID}>
       <div className="mb-2 flex items-baseline justify-between gap-4">
         <h2 className="ui-text-lg text-body font-semibold">Newsletter Addresses</h2>
-        <span className="ui-text-sm text-muted tabular-nums">{addresses.length} / 5</span>
+        {typeof maxAddresses === "number" && (
+          <span className="ui-text-sm text-muted tabular-nums">
+            {addresses.length} of {maxAddresses}
+          </span>
+        )}
       </div>
       <p className="ui-text-sm text-muted mb-4">
         Subscribe to newsletters with these addresses and they arrive as feeds, one per sender.
@@ -117,7 +124,7 @@ export function IngestAddressesSection() {
         items={addresses}
         isLoading={addressesQuery.isLoading}
         error={addressesQuery.error}
-        errorMessage="Failed to load ingest addresses. Please try again."
+        errorMessage="Failed to load newsletter addresses. Please try again."
         skeletonCount={2}
         skeletonHeight="h-16"
         emptyState={
@@ -155,19 +162,31 @@ export function IngestAddressesSection() {
                       Cancel
                     </Button>
                     <Button onClick={handleCreate} loading={createMutation.isPending}>
-                      Create Address
+                      Create address
                     </Button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Create Button */}
-            {!isCreating && addresses.length < 5 && (
+            {atLimit && (
+              <p className="ui-text-sm text-muted border-edge border-t p-4">
+                Your{" "}
+                <ClientLink
+                  href="/settings#plan"
+                  className="text-accent hover:text-accent-hover font-medium"
+                >
+                  plan
+                </ClientLink>{" "}
+                doesn&apos;t include more addresses.
+              </p>
+            )}
+
+            {!isCreating && !atLimit && (
               <div className="border-edge border-t p-4">
                 <Button variant="secondary" onClick={() => setIsCreating(true)}>
                   <PlusIcon className="mr-2 h-4 w-4" />
-                  Create New Address
+                  Create new address
                 </Button>
               </div>
             )}
@@ -237,15 +256,14 @@ function IngestAddressRow({ address }: IngestAddressRowProps) {
       <Dialog
         isOpen={showDeleteConfirm}
         onClose={() => setShowDeleteConfirm(false)}
-        title="Delete Ingest Address"
+        title="Delete address"
         size="sm"
       >
         <DialogHeader>
-          <DialogTitle>Delete Ingest Address</DialogTitle>
+          <DialogTitle>Delete address?</DialogTitle>
           <DialogDescription>
-            Are you sure you want to delete this address? Future emails sent to{" "}
-            <span className="font-medium">{address.email}</span> will be rejected. Existing feeds
-            and entries will not be affected.
+            Emails sent to <span className="font-medium">{address.email}</span> will be rejected.
+            Newsletters you&apos;ve already received stay.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

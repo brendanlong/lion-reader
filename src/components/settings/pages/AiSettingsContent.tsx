@@ -1,8 +1,8 @@
 /**
- * AI & Narration Settings Content
+ * Narration & AI Settings Content
  *
- * Page for AI-powered features: API keys for text processing and summarization,
- * and text-to-speech narration configuration.
+ * Narration first (everyone has it), then summaries, then the optional
+ * provider API keys both can use.
  */
 
 "use client";
@@ -19,11 +19,8 @@ function ApiKeySettingsSections() {
 
   return (
     <>
-      {/* Provider API keys */}
-      <AiProviderKeySettings />
-
-      {/* Summaries (model, max words, custom prompt) */}
       <SummarizationSettings />
+      <AiProviderKeySettings />
     </>
   );
 }
@@ -31,11 +28,10 @@ function ApiKeySettingsSections() {
 export default function AiSettingsContent() {
   return (
     <div className="space-y-8">
-      {/* AI API key settings - only shown when encryption is configured */}
-      <ApiKeySettingsSections />
-
-      {/* Narration Section */}
       <NarrationSettings />
+
+      {/* Only shown when the server can store API keys */}
+      <ApiKeySettingsSections />
     </div>
   );
 }

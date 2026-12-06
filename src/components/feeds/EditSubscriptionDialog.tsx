@@ -158,7 +158,7 @@ function EditSubscriptionForm({ subscription, onClose }: EditSubscriptionDialogP
           {tags.length === 0 ? (
             <p className="ui-text-sm text-muted">
               No tags created yet. Create tags in{" "}
-              <ClientLink href="/settings" className="text-body underline">
+              <ClientLink href="/settings/subscriptions#tags" className="text-body underline">
                 Settings
               </ClientLink>
               .

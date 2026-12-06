@@ -27,6 +27,40 @@ describe("EmailSettingsContent", () => {
   });
 
   it.each([
+    ["offers another address below the plan's limit", 2, true],
+    ["stops offering one at the plan's limit", 1, false],
+    ["always offers one on a plan with no limit", null, true],
+  ])("%s", async (_name, maxIngestAddresses, canCreate) => {
+    renderWithTrpc(<EmailSettingsContent />, {
+      handlers: {
+        "ingestAddresses.list": () => ({
+          enabled: true,
+          items: [
+            {
+              id: "a1",
+              token: "t",
+              email: "t@ingest.example",
+              label: null,
+              createdAt: new Date(),
+            },
+          ],
+        }),
+        "users.me.plan": () => ({ limits: { maxIngestAddresses } }),
+        "users.me.preferences": () => ({ showSpam: false }),
+        "blockedSenders.list": () => ({ items: [] }),
+      },
+    });
+
+    await screen.findByText("t@ingest.example");
+    if (canCreate) {
+      expect(await screen.findByRole("button", { name: /create new address/i })).toBeVisible();
+    } else {
+      expect(await screen.findByRole("link", { name: "plan" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: /create new address/i })).toBeNull();
+    }
+  });
+
+  it.each([
     ["keeps", () => ({ showSpam: true }), true],
     [
       "drops",

@@ -24,7 +24,7 @@ const article: DemoArticle = {
 
     <details>
       <summary>How to set it up</summary>
-      <p>In your app&rsquo;s account settings, choose <strong>FreshRSS</strong> as the service type &mdash; Lion Reader speaks the same sync language. Then sign in with the server address <code>https://lionreader.com/api/greader.php</code> (or your own server&rsquo;s address, shown under <strong>Settings &rarr; Integrations</strong>) and your Lion Reader email and password. If you sign in with Google or Apple, set a password in Account settings first.</p>
+      <p>In your app&rsquo;s account settings, choose <strong>FreshRSS</strong> as the service type &mdash; Lion Reader speaks the same sync language. Then sign in with the server address <code>https://lionreader.com/api/greader.php</code> (or your own server&rsquo;s address, shown under <strong>Settings &rarr; Integrations</strong>) and your Lion Reader email and password. If you sign in with Google or Apple, set a password in Security settings first.</p>
     </details>
   `,
 };
