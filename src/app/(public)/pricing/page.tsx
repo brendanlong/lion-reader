@@ -28,6 +28,7 @@ import { billingConfig } from "@/server/config/env";
 import { listPlanPrices, type PlanPrice } from "@/server/services/billing";
 import { planServerKeyModels } from "@/server/services/server-key-models";
 import { PageLink } from "@/components/ui/page-link";
+import { buttonClassName } from "@/components/ui/button";
 
 export const revalidate = 300;
 
@@ -165,20 +166,18 @@ export default async function PricingPage() {
                   <span className="sr-only">Feature</span>
                 </th>
                 {SHOWN_PLANS.map((plan) => (
-                  <th key={plan} scope="col" className="text-body px-4 py-3 font-semibold">
-                    {PLAN_NAMES[plan]}
+                  <th key={plan} scope="col" className="px-4 py-4 align-top">
+                    <span className="ui-text-lg text-body block font-semibold">
+                      {PLAN_NAMES[plan]}
+                    </span>
+                    <span className="text-muted mt-1 block font-normal">
+                      {plan === "free" ? "$0" : (price ?? "See Settings")}
+                    </span>
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-edge divide-y">
-              <tr>
-                <th scope="row" className="text-muted px-4 py-3 font-medium">
-                  Price
-                </th>
-                <td className="text-body px-4 py-3">Free</td>
-                <td className="text-body px-4 py-3">{price ?? "See Settings"}</td>
-              </tr>
               {rows().map(({ label, cells }) => (
                 <tr key={label}>
                   <th scope="row" className="text-muted px-4 py-3 font-medium">
@@ -193,6 +192,15 @@ export default async function PricingPage() {
               ))}
             </tbody>
           </table>
+        </div>
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <PageLink href="/register" className={buttonClassName({ variant: "primary" })}>
+            Sign up for free
+          </PageLink>
+          <PageLink href="/demo" className={buttonClassName({ variant: "secondary" })}>
+            Try the demo
+          </PageLink>
         </div>
 
         <div className="ui-text-sm text-muted mt-6 space-y-2">
