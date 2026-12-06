@@ -118,7 +118,7 @@ describe("demo reader tree", () => {
     mockSearch = "entry=welcome";
     const { callsFor } = renderDemo();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Add to Collection" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Collections" }));
     const dialog = await screen.findByRole("dialog");
     const search = within(dialog).getByRole("combobox", { name: "Search or create a collection" });
     expect(
@@ -158,7 +158,7 @@ describe("demo reader tree", () => {
         "false"
       )
     );
-    expect(screen.getByRole("button", { name: "Add to Collection" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Collections" })).toBeVisible();
     expect(callsFor("collections.create")).toHaveLength(1);
   });
 
@@ -167,9 +167,7 @@ describe("demo reader tree", () => {
     renderDemo();
 
     const openPicker = async () => {
-      fireEvent.click(
-        await screen.findByRole("button", { name: /^(Add to Collection|Collections \()/ })
-      );
+      fireEvent.click(await screen.findByRole("button", { name: /^Collections/ }));
       const dialog = await screen.findByRole("dialog");
       return {
         dialog,

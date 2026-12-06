@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { SpinnerIcon, SparklesIcon, AlertIcon, DocumentIcon } from "@/components/ui/icons";
+import { SpinnerIcon, SparklesIcon, AlertIcon, DocumentIcon, EyeIcon } from "@/components/ui/icons";
 import { StarButton, ReadToggleButton } from "@/components/entries/EntryStateButtons";
 import { CollectionsButton } from "@/components/entries/CollectionsButton";
 import { SummaryCard } from "@/components/summarization/SummaryCard";
@@ -22,8 +22,7 @@ import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShort
 import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
 import { EntryArticle } from "./EntryArticle";
-import { ENTRY_ACTION_BAR_CLASSES, ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
-import { StickyEntryControls } from "./StickyEntryControls";
+import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
 import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import type { PrerecordedVoice } from "@/lib/narration/prerecorded-speech";
 
@@ -193,7 +192,6 @@ export function EntryContentBody({
     [onOpenEntry, previousEntryId]
   );
   const { enabled: keyboardShortcutsEnabled } = useKeyboardShortcutsContext();
-  const actionButtonsRef = useRef<HTMLDivElement>(null);
 
   const showFullContent = showsFullContent({
     fullContentCleaned,
@@ -315,7 +313,7 @@ export function EntryContentBody({
         onTouchCancel={handleTouchCancel}
         onBack={onBack}
         actionButtons={
-          <div ref={actionButtonsRef} className={ENTRY_ACTION_BAR_CLASSES}>
+          <>
             {/* Star + Read/Unread toggles (shared with the fallback and demo readers) */}
             <StarButton starred={starred} onToggle={onToggleStar} />
             <ReadToggleButton read={read} onToggle={onToggleRead} />
@@ -324,21 +322,23 @@ export function EntryContentBody({
             {/* Content view toggle - only show when both versions exist and not showing full content */}
             {hasBothVersions && (
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 onClick={() => setShowOriginal(!showOriginal)}
                 aria-label={showOriginal ? "Show cleaned content" : "Show original content"}
+                title={showOriginal ? "Show cleaned content" : "Show original content"}
               >
-                <span>{showOriginal ? "Show Cleaned" : "Show Original"}</span>
+                <EyeIcon className="h-4 w-4" />
+                <span className={ENTRY_ACTION_LABEL_CLASSES}>
+                  {showOriginal ? "Show Cleaned" : "Show Original"}
+                </span>
               </Button>
             )}
 
             {/* Full content toggle - shows when URL exists */}
             {url && onToggleFetchFullContent && (
               <Button
-                variant={
-                  fullContentError ? "secondary" : fetchFullContent ? "primary" : "secondary"
-                }
+                variant={fullContentError ? "ghost" : fetchFullContent ? "primary" : "ghost"}
                 size="sm"
                 onClick={onToggleFetchFullContent}
                 disabled={isFullContentFetching}
@@ -352,7 +352,13 @@ export function EntryContentBody({
                       ? "Switch to feed content"
                       : "Fetch and display full article content"
                 }
-                title={fullContentError ? `Error: ${fullContentError}` : undefined}
+                title={
+                  fullContentError
+                    ? `Error: ${fullContentError}`
+                    : fetchFullContent
+                      ? "Switch to feed content"
+                      : "Fetch full article content"
+                }
               >
                 {isFullContentFetching ? (
                   <>
@@ -373,16 +379,15 @@ export function EntryContentBody({
               </Button>
             )}
 
-            {narration.controls}
-
             {/* Summarize button */}
             {isSummarizationAvailable && onSummarize && (
               <Button
-                variant={summaryOn ? "primary" : "secondary"}
+                variant={summaryOn ? "primary" : "ghost"}
                 size="sm"
                 onClick={handleSummarize}
                 disabled={isSummarizing}
                 aria-label={summary ? "Toggle summary" : "Generate AI summary"}
+                title={summary ? "Toggle summary" : "Generate AI summary"}
               >
                 {isSummarizing ? (
                   <>
@@ -404,7 +409,10 @@ export function EntryContentBody({
                 )}
               </Button>
             )}
-          </div>
+
+            {/* Last, so on phones its transport takes a row of its own while playing */}
+            {narration.controls}
+          </>
         }
         beforeContent={
           <>
@@ -429,16 +437,6 @@ export function EntryContentBody({
           </>
         }
         afterContent={afterContent}
-        stickyControls={
-          <StickyEntryControls
-            actionButtonsRef={actionButtonsRef}
-            starred={starred}
-            read={read}
-            onToggleStar={onToggleStar}
-            onToggleRead={onToggleRead}
-            extraControls={narration.floatingControls}
-          />
-        }
       />
     </>
   );

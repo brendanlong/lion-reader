@@ -103,7 +103,7 @@ React to any message with a link in a server that has our Discord bot, or send t
 
 ## Organize with collections
 
-A collection is a list of articles you put together yourself, like this one. Add any article to a collection with the collections button at the top of the article. To put a collection in a particular order, ask a connected AI assistant (see **Connect an AI Assistant**).
+A collection is a list of articles you put together yourself, like this one. Add any article to a collection with the **Collections** button (the bookmark icon) in the action bar at the bottom of the article. To put a collection in a particular order, ask a connected AI assistant (see **Connect an AI Assistant**).
 `.trim(),
   },
   {
@@ -135,7 +135,7 @@ Swipe left and right inside an article to move to the next or previous one.
 
 ## Get the whole article
 
-If a feed only sends a teaser, press **Full Content** (the page icon) at the top of one of its articles, and Lion Reader fetches every article from that feed from the site for you.
+If a feed only sends a teaser, press **Full Content** (the page icon) in the action bar at the bottom of one of its articles, and Lion Reader fetches every article from that feed from the site for you.
 
 ## Choose when articles count as read
 
@@ -167,7 +167,7 @@ Lion Reader can read articles aloud to you, and summarize them so you can decide
 
 ## Listen to any article
 
-Press **Listen** (the speaker icon) at the top of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
+Press **Listen** (the speaker icon) in the action bar at the bottom of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
 
 Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all. You can also have an AI model tidy up the text before it's read, so "Dr." is read as "Doctor" and "5 ms" as "5 milliseconds".
 

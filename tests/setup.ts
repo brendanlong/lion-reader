@@ -15,7 +15,7 @@ if (typeof window !== "undefined") {
   await import("@testing-library/jest-dom/vitest");
 
   // jsdom doesn't implement IntersectionObserver, which several components use
-  // for infinite scroll / sticky controls. Provide a no-op stub so those
+  // for infinite scroll and marking read at the end. Provide a no-op stub so those
   // components mount in component tests without a ReferenceError.
   if (typeof globalThis.IntersectionObserver === "undefined") {
     class IntersectionObserverStub implements IntersectionObserver {

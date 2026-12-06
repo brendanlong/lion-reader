@@ -8,7 +8,6 @@
  */
 
 import { type ReactNode, type CSSProperties, type RefObject } from "react";
-import { buttonClassName } from "@/components/ui/button";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@/components/ui/icons";
 import { LocalTime } from "@/components/ui/local-time";
 import { SkeletonText } from "@/components/ui/skeleton";
@@ -16,7 +15,6 @@ import { ENTRY_TEXT_STYLE } from "@/lib/appearance/config";
 import { getDomain } from "@/lib/format";
 import { formatDate } from "./EntryContentHelpers";
 import { EntryContentRenderer } from "./EntryContentRenderer";
-import { ENTRY_ACTION_BAR_CLASSES } from "./entry-action-classes";
 
 const DEFAULT_TEXT_SIZE_CLASS = "prose prose-zinc dark:prose-invert";
 const ARTICLE_CLASSES = "mx-auto max-w-3xl px-4 py-6 sm:py-8";
@@ -66,7 +64,11 @@ export interface EntryArticleProps {
   /** Shows a "Back to list" button calling this */
   onBack?: () => void;
   // Slots for interactive client components
-  /** Action buttons slot (star, read, narration, summarize buttons) */
+  /**
+   * The article's actions (star, read, narration, summarize, …), shown in a bar
+   * that floats at the bottom of the screen while reading and settles after
+   * the footer at the end.
+   */
   actionButtons?: ReactNode;
   /** Content inserted before the main article content (e.g., summary card, narration highlight styles) */
   beforeContent?: ReactNode;
@@ -74,8 +76,6 @@ export interface EntryArticleProps {
   afterContent?: ReactNode;
   /** Click handler for the rendered content (e.g. narrating from a paragraph) */
   onContentClick?: React.MouseEventHandler;
-  /** Sticky controls that appear when the main action buttons scroll out of view */
-  stickyControls?: ReactNode;
   /** Touch event handlers for swipe gestures */
   onTouchStart?: React.TouchEventHandler;
   onTouchEnd?: React.TouchEventHandler;
@@ -103,7 +103,6 @@ export function EntryArticle({
   actionButtons,
   beforeContent,
   afterContent,
-  stickyControls,
   onContentClick,
   onTouchStart,
   onTouchEnd,
@@ -162,9 +161,6 @@ export function EntryArticle({
             />
           </div>
         </div>
-
-        {/* Action buttons slot */}
-        {actionButtons}
       </header>
 
       {/* Divider */}
@@ -221,8 +217,13 @@ export function EntryArticle({
         </footer>
       )}
 
-      {/* Sticky controls slot - shown when main action buttons scroll out of view */}
-      {stickyControls}
+      {actionButtons && (
+        <div className="@container/actions pointer-events-none sticky bottom-0 -mx-4 mt-6 flex justify-center px-4 pb-4">
+          <div className="border-edge-strong bg-surface/95 pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-3xl border px-2 py-1.5 shadow-lg backdrop-blur-sm">
+            {actionButtons}
+          </div>
+        </div>
+      )}
     </article>
   );
 }
@@ -236,15 +237,6 @@ function BackButton({ onBack }: { onBack: () => void }) {
       <ArrowLeftIcon className="h-4 w-4" />
       <span>Back to list</span>
     </button>
-  );
-}
-
-/** A secondary button's frame with a placeholder label, for a button whose label isn't known yet. */
-function ButtonSkeleton({ width }: { width: string }) {
-  return (
-    <span className={buttonClassName({ variant: "secondary", size: "sm" })}>
-      <SkeletonText width={width} />
-    </span>
   );
 }
 
@@ -268,12 +260,6 @@ export function EntryArticleSkeleton({ onBack }: { onBack?: () => void }) {
             {/* The date wraps to its own line on mobile, as in the real meta row */}
             <SkeletonText width="w-32" className="basis-full sm:basis-auto" />
           </div>
-        </div>
-
-        <div className={ENTRY_ACTION_BAR_CLASSES}>
-          <ButtonSkeleton width="w-14" />
-          <ButtonSkeleton width="w-16" />
-          <ButtonSkeleton width="w-32" />
         </div>
       </header>
 

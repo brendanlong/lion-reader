@@ -253,8 +253,7 @@ function UnifiedEntriesContentInner() {
     if (isCollection) {
       return {
         emptyMessageUnread: "No unread articles in this collection. Toggle to show all items.",
-        emptyMessageAll:
-          'Nothing in this collection yet. Open any article and use "Add to Collection".',
+        emptyMessageAll: 'Nothing in this collection yet. Open any article and use "Collections".',
         markAllReadDescription: "this collection",
       };
     }

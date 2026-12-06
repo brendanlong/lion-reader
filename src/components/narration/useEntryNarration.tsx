@@ -17,7 +17,6 @@ import {
   type RefObject,
 } from "react";
 import { NarrationControls, NarrationEngine } from "./index";
-import { FloatingNarrationControls } from "./FloatingNarrationControls";
 import { NarrationHighlightStyles } from "./NarrationHighlightStyles";
 import {
   DEFAULT_NARRATION_STATE,
@@ -72,8 +71,6 @@ interface EntryNarration {
   controls: ReactNode;
   /** Goes before the article body. */
   highlightStyles: ReactNode;
-  /** For the sticky controls, once the engine has loaded. */
-  floatingControls: ReactNode;
   /** Narration has said all of the article's own text: it's on "End of article." or after. */
   narratedToEnd: boolean;
   /** Playing, or about to (buffering). */
@@ -241,7 +238,6 @@ export function useEntryNarration({
         seekable={isNarrationActive}
       />
     ),
-    floatingControls: narration ? <FloatingNarrationControls narration={narration} /> : undefined,
     // The closing paragraphs are the only ones with no element (`withEndOfArticle`).
     narratedToEnd: isNarrationActive && narrationState.currentParagraph === -1,
     isPlaying: getNarrationPhase(narrationState).shouldPause,

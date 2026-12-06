@@ -16,7 +16,7 @@ const article: DemoArticle = {
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-12-06"),
   contentHtml: `
-    <p>Sometimes you want to listen instead of read &mdash; while cooking, commuting, or just giving your eyes a rest. Press <strong>Listen</strong> (the speaker icon) at the top of any article &mdash; including newsletters and saved pages &mdash; and Lion Reader reads it aloud in a natural-sounding voice, highlighting each paragraph as it goes. Try it on this one.</p>
+    <p>Sometimes you want to listen instead of read &mdash; while cooking, commuting, or just giving your eyes a rest. Press <strong>Listen</strong> (the speaker icon) in the action bar at the bottom of any article &mdash; including newsletters and saved pages &mdash; and Lion Reader reads it aloud in a natural-sounding voice, highlighting each paragraph as it goes. Try it on this one.</p>
 
     <h3>Follow Along or Put Your Phone Away</h3>
 

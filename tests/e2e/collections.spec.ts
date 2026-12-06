@@ -37,7 +37,7 @@ test("adds an article to a new collection and lists it there", async ({ page, ba
   await loginAs(page.context(), user, baseURL!);
   await page.goto(`/all?entry=${kept.id}`);
 
-  await page.getByRole("button", { name: "Add to Collection" }).click();
+  await page.getByRole("button", { name: "Collections", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "Search or create a collection" }).fill("Research");
   await dialog.getByRole("option", { name: "Create “Research”" }).click();

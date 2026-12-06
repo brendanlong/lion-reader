@@ -24,7 +24,7 @@ import { useNarrationSettings } from "@/lib/narration/settings";
 import { CollectionsButton } from "./CollectionsButton";
 import { useEntryContentOptions } from "./EntryContentOptions";
 import { EntryArticle, EntryArticleSkeleton } from "./EntryArticle";
-import { ENTRY_ACTION_BAR_CLASSES, ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
+import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
 
 interface EntryContentFallbackProps {
   entryId: string;
@@ -60,7 +60,7 @@ export function EntryContentFallback({
           isContentLoading
           onBack={onBack}
           actionButtons={
-            <div className={ENTRY_ACTION_BAR_CLASSES}>
+            <>
               <StarButton
                 starred={cachedEntry.starred}
                 onToggle={() => setStarred(entryId, !cachedEntry.starred)}
@@ -71,19 +71,19 @@ export function EntryContentFallback({
               />
               <CollectionsButton entryId={entryId} />
               {cachedEntry.url && offersFullContent?.(entryId) !== false && (
-                <Button variant="secondary" size="sm" disabled>
+                <Button variant="ghost" size="sm" disabled>
                   <DocumentIcon className="h-4 w-4" />
                   <span className={ENTRY_ACTION_LABEL_CLASSES}>Full Content</span>
                 </Button>
               )}
-              {narrationSettings.enabled && <NarrationControlsSkeleton />}
               {isSummarizationAvailable && (
-                <Button variant="secondary" size="sm" disabled>
+                <Button variant="ghost" size="sm" disabled>
                   <SparklesIcon className="h-4 w-4" />
                   <span className={ENTRY_ACTION_LABEL_CLASSES}>Summarize</span>
                 </Button>
               )}
-            </div>
+              {narrationSettings.enabled && <NarrationControlsSkeleton />}
+            </>
           }
         />
       ) : (

@@ -10,7 +10,7 @@
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { NarrationIcon } from "@/components/ui/icons";
-import { ENTRY_ACTION_LABEL_CLASSES } from "@/components/entries/entry-action-classes";
+import { ENTRY_ACTION_LABEL_CLASSES } from "@/components/entries/entry-action-bar";
 import type { UseNarrationReturn } from "./useNarrationTypes";
 
 /**
@@ -19,7 +19,7 @@ import type { UseNarrationReturn } from "./useNarrationTypes";
  */
 export function NarrationControlsSkeleton() {
   return (
-    <Button variant="secondary" size="sm" disabled aria-label="Listen (loading)">
+    <Button variant="ghost" size="sm" disabled aria-label="Listen (loading)">
       <NarrationIcon />
       <span className={ENTRY_ACTION_LABEL_CLASSES}>Listen</span>
     </Button>
