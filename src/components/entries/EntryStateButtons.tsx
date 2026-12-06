@@ -18,7 +18,7 @@
 
 import { Button } from "@/components/ui/button";
 import { StarIcon, StarFilledIcon, CircleIcon, CircleFilledIcon } from "@/components/ui/icons";
-import { ENTRY_ACTION_LABEL_CLASSES } from "./EntryArticle";
+import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
 
 interface StarButtonProps {
   starred: boolean;

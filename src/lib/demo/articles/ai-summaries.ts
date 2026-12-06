@@ -16,7 +16,7 @@ const article: DemoArticle = {
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-10-03"),
   contentHtml: `
-    <p>A busy morning can leave you with dozens of unread articles. Which ones are worth your time? Press <strong>Summarize</strong> on any article and in a few seconds you get a short overview of its main points, right above the article. Read the summary, then decide whether to read the whole thing &mdash; or move on.</p>
+    <p>A busy morning can leave you with dozens of unread articles. Which ones are worth your time? Press <strong>Summarize</strong> (the sparkles icon) on any article and in a few seconds you get a short overview of its main points, right above the article. Read the summary, then decide whether to read the whole thing &mdash; or move on.</p>
 
     <p>Try it on any article in this demo. Each one has a summary ready to show you what it looks like.</p>
 

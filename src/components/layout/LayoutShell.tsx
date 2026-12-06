@@ -18,7 +18,8 @@ import { BrandLogo } from "@/components/layout/BrandLogo";
 const CONTROL_BUTTON_CLASS =
   "control-outline text-muted hover:bg-surface-muted flex h-10 w-10 items-center justify-center rounded-md active:bg-surface-pressed lg:hidden";
 
-const BRAND_LINK_CLASS = "ui-text-lg text-body inline-flex items-center gap-2 font-semibold";
+const BRAND_LINK_CLASS =
+  "ui-text-lg text-body inline-flex min-h-11 min-w-11 items-center justify-center gap-2 font-semibold";
 
 interface LayoutShellProps {
   /** Right side of the header (subscribe + user menu, or sign up/sign in) */

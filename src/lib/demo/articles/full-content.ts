@@ -21,7 +21,7 @@ const article: DemoArticle = {
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-10-03"),
   contentHtml: `${feedTeaser}
-    <p><em>That&rsquo;s all this feed sends. Press <strong>Full Content</strong> above to read the rest.</em></p>
+    <p><em>That&rsquo;s all this feed sends. Press <strong>Full Content</strong> (the page icon) above to read the rest.</em></p>
   `,
   fullContentHtml: `${feedTeaser}
     <p>This is the full version: the part above is all the feed sent, and the rest was fetched from the article&rsquo;s page. Press <strong>Full Content</strong> again to go back to the feed&rsquo;s version.</p>

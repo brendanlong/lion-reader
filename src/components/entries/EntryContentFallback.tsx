@@ -23,12 +23,8 @@ import { NarrationControlsSkeleton } from "@/components/narration";
 import { useNarrationSettings } from "@/lib/narration/settings";
 import { CollectionsButton } from "./CollectionsButton";
 import { useEntryContentOptions } from "./EntryContentOptions";
-import {
-  ENTRY_ACTION_BAR_CLASSES,
-  ENTRY_ACTION_LABEL_CLASSES,
-  EntryArticle,
-  EntryArticleSkeleton,
-} from "./EntryArticle";
+import { EntryArticle, EntryArticleSkeleton } from "./EntryArticle";
+import { ENTRY_ACTION_BAR_CLASSES, ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
 
 interface EntryContentFallbackProps {
   entryId: string;

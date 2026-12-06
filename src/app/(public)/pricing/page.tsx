@@ -144,7 +144,10 @@ function describePlans(prices: { monthly?: PlanPrice; annual?: PlanPrice } | nul
 }
 
 export default async function PricingPage() {
-  const price = priceText(await paidPrices(), { full: true });
+  const prices = await paidPrices();
+  const price = priceText(prices, { full: true });
+  const currency = (prices?.monthly ?? prices?.annual)?.currency;
+  const freePrice = currency ? formatPrice(0, currency) : "Free";
 
   return (
     <div className="bg-canvas min-h-screen px-4 py-12">
@@ -162,19 +165,27 @@ export default async function PricingPage() {
           <table className="ui-text-sm w-full text-left">
             <thead className="bg-surface-muted">
               <tr>
-                <th scope="col" className="text-muted px-4 py-3 font-medium">
+                <th scope="col" className="text-muted px-4 pt-4 font-medium">
                   <span className="sr-only">Feature</span>
                 </th>
                 {SHOWN_PLANS.map((plan) => (
-                  <th key={plan} scope="col" className="px-4 py-4 align-top">
-                    <span className="ui-text-lg text-body block font-semibold">
-                      {PLAN_NAMES[plan]}
-                    </span>
-                    <span className="text-muted mt-1 block font-normal">
-                      {plan === "free" ? "$0" : (price ?? "See Settings")}
-                    </span>
+                  <th
+                    key={plan}
+                    scope="col"
+                    className="ui-text-lg text-body px-4 pt-4 font-semibold"
+                  >
+                    {PLAN_NAMES[plan]}
                   </th>
                 ))}
+              </tr>
+              {/* Prices sit under the plan names, as a row of their own so a screen
+                  reader doesn't repeat them in every cell's column header. */}
+              <tr>
+                <th scope="row" className="px-4 pb-4">
+                  <span className="sr-only">Price</span>
+                </th>
+                <td className="text-muted px-4 pt-1 pb-4">{freePrice}</td>
+                <td className="text-muted px-4 pt-1 pb-4">{price ?? "See Settings"}</td>
               </tr>
             </thead>
             <tbody className="divide-edge divide-y">

@@ -16,7 +16,7 @@ const article: DemoArticle = {
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-10-28"),
   contentHtml: `
-    <p>Collections are named lists of articles you put together yourself &mdash; &ldquo;Recipes to Try,&rdquo; &ldquo;Trip Planning,&rdquo; the reading for a course. Open an article, click <strong>Add to Collection</strong>, and check a collection or type a new name to create one. An article can be in as many collections as you like, and it works for posts from the sites you follow as well as your <a href="/demo/all?entry=save-for-later">saved articles</a>. Try it on this article.</p>
+    <p>Collections are named lists of articles you put together yourself &mdash; &ldquo;Recipes to Try,&rdquo; &ldquo;Trip Planning,&rdquo; the reading for a course. Open an article, click <strong>Add to Collection</strong> (the bookmark icon), and check a collection or type a new name to create one. An article can be in as many collections as you like, and it works for posts from the sites you follow as well as your <a href="/demo/all?entry=save-for-later">saved articles</a>. Try it on this article.</p>
 
     <p>Each collection appears in the sidebar like a feed, with its own unread count, so you can read it on its own. Like a feed, you can rename it or give it <a href="/demo/all?entry=tags">tags</a> with the pencil icon next to it. An article in a collection isn&rsquo;t a copy: it stays in its feed or in Saved, and reading or starring it in one place shows everywhere. Removing it from a collection, or deleting the collection, leaves the article where it was &mdash; unless you choose to also delete the collection&rsquo;s saved articles that aren&rsquo;t in another collection.</p>
 

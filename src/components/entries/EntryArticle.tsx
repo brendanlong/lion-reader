@@ -16,6 +16,7 @@ import { ENTRY_TEXT_STYLE } from "@/lib/appearance/config";
 import { getDomain } from "@/lib/format";
 import { formatDate } from "./EntryContentHelpers";
 import { EntryContentRenderer } from "./EntryContentRenderer";
+import { ENTRY_ACTION_BAR_CLASSES } from "./entry-action-classes";
 
 const DEFAULT_TEXT_SIZE_CLASS = "prose prose-zinc dark:prose-invert";
 const ARTICLE_CLASSES = "mx-auto max-w-3xl px-4 py-6 sm:py-8";
@@ -23,15 +24,6 @@ const TITLE_TEXT_CLASSES =
   "ui-text-xl sm:ui-text-2xl text-body leading-tight font-bold md:text-3xl";
 const META_ROW_CLASSES =
   "ui-text-xs sm:ui-text-sm text-muted flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-4 sm:gap-y-2";
-
-/** Layout for the `actionButtons` row, shared by the reader and its loading states. */
-export const ENTRY_ACTION_BAR_CLASSES = "flex flex-wrap items-center gap-2 sm:gap-3";
-
-/**
- * An action button's text label. Phones show the icons alone so the bar fits on
- * one row above the article; the label stays as the button's accessible name.
- */
-export const ENTRY_ACTION_LABEL_CLASSES = "ml-2 max-sm:sr-only";
 
 export interface EntryArticleProps {
   /** The article title */

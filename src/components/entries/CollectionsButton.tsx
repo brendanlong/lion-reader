@@ -19,7 +19,7 @@ import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@/components/ui/d
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { BookmarkIcon, CheckIcon, CloseIcon, PlusIcon, SearchIcon } from "@/components/ui/icons";
-import { ENTRY_ACTION_LABEL_CLASSES } from "./EntryArticle";
+import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
 import { COLLECTION_NAME_MAX_LENGTH, untitledSubscriptionLabel } from "@/lib/collections";
 
 const SEARCH_DEBOUNCE_MS = 200;

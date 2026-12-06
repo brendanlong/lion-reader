@@ -6,9 +6,6 @@
 
 import { type MouseEvent, type ReactNode } from "react";
 
-/** A toolbar button's visible label: shown only where there's room for it. */
-export const TOOLBAR_LABEL_CLASSES = "ui-text-sm hidden pr-1 font-medium leading-none lg:inline";
-
 interface StateToggleButtonProps {
   /** Icon to display; may change with the state. */
   icon: ReactNode;
@@ -20,8 +17,8 @@ interface StateToggleButtonProps {
    */
   name: string;
 
-  /** Visible text beside the icon on wide screens; narrower ones show the icon alone. */
-  label?: string;
+  /** Show `name` beside the icon on wide screens; narrower ones show the icon alone. */
+  showLabel?: boolean;
 
   /** Whether the toggle is on. */
   isPressed: boolean;
@@ -50,7 +47,7 @@ interface StateToggleButtonProps {
 export function StateToggleButton({
   icon,
   name,
-  label,
+  showLabel = false,
   isPressed,
   onToggle,
   className = "",
@@ -74,7 +71,9 @@ export function StateToggleButton({
       aria-pressed={isPressed}
     >
       <span className="h-5 w-5">{icon}</span>
-      {label && <span className={TOOLBAR_LABEL_CLASSES}>{label}</span>}
+      {showLabel && (
+        <span className="ui-text-sm hidden pr-1 leading-none font-medium lg:inline">{name}</span>
+      )}
     </button>
   );
 }

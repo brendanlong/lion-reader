@@ -27,7 +27,7 @@
 import { getNarrationPhase, type UseNarrationReturn } from "./useNarrationTypes";
 import { useNarrationKeyboardShortcuts } from "./useNarrationKeyboardShortcuts";
 import { Button } from "@/components/ui/button";
-import { ENTRY_ACTION_LABEL_CLASSES } from "@/components/entries/EntryArticle";
+import { ENTRY_ACTION_LABEL_CLASSES } from "@/components/entries/entry-action-classes";
 import {
   PlayIcon,
   PauseIcon,

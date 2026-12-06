@@ -9,7 +9,6 @@
 
 import { useState } from "react";
 import { CheckCircleIcon } from "@/components/ui/icons";
-import { TOOLBAR_LABEL_CLASSES } from "@/components/ui/state-toggle-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { formatHotkey, SHORTCUTS } from "@/components/keyboard/shortcuts";
@@ -48,12 +47,11 @@ export function MarkAllReadButton({
       <button
         type="button"
         onClick={() => setShowDialog(true)}
-        className="control-outline text-muted hover:bg-surface-muted hover:text-body inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md p-2 transition-colors"
+        className="control-outline text-muted hover:bg-surface-muted hover:text-body inline-flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 transition-colors"
         title={`Mark all as read (${formatHotkey(SHORTCUTS.markAllRead.hotkey)})`}
         aria-label="Mark all as read"
       >
         <CheckCircleIcon className="h-5 w-5" />
-        <span className={TOOLBAR_LABEL_CLASSES}>Mark all read</span>
       </button>
 
       <ConfirmDialog
