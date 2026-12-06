@@ -18,12 +18,17 @@ import { useEntryMutations } from "@/lib/hooks/useEntryMutations";
 import { ScrollContainer } from "@/components/layout/ScrollContainerContext";
 import { StarButton, ReadToggleButton } from "@/components/entries/EntryStateButtons";
 import { Button } from "@/components/ui/button";
-import { SparklesIcon } from "@/components/ui/icons";
+import { DocumentIcon, SparklesIcon } from "@/components/ui/icons";
 import { NarrationControlsSkeleton } from "@/components/narration";
 import { useNarrationSettings } from "@/lib/narration/settings";
 import { CollectionsButton } from "./CollectionsButton";
 import { useEntryContentOptions } from "./EntryContentOptions";
-import { ENTRY_ACTION_BAR_CLASSES, EntryArticle, EntryArticleSkeleton } from "./EntryArticle";
+import {
+  ENTRY_ACTION_BAR_CLASSES,
+  ENTRY_ACTION_LABEL_CLASSES,
+  EntryArticle,
+  EntryArticleSkeleton,
+} from "./EntryArticle";
 
 interface EntryContentFallbackProps {
   entryId: string;
@@ -71,14 +76,15 @@ export function EntryContentFallback({
               <CollectionsButton entryId={entryId} />
               {cachedEntry.url && offersFullContent?.(entryId) !== false && (
                 <Button variant="secondary" size="sm" disabled>
-                  Full Content
+                  <DocumentIcon className="h-4 w-4" />
+                  <span className={ENTRY_ACTION_LABEL_CLASSES}>Full Content</span>
                 </Button>
               )}
               {narrationSettings.enabled && <NarrationControlsSkeleton />}
               {isSummarizationAvailable && (
                 <Button variant="secondary" size="sm" disabled>
                   <SparklesIcon className="h-4 w-4" />
-                  <span className="ml-2">Summarize</span>
+                  <span className={ENTRY_ACTION_LABEL_CLASSES}>Summarize</span>
                 </Button>
               )}
             </div>

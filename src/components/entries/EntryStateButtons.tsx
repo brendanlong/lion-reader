@@ -18,6 +18,7 @@
 
 import { Button } from "@/components/ui/button";
 import { StarIcon, StarFilledIcon, CircleIcon, CircleFilledIcon } from "@/components/ui/icons";
+import { ENTRY_ACTION_LABEL_CLASSES } from "./EntryArticle";
 
 interface StarButtonProps {
   starred: boolean;
@@ -37,7 +38,7 @@ export function StarButton({ starred, onToggle }: StarButtonProps) {
       ) : (
         <StarIcon className="h-5 w-5" />
       )}
-      <span className="ml-2">{starred ? "Starred" : "Star"}</span>
+      <span className={ENTRY_ACTION_LABEL_CLASSES}>{starred ? "Starred" : "Star"}</span>
     </Button>
   );
 }
@@ -57,7 +58,7 @@ export function ReadToggleButton({ read, onToggle }: ReadToggleButtonProps) {
       title="Keyboard shortcut: m"
     >
       {read ? <CircleIcon className="h-4 w-4" /> : <CircleFilledIcon className="h-4 w-4" />}
-      <span className="ml-2">{read ? "Read" : "Unread"}</span>
+      <span className={ENTRY_ACTION_LABEL_CLASSES}>{read ? "Read" : "Unread"}</span>
     </Button>
   );
 }
