@@ -100,7 +100,7 @@ When you add, remove, or change a third-party service that receives or stores us
 
 ## Demo Articles
 
-When a change adds to or alters what a user can do, update the demo article for that feature and its date in the same PR (`src/lib/demo/articles/CLAUDE.md`); a new feature big enough to search for gets its own article.
+When a change adds to or alters what a user can do, update its demo article in the same PR (rules: `src/lib/demo/articles/CLAUDE.md`).
 
 ## Parsing
 

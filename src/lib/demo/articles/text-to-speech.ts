@@ -27,7 +27,7 @@ const article: DemoArticle = {
     <h3>Choose Your Voice</h3>
 
     <ul>
-      <li><strong>Cloud Voices</strong> &mdash; the most natural-sounding option, included with no extra account, the default, and what this demo uses. You can also connect your own account with a voice provider for more voices.</li>
+      <li><strong>Cloud Voices</strong> &mdash; the most natural-sounding option, included with no extra account, the default, and what this demo uses. How much you can listen each day depends on your <a href="/pricing">plan</a>; you can also connect your own account with a voice provider for more voices.</li>
       <li><strong>Downloaded Voices</strong> &mdash; for when you&rsquo;d rather nothing leave your device. Download one once and it works offline.</li>
       <li><strong>Built-in Voices</strong> &mdash; the voices your browser already has, with no setup at all.</li>
     </ul>

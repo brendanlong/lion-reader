@@ -12,7 +12,7 @@ const article: DemoArticle = {
   publishedAt: new Date("2026-12-05T00:51:59Z"),
   score: 190,
   starred: false,
-  summaryHtml: `<p>Lion Reader is MIT-licensed open source, available hosted at lionreader.com (free, with a paid plan for higher limits) or self-hosted with no plan limits. Subscriptions export as OPML, and saved content exports as a zip. Self-hosting needs Docker, PostgreSQL and Redis. Contributions are welcome on GitHub.</p>`,
+  summaryHtml: `<p>Lion Reader is MIT-licensed open source, available hosted at lionreader.com (free, with a paid plan for higher limits) or self-hosted with no plan limits. Subscriptions export as OPML, and saved content exports as a zip. Self-hosting needs PostgreSQL and Redis. Contributions are welcome on GitHub.</p>`,
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-12-06"),
   contentHtml: `

@@ -28,7 +28,7 @@ const article: DemoArticle = {
 
     <h3>Signing In</h3>
 
-    <p>Sign in with an email and password, or with an account you already have, like Google or Apple &mdash; signing in with Google shares your name, email address, and profile picture, not your inbox. Forgot your password? Reset it from a link sent to your email, which also signs out every other device. You can see every device you&rsquo;re signed in on &mdash; with its browser and when it was last active &mdash; and sign any of them out instantly. You can delete your account and everything in it from Settings at any time.</p>
+    <p>Sign in with an email and password, or with an account you already have, like Google or Apple &mdash; signing in with Google shares your name, email address, and profile picture, not your inbox. Forgot your password? Reset it from a link sent to your email, which also signs you out in every browser. You can see every device you&rsquo;re signed in on &mdash; with its browser and when it was last active &mdash; and sign any of them out instantly. You can delete your account and everything in it from Settings at any time.</p>
 
     <h3>Controlling What Has Access</h3>
 
