@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Gather articles into named collections that sit in the sidebar like feeds, read books and other collections in order, and file things as you save them.",
-  publishedAt: new Date("2026-10-04T12:00:00Z"),
+  publishedAt: new Date("2026-10-30T21:16:26Z"),
   score: 90,
   starred: false,
   summaryHtml: `<p>Collections are named, user-made lists of articles that appear in the sidebar like feeds, with their own unread counts. An article can be in many collections without being copied, and collections can have a reading order, as imported ebooks do. Uploads and Wallabag tags can file articles into them.</p>`,
@@ -22,7 +22,7 @@ const article: DemoArticle = {
 
     <h3>Keep Them in Order</h3>
 
-    <p>A collection can have a reading order. When it does, it opens in that order, and the sort menu above the list switches between that order and date. When you <a href="/demo/all?entry=books">import an ebook</a>, it becomes a collection with an article per chapter, in the book&rsquo;s order. You can also ask your <a href="/demo/all?entry=mcp-server">AI assistant</a> to build a collection for you, or to put one in a sensible reading order.</p>
+    <p>A collection can have a reading order. When it does, it opens in that order, and the sort menu above the list switches between that order and date. When you <a href="/demo/all?entry=books">import an ebook</a>, it becomes a collection with an article per chapter, in the book&rsquo;s order. Press <a href="/demo/all?entry=text-to-speech">Listen</a> on the first chapter and narration carries on to the next one when it ends, so you can listen to a whole book. You can also ask your <a href="/demo/all?entry=mcp-server">AI assistant</a> to build a collection for you, or to put one in a sensible reading order.</p>
 
     <h3>File Things as You Save Them</h3>
 

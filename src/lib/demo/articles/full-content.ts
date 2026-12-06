@@ -14,7 +14,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "When a feed only sends a teaser, Lion Reader can fetch the whole article so you can keep reading without leaving the app.",
-  publishedAt: new Date("2026-01-15T12:00:00Z"),
+  publishedAt: new Date("2026-10-05T21:34:06Z"),
   score: 140,
   starred: false,
   summaryHtml: `<p>When a feed sends only a teaser, pressing <strong>Full Content</strong> fetches the complete article, cleaned of ads and navigation but keeping images and formatting; the choice sticks so future posts from that subscription arrive complete. Paywalled articles still show only their public part, and summaries or listening cover it fully.</p>`,
@@ -28,7 +28,7 @@ const article: DemoArticle = {
 
     <p>The choice sticks for that subscription, so its new articles arrive complete from then on, without pressing anything. Lion Reader fetches the page as anyone without a login would see it, so paywalled articles still show only their public part. <a href="/demo/all?entry=email-newsletters">Newsletters</a> and <a href="/demo/all?entry=save-for-later">saved articles</a> already arrive complete, so this is for the sites you follow.</p>
 
-    <p>Once you have the full text, <a href="/demo/all?entry=ai-summaries">summaries</a> and <a href="/demo/all?entry=text-to-speech">listening</a> cover the whole article, not just the teaser.</p>
+    <p>Once you have the full text, <a href="/demo/all?entry=ai-summaries">summaries</a> and <a href="/demo/all?entry=text-to-speech">listening</a> cover the whole article, not just the teaser, and so does <a href="/demo/all?entry=google-reader-api">any other RSS app</a> you read Lion Reader in.</p>
   `,
 };
 

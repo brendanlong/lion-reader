@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Links from YouTube, arXiv, GitHub, Google Docs, and other sites come through complete and readable, whether you subscribe or save them.",
-  publishedAt: new Date("2026-01-20T12:00:00Z"),
+  publishedAt: new Date("2026-10-31T23:09:10Z"),
   score: 110,
   starred: true,
   summaryHtml: `<p>Lion Reader recognizes many popular sites and pulls in their content complete and readable instead of a sign-in page, a blank page, or a stripped-down feed &mdash; a playable YouTube video, a formatted Google Doc, a full Notion page, or an arXiv paper&rsquo;s readable HTML instead of a PDF.</p>`,
@@ -25,6 +25,7 @@ const article: DemoArticle = {
       <li><strong>Bluesky</strong> &mdash; follow any profile and see the quoted posts, images, and link previews that Bluesky&rsquo;s own feed leaves out.</li>
       <li><strong>GitHub</strong> &mdash; save a project or file and its README reads like a proper page.</li>
       <li><strong>arXiv</strong> &mdash; save a paper from its abstract or PDF link and read arXiv&rsquo;s HTML version, or the full PDF as <a href="/demo/all?entry=pdfs">flowing text</a> when there isn&rsquo;t one, with the title, authors, and abstract from arXiv.</li>
+      <li><strong>Social posts</strong> &mdash; save a post from LinkedIn or Threads, or a thread unrolled on Thread Reader, and get just the post with its real author, not the comments or other posts around it.</li>
       <li><strong>LessWrong</strong> &mdash; follow an author&rsquo;s posts or a post&rsquo;s comment thread, with full text and properly displayed math.</li>
     </ul>
 

@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Get a private email address for newsletters, and read them in Lion Reader instead of in your inbox.",
-  publishedAt: new Date("2025-12-30T12:00:00Z"),
+  publishedAt: new Date("2026-12-06T03:07:16Z"),
   score: 240,
   starred: false,
   summaryHtml: `<p>Lion Reader gives you a private email address so newsletters land in your reader instead of your inbox, with each sender becoming its own subscription that gets starring, tags, search, and summaries like any other article. Unsubscribing removes you from its mailing list where supported, and can block the sender too.</p>`,
@@ -20,9 +20,9 @@ const article: DemoArticle = {
 
     <h3>Getting Started</h3>
 
-    <p>Create an address in Settings and use it anywhere a newsletter asks for your email. For newsletters you already get, change your email in your account settings on each newsletter&rsquo;s website. Confirmation emails show up in Lion Reader like any other issue, so you can confirm from there; if the button is missing, press <strong>Show Original</strong> at the top of the email. Forwarding from your old inbox doesn&rsquo;t work, since every issue would arrive from you instead of the newsletter.</p>
+    <p>Copy your address from the page where you subscribe to sites (or create one there with a click) and use it anywhere a newsletter asks for your email. For newsletters you already get, change your email in your account settings on each newsletter&rsquo;s website. Confirmation emails show up in Lion Reader like any other issue, so you can confirm from there; if the button is missing, press <strong>Show Original</strong> at the top of the email. Forwarding from your old inbox doesn&rsquo;t work, since every issue would arrive from you instead of the newsletter.</p>
 
-    <p>You can make more than one address &mdash; label each one so you remember where you used it &mdash; and delete any address that starts attracting spam. Issues you&rsquo;ve already received stay put, and only you can see them (more in <a href="/demo/all?entry=auth-security">Privacy &amp; Security</a>).</p>
+    <p>If your <a href="/pricing">plan</a> includes more than one address, label each one so you remember where you used it, and delete any address that starts attracting spam. Issues you&rsquo;ve already received stay put, and only you can see them (more in <a href="/demo/all?entry=auth-security">Privacy &amp; Security</a>).</p>
 
     <h3>Unsubscribing and Blocking Senders</h3>
 

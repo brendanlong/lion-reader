@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Add Lion Reader to your home screen or desktop for an app-like experience, and save links and files from your phone's share menu.",
-  publishedAt: new Date("2026-01-08T12:00:00Z"),
+  publishedAt: new Date("2026-10-28T19:59:45Z"),
   score: 170,
   starred: false,
   summaryHtml: `<p>Install Lion Reader on your phone, tablet, or computer straight from your browser, with no app store needed &mdash; it gets its own icon, opens without the browser&rsquo;s address bar, and updates automatically. On Android, it appears in your phone&rsquo;s share menu, so shared links or files are saved for later.</p>`,
@@ -20,7 +20,7 @@ const article: DemoArticle = {
 
     <h3>Save From the Share Menu</h3>
 
-    <p>On Android, an installed Lion Reader shows up in your phone&rsquo;s share menu. Share a link from your browser or any other app and it&rsquo;s <a href="/demo/all?entry=save-for-later">saved for later</a>. You can share files too &mdash; a Word document, PDF, Markdown, or HTML file becomes a <a href="/demo/all?entry=file-upload">saved article</a> you can read right away. On iPhone and iPad, where installed web apps can&rsquo;t receive shares, the free <a href="/demo/all?entry=wallabag-api">Wallabag app</a> gives you the same share-menu saving.</p>
+    <p>On Android, an installed Lion Reader shows up in your phone&rsquo;s share menu. Share a link from your browser or any other app and it&rsquo;s <a href="/demo/all?entry=save-for-later">saved for later</a>. You can share files too &mdash; a Word document, PDF, Markdown, or HTML file becomes a <a href="/demo/all?entry=file-upload">saved article</a> you can read right away, and an ebook becomes a <a href="/demo/all?entry=books">book you read chapter by chapter</a>. On iPhone and iPad, where installed web apps can&rsquo;t receive shares, the free <a href="/demo/all?entry=wallabag-api">Wallabag app</a> gives you the same share-menu saving.</p>
 
     <details>
       <summary>How to install</summary>

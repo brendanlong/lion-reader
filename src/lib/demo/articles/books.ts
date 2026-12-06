@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Upload an ebook and read or listen to it a chapter at a time, in order, with its pictures intact.",
-  publishedAt: new Date("2026-10-28T12:00:00Z"),
+  publishedAt: new Date("2026-10-28T22:50:35Z"),
   score: 20,
   starred: false,
   summaryHtml: `<p>Uploading an .epub turns the book into a collection with one article per chapter in reading order, keeping its pictures and chapter titles. Finished chapters drop off your unread list. DRM-free books work; each chapter is a saved article you can listen to, search, or summarize.</p>`,

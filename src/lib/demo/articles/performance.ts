@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "New articles appear in your lists without a refresh, moving around is instant, and typical pages load in under 100ms.",
-  publishedAt: new Date("2026-03-01T12:00:00Z"),
+  publishedAt: new Date("2026-10-13T05:43:42Z"),
   score: 70,
   starred: false,
   summaryHtml: `<p>Lion Reader treats speed as a feature: new articles appear in your list automatically with no refresh, previously visited lists open instantly, and marking something read or starred takes effect the moment you tap, syncing across devices. It stays fast as your library grows, with page loads under 100 milliseconds.</p>`,
@@ -24,7 +24,7 @@ const article: DemoArticle = {
 
     <h3>Instant Navigation</h3>
 
-    <p>Lists you&rsquo;ve already visited &mdash; a subscription, a tag, your saved articles &mdash; open instantly and catch up quietly in the background. Opening an article keeps the list where it was, so closing it puts you right back where you left off.</p>
+    <p>Lists you&rsquo;ve already visited &mdash; a subscription, a tag, your saved articles &mdash; open instantly and catch up quietly in the background. Opening an article keeps the list where it was, so closing it puts you right back where you left off. The articles on either side of the one you&rsquo;re reading load ahead of time, so <kbd>j</kbd> and <kbd>k</kbd> open them without waiting.</p>
 
     <h3>Every Tap Takes Effect Immediately</h3>
 
