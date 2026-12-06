@@ -186,12 +186,12 @@ async function completeLink(
     }
     if (errorParam === "session_revoke_failed") {
       // The link itself landed; only signing the other devices out failed.
-      return redirect(`/settings?linked=${provider}&link_error=${errorParam}`);
+      return redirect(`/settings/security?linked=${provider}&link_error=${errorParam}`);
     }
-    return redirect(`/settings?link_error=${errorParam}`);
+    return redirect(`/settings/security?link_error=${errorParam}`);
   }
 
-  return redirect(`/settings?linked=${provider}`);
+  return redirect(`/settings/security?linked=${provider}`);
 }
 
 /** Store the new tokens on the flow user's existing link; no session changes. */

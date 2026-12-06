@@ -250,7 +250,7 @@ OF/2NxApJCzGCEDdfSp6VQO30hyhRANCAAQRWz+jn65BtOMvdyHKcvjBeBSDZH2r
 
     const response = await googleCallback(state, { session: token, oauthState: state });
 
-    expect(locationOf(response)).toBe("/settings?linked=google");
+    expect(locationOf(response)).toBe("/settings/security?linked=google");
 
     const links = await linkedAccounts(userId, "google");
     expect(links).toHaveLength(1);
@@ -274,7 +274,7 @@ OF/2NxApJCzGCEDdfSp6VQO30hyhRANCAAQRWz+jn65BtOMvdyHKcvjBeBSDZH2r
       oauthState: state,
     });
 
-    expect(locationOf(response)).toBe("/settings?linked=google");
+    expect(locationOf(response)).toBe("/settings/security?linked=google");
     expect(await linkedAccounts(userId, "google")).toHaveLength(1);
     expect(await linkedAccounts(bystander.userId, "google")).toHaveLength(0);
   });
@@ -323,7 +323,7 @@ OF/2NxApJCzGCEDdfSp6VQO30hyhRANCAAQRWz+jn65BtOMvdyHKcvjBeBSDZH2r
     const state = await startGoogleLink(linker.link);
     const response = await googleCallback(state, { session: linker.token, oauthState: state });
 
-    expect(locationOf(response)).toBe("/settings?link_error=already_linked");
+    expect(locationOf(response)).toBe("/settings/security?link_error=already_linked");
     expect(await linkedAccounts(linker.userId, "google")).toHaveLength(0);
   });
 
@@ -339,7 +339,7 @@ OF/2NxApJCzGCEDdfSp6VQO30hyhRANCAAQRWz+jn65BtOMvdyHKcvjBeBSDZH2r
       )
     );
 
-    expect(locationOf(response)).toBe("/settings?linked=discord");
+    expect(locationOf(response)).toBe("/settings/security?linked=discord");
 
     const links = await linkedAccounts(userId, "discord");
     expect(links).toHaveLength(1);
@@ -366,7 +366,7 @@ OF/2NxApJCzGCEDdfSp6VQO30hyhRANCAAQRWz+jn65BtOMvdyHKcvjBeBSDZH2r
     );
 
     expect(response.status).toBe(303);
-    expect(locationOf(response)).toBe("/settings?linked=apple");
+    expect(locationOf(response)).toBe("/settings/security?linked=apple");
 
     const links = await linkedAccounts(userId, "apple");
     expect(links).toHaveLength(1);

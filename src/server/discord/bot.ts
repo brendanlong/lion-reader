@@ -429,7 +429,7 @@ async function registerCommands(): Promise<void> {
       .addStringOption((option) =>
         option
           .setName("token")
-          .setDescription("Your Lion Reader API token (from Settings > API Tokens)")
+          .setDescription("Your Lion Reader API token (from Settings > Security > API Tokens)")
           .setRequired(true)
       ),
     new SlashCommandBuilder()
@@ -551,7 +551,7 @@ async function handleStatusCommand(
       content:
         `Your account is not linked. You can:\n` +
         `• Sign in with Discord at Lion Reader (recommended)\n` +
-        `• Use \`/link\` with an API token from Settings > API Tokens`,
+        `• Use \`/link\` with an API token from Settings > Security > API Tokens`,
       flags: MessageFlags.Ephemeral,
     });
   }

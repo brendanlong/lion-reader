@@ -52,7 +52,7 @@ describe("searchSettings", () => {
   });
 
   it("drops weak typo matches when there's a strong match", () => {
-    // "them" in the ingest addresses description is one edit from "theme".
+    // "them" in the newsletter addresses description is one edit from "theme".
     expect(ids("theme")).toEqual(["theme"]);
   });
 

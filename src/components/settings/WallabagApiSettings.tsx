@@ -169,8 +169,11 @@ export function WallabagApiSettings() {
         </ul>
         <p className="ui-text-sm text-muted mt-3">
           Signed up with Google, Apple or Discord? Set a password under{" "}
-          <ClientLink href="/settings" className="text-accent hover:text-accent-hover font-medium">
-            Account
+          <ClientLink
+            href="/settings/security#password"
+            className="text-accent hover:text-accent-hover font-medium"
+          >
+            Security
           </ClientLink>{" "}
           first.
         </p>

@@ -228,9 +228,8 @@ export function NarrationSettings() {
       {/* Voice Settings (only shown when enabled) */}
       {settings.enabled && (
         <CardSection className="space-y-6">
-          {/* Voice Provider Selection */}
           <div>
-            <h3 className="ui-text-sm text-body mb-3 font-medium">Voice Provider</h3>
+            <h3 className="ui-text-sm text-body mb-3 font-medium">Voices</h3>
             <div className="space-y-3">
               <ProviderOption
                 value="browser"
@@ -321,7 +320,7 @@ export function NarrationSettings() {
           {provider === "phonon" && (
             <div className="space-y-4">
               <div>
-                <label className="ui-text-sm text-body mb-3 block font-medium">Select Voice</label>
+                <label className="ui-text-sm text-body mb-3 block font-medium">Voice</label>
                 <EnhancedVoiceList settings={settings} setSettings={setSettings} />
               </div>
               <EnhancedVoicesHelp />
@@ -382,25 +381,6 @@ export function NarrationSettings() {
             </div>
           )}
 
-          {/* Processing Settings - only shown if AI text processing is available */}
-          {isAiTextProcessingAvailable && (
-            <div className="space-y-4">
-              <SwitchRow
-                id="narration-llm-label"
-                label="Use AI text processing"
-                description="Expand abbreviations and clean up text before reading it aloud."
-                checked={settings.useLlmNormalization}
-                onChange={() =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    useLlmNormalization: !prev.useLlmNormalization,
-                  }))
-                }
-              />
-              {settings.useLlmNormalization && <NarrationModelField />}
-            </div>
-          )}
-
           <SwitchRow
             id="narration-continue-label"
             label="Continue to the next article"
@@ -432,6 +412,25 @@ export function NarrationSettings() {
               setSettings((prev) => ({ ...prev, autoScrollEnabled: !prev.autoScrollEnabled }))
             }
           />
+
+          {/* Processing Settings - only shown if AI text processing is available */}
+          {isAiTextProcessingAvailable && (
+            <div className="space-y-4">
+              <SwitchRow
+                id="narration-llm-label"
+                label="Use AI text processing"
+                description="Expand abbreviations and clean up text before reading it aloud."
+                checked={settings.useLlmNormalization}
+                onChange={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    useLlmNormalization: !prev.useLlmNormalization,
+                  }))
+                }
+              />
+              {settings.useLlmNormalization && <NarrationModelField />}
+            </div>
+          )}
 
           {/* Firefox Warning */}
           {isFirefoxBrowser && (

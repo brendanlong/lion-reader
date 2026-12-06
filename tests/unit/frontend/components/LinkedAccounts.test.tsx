@@ -74,7 +74,7 @@ beforeEach(() => {
   originalLocation = window.location;
   Object.defineProperty(window, "location", {
     configurable: true,
-    value: { pathname: "/settings", search: "", href: "" },
+    value: { pathname: "/settings/security", search: "", href: "" },
   });
 });
 
