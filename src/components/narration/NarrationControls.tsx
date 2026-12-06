@@ -27,6 +27,7 @@
 import { getNarrationPhase, type UseNarrationReturn } from "./useNarrationTypes";
 import { useNarrationKeyboardShortcuts } from "./useNarrationKeyboardShortcuts";
 import { Button } from "@/components/ui/button";
+import { ENTRY_ACTION_LABEL_CLASSES } from "@/components/entries/entry-action-classes";
 import {
   PlayIcon,
   PauseIcon,
@@ -135,7 +136,7 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
         aria-label={mainButtonLabel}
       >
         {mainButtonIcon}
-        <span className="ml-2">{mainButtonLabel}</span>
+        <span className={ENTRY_ACTION_LABEL_CLASSES}>{mainButtonLabel}</span>
       </Button>
 
       {/* Skip forward button - only show when active */}

@@ -9,8 +9,7 @@
  * The baseline (`raw-color-baseline.json`) holds the only exceptions: colors
  * that can't come from our token palette.
  *
- *   - Brand buttons: third-party colors we don't own — the Apple sign-in button
- *     (black/white per Apple's guidelines), the Chrome/Firefox store links
+ *   - Brand buttons: third-party colors we don't own — the Chrome/Firefox store links
  *     (blue/orange) and the Discord invite (indigo).
  *   - Article prose: `prose-*` modifiers that set Tailwind Typography's palette.
  *   - Scrims: the `bg-black/50` backdrop behind a modal or drawer.

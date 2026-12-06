@@ -8,7 +8,7 @@
 
 "use client";
 
-import { SortDescendingIcon, SortAscendingIcon } from "@/components/ui/icons";
+import { ChevronDownIcon, SortDescendingIcon, SortAscendingIcon } from "@/components/ui/icons";
 import { StateToggleButton } from "@/components/ui/state-toggle-button";
 import {
   ENTRY_SORT_DIRECTIONS,
@@ -69,19 +69,22 @@ export function SortToggle({ sortOrder, sortable, onChange, className = "" }: So
   return (
     <div className={`flex gap-2 ${className}`}>
       {fields.length > 1 && (
-        <select
-          aria-label="Sort by"
-          value={field}
-          disabled={!onChange}
-          onChange={(e) => onChange?.(ENTRY_SORT_DIRECTIONS[e.target.value as SortField][0])}
-          className="ui-text-sm bg-surface text-body border-edge-input min-h-11 rounded-md border px-2 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {fields.map((option) => (
-            <option key={option} value={option}>
-              {FIELD_LABELS[option]}
-            </option>
-          ))}
-        </select>
+        <div className="relative flex">
+          <select
+            aria-label="Sort by"
+            value={field}
+            disabled={!onChange}
+            onChange={(e) => onChange?.(ENTRY_SORT_DIRECTIONS[e.target.value as SortField][0])}
+            className="peer ui-text-sm bg-surface text-body border-edge-input hover:bg-surface-muted min-h-11 cursor-pointer appearance-none rounded-md border py-2 pr-8 pl-3 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {fields.map((option) => (
+              <option key={option} value={option}>
+                {FIELD_LABELS[option]}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon className="text-muted pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 peer-disabled:opacity-50" />
+        </div>
       )}
       <StateToggleButton
         icon={<Icon className="h-5 w-5" />}

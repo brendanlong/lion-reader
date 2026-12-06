@@ -1,10 +1,4 @@
 [
-  "src/components/auth/OAuthSignInButton.tsx\tbg-black",
-  "src/components/auth/OAuthSignInButton.tsx\tdark:bg-white",
-  "src/components/auth/OAuthSignInButton.tsx\tdark:hover:bg-zinc-200",
-  "src/components/auth/OAuthSignInButton.tsx\tdark:text-black",
-  "src/components/auth/OAuthSignInButton.tsx\thover:bg-zinc-800",
-  "src/components/auth/OAuthSignInButton.tsx\ttext-white",
   "src/components/entries/EntryContentRenderer.tsx\tdark:prose-blockquote:border-l-zinc-600",
   "src/components/entries/EntryContentRenderer.tsx\tdark:prose-blockquote:text-zinc-400",
   "src/components/entries/EntryContentRenderer.tsx\tdark:prose-code:text-zinc-200",

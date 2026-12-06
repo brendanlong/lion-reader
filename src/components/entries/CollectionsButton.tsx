@@ -19,6 +19,7 @@ import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@/components/ui/d
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { BookmarkIcon, CheckIcon, CloseIcon, PlusIcon, SearchIcon } from "@/components/ui/icons";
+import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
 import { COLLECTION_NAME_MAX_LENGTH, untitledSubscriptionLabel } from "@/lib/collections";
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -34,7 +35,9 @@ export function CollectionsButton({ entryId }: { entryId: string }) {
     <>
       <Button variant="secondary" size="sm" onClick={() => setIsOpen(true)}>
         <BookmarkIcon className="h-4 w-4" />
-        <span className="ml-2">{count > 0 ? `Collections (${count})` : "Add to Collection"}</span>
+        <span className={ENTRY_ACTION_LABEL_CLASSES}>
+          {count > 0 ? `Collections (${count})` : "Add to Collection"}
+        </span>
       </Button>
       <Dialog
         isOpen={isOpen}

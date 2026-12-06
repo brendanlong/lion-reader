@@ -135,7 +135,7 @@ Swipe left and right inside an article to move to the next or previous one.
 
 ## Get the whole article
 
-If a feed only sends a teaser, press **Full Content** at the top of one of its articles, and Lion Reader fetches every article from that feed from the site for you.
+If a feed only sends a teaser, press **Full Content** (the page icon) at the top of one of its articles, and Lion Reader fetches every article from that feed from the site for you.
 
 ## Choose when articles count as read
 
@@ -167,13 +167,13 @@ Lion Reader can read articles aloud to you, and summarize them so you can decide
 
 ## Listen to any article
 
-Press **Listen** at the top of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
+Press **Listen** (the speaker icon) at the top of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
 
 Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all. You can also have an AI model tidy up the text before it's read, so "Dr." is read as "Doctor" and "5 ms" as "5 milliseconds".
 
 ## Get a summary
 
-Press **Summarize** on any article for a short overview of its main points, so you can decide whether it's worth your time. Summaries only run when you ask for one. Change their length, the model, or the instructions it follows under [Summaries](/settings/ai#summaries).
+Press **Summarize** (the sparkles icon) on any article for a short overview of its main points, so you can decide whether it's worth your time. Summaries only run when you ask for one. Change their length, the model, or the instructions it follows under [Summaries](/settings/ai#summaries).
 
 ## Your own API key
 

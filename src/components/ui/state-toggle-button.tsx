@@ -17,6 +17,9 @@ interface StateToggleButtonProps {
    */
   name: string;
 
+  /** Show `name` beside the icon on wide screens; narrower ones show the icon alone. */
+  showLabel?: boolean;
+
   /** Whether the toggle is on. */
   isPressed: boolean;
 
@@ -44,6 +47,7 @@ interface StateToggleButtonProps {
 export function StateToggleButton({
   icon,
   name,
+  showLabel = false,
   isPressed,
   onToggle,
   className = "",
@@ -55,18 +59,21 @@ export function StateToggleButton({
       }
     : undefined;
 
-  // Pressed is a fill, or on e-paper (no fills) a black edge against the
-  // unpressed gray one.
+  // Pressed is a fill plus an edge, so it reads as "on" at a glance; e-paper
+  // (no fills) keeps just the black edge against the unpressed gray one.
   return (
     <button
       type="button"
       onClick={handleClick}
-      className={`control-outline text-muted hover:bg-surface-muted hover:text-body aria-pressed:bg-surface-muted aria-pressed:text-body epaper:aria-[pressed=false]:border-fill-muted inline-flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 transition-colors ${className}`}
+      className={`control-outline text-muted hover:bg-surface-muted hover:text-body aria-pressed:border-edge-input aria-pressed:bg-surface-muted aria-pressed:text-body epaper:aria-[pressed=false]:border-fill-muted inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md p-2 transition-colors ${className}`}
       title={name}
       aria-label={name}
       aria-pressed={isPressed}
     >
       <span className="h-5 w-5">{icon}</span>
+      {showLabel && (
+        <span className="ui-text-sm hidden pr-1 leading-none font-medium lg:inline">{name}</span>
+      )}
     </button>
   );
 }

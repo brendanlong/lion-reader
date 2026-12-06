@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { SpinnerIcon, SparklesIcon, AlertIcon } from "@/components/ui/icons";
+import { SpinnerIcon, SparklesIcon, AlertIcon, DocumentIcon } from "@/components/ui/icons";
 import { StarButton, ReadToggleButton } from "@/components/entries/EntryStateButtons";
 import { CollectionsButton } from "@/components/entries/CollectionsButton";
 import { SummaryCard } from "@/components/summarization/SummaryCard";
@@ -21,7 +21,8 @@ import { useContentEndOnScreen } from "@/lib/hooks/useContentEndOnScreen";
 import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShortcutsProvider";
 import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
-import { ENTRY_ACTION_BAR_CLASSES, EntryArticle } from "./EntryArticle";
+import { EntryArticle } from "./EntryArticle";
+import { ENTRY_ACTION_BAR_CLASSES, ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-classes";
 import { StickyEntryControls } from "./StickyEntryControls";
 import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import type { PrerecordedVoice } from "@/lib/narration/prerecorded-speech";
@@ -356,15 +357,18 @@ export function EntryContentBody({
                 {isFullContentFetching ? (
                   <>
                     <SpinnerIcon className="h-4 w-4" />
-                    <span className="ml-2">Fetching...</span>
+                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Fetching...</span>
                   </>
                 ) : fullContentError ? (
                   <>
                     <AlertIcon className="h-4 w-4" />
-                    <span className="ml-2">Retry Fetch</span>
+                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Retry Fetch</span>
                   </>
                 ) : (
-                  <span>Full Content</span>
+                  <>
+                    <DocumentIcon className="h-4 w-4" />
+                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Full Content</span>
+                  </>
                 )}
               </Button>
             )}
@@ -383,17 +387,19 @@ export function EntryContentBody({
                 {isSummarizing ? (
                   <>
                     <SpinnerIcon className="h-4 w-4" />
-                    <span className="ml-2">Summarizing...</span>
+                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Summarizing...</span>
                   </>
                 ) : summary ? (
                   <>
                     <SparklesIcon className="h-4 w-4" filled={showSummary} />
-                    <span className="ml-2">{showSummary ? "Hide Summary" : "Show Summary"}</span>
+                    <span className={ENTRY_ACTION_LABEL_CLASSES}>
+                      {showSummary ? "Hide Summary" : "Show Summary"}
+                    </span>
                   </>
                 ) : (
                   <>
                     <SparklesIcon className="h-4 w-4" />
-                    <span className="ml-2">Summarize</span>
+                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Summarize</span>
                   </>
                 )}
               </Button>

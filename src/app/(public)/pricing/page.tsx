@@ -28,6 +28,7 @@ import { billingConfig } from "@/server/config/env";
 import { listPlanPrices, type PlanPrice } from "@/server/services/billing";
 import { planServerKeyModels } from "@/server/services/server-key-models";
 import { PageLink } from "@/components/ui/page-link";
+import { buttonClassName } from "@/components/ui/button";
 
 export const revalidate = 300;
 
@@ -143,7 +144,10 @@ function describePlans(prices: { monthly?: PlanPrice; annual?: PlanPrice } | nul
 }
 
 export default async function PricingPage() {
-  const price = priceText(await paidPrices(), { full: true });
+  const prices = await paidPrices();
+  const price = priceText(prices, { full: true });
+  const currency = (prices?.monthly ?? prices?.annual)?.currency;
+  const freePrice = currency ? formatPrice(0, currency) : "Free";
 
   return (
     <div className="bg-canvas min-h-screen px-4 py-12">
@@ -161,24 +165,30 @@ export default async function PricingPage() {
           <table className="ui-text-sm w-full text-left">
             <thead className="bg-surface-muted">
               <tr>
-                <th scope="col" className="text-muted px-4 py-3 font-medium">
+                <th scope="col" className="text-muted px-4 pt-4 font-medium">
                   <span className="sr-only">Feature</span>
                 </th>
                 {SHOWN_PLANS.map((plan) => (
-                  <th key={plan} scope="col" className="text-body px-4 py-3 font-semibold">
+                  <th
+                    key={plan}
+                    scope="col"
+                    className="ui-text-lg text-body px-4 pt-4 font-semibold"
+                  >
                     {PLAN_NAMES[plan]}
                   </th>
                 ))}
               </tr>
+              {/* Prices sit under the plan names, as a row of their own so a screen
+                  reader doesn't repeat them in every cell's column header. */}
+              <tr>
+                <th scope="row" className="px-4 pb-4">
+                  <span className="sr-only">Price</span>
+                </th>
+                <td className="text-muted px-4 pt-1 pb-4">{freePrice}</td>
+                <td className="text-muted px-4 pt-1 pb-4">{price ?? "See Settings"}</td>
+              </tr>
             </thead>
             <tbody className="divide-edge divide-y">
-              <tr>
-                <th scope="row" className="text-muted px-4 py-3 font-medium">
-                  Price
-                </th>
-                <td className="text-body px-4 py-3">Free</td>
-                <td className="text-body px-4 py-3">{price ?? "See Settings"}</td>
-              </tr>
               {rows().map(({ label, cells }) => (
                 <tr key={label}>
                   <th scope="row" className="text-muted px-4 py-3 font-medium">
@@ -193,6 +203,15 @@ export default async function PricingPage() {
               ))}
             </tbody>
           </table>
+        </div>
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <PageLink href="/register" className={buttonClassName({ variant: "primary" })}>
+            Sign up for free
+          </PageLink>
+          <PageLink href="/demo" className={buttonClassName({ variant: "secondary" })}>
+            Try the demo
+          </PageLink>
         </div>
 
         <div className="ui-text-sm text-muted mt-6 space-y-2">
