@@ -6,8 +6,9 @@
  * skeleton when the store doesn't hold the entry.
  *
  * Shows the reader's action bar as it will render: Star/Read/Collections and
- * the link to the original work now (the toggles optimistically), and the buttons that need the full entry (full
- * content, narration, summarize) are disabled with their idle labels.
+ * the link to the original work now (the toggles optimistically), and the
+ * buttons that need the full entry (full content, narration, summarize) are
+ * disabled with their idle labels.
  */
 
 "use client";
