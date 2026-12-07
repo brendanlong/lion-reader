@@ -619,6 +619,18 @@
     const elementIndex = paraId ? Number(paraId.replace("para-", "")) : NaN;
     return Number.isInteger(elementIndex) ? elementIndex : null;
   }
+  function selectionStartElement(selection, root) {
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    const container = range.startContainer;
+    const start = container instanceof Element ? container.childNodes[range.startOffset] ?? container : container;
+    const startElement = start instanceof Element ? start : start.parentElement;
+    const numbered = startElement?.closest("[data-para-id]");
+    if (numbered && root.contains(numbered)) return narrationElementIndex(numbered);
+    return narrationElementIndex(
+      Array.from(root.querySelectorAll("[data-para-id]")).find((el) => range.intersectsNode(el))
+    );
+  }
 
   // src/lib/narration/app-reader.ts
   var HIGHLIGHT_CLASS = "lr-narrating";
@@ -658,22 +670,8 @@
         target.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "instant" });
       }
     },
-    /**
-     * The paragraph the selection starts in; starting outside the article's text
-     * (Select all, the summary, between elements), the first one it covers.
-     */
     selectedParagraph() {
-      const selection = window.getSelection();
-      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-      const range = selection.getRangeAt(0);
-      const container = range.startContainer;
-      const start = container instanceof Element ? container.childNodes[range.startOffset] ?? container : container;
-      const startElement = start instanceof Element ? start : start.parentElement;
-      const element = narrationElementIndex(startElement?.closest("[data-para-id]")) ?? narrationElementIndex(
-        Array.from(document.querySelectorAll("[data-para-id]")).find(
-          (el) => range.intersectsNode(el)
-        )
-      );
+      const element = selectionStartElement(window.getSelection(), document);
       return element === null ? null : narrationParagraphForElement(paragraphMap, element);
     },
     replaceArticle(html, keepPlace = false) {

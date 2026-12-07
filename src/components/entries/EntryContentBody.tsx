@@ -302,6 +302,7 @@ export function EntryContentBody({
   return (
     <>
       {narration.engine}
+      {narration.listenFromSelection}
       <EntryArticle
         title={title}
         url={url}

@@ -22,7 +22,7 @@ import {
   type ParagraphMapEntry,
 } from "./paragraph-map";
 import { directNarration } from "./runs";
-import { narrationElementIndex, seekTargetElement } from "./seek-target";
+import { seekTargetElement, selectionStartElement } from "./seek-target";
 
 interface AppChannel {
   postMessage(message: string): void;
@@ -95,27 +95,8 @@ window.lionNarration = {
     }
   },
 
-  /**
-   * The paragraph the selection starts in; starting outside the article's text
-   * (Select all, the summary, between elements), the first one it covers.
-   */
   selectedParagraph() {
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-    const range = selection.getRangeAt(0);
-    const container = range.startContainer;
-    const start =
-      container instanceof Element
-        ? (container.childNodes[range.startOffset] ?? container)
-        : container;
-    const startElement = start instanceof Element ? start : start.parentElement;
-    const element =
-      narrationElementIndex(startElement?.closest("[data-para-id]")) ??
-      narrationElementIndex(
-        Array.from(document.querySelectorAll("[data-para-id]")).find((el) =>
-          range.intersectsNode(el)
-        )
-      );
+    const element = selectionStartElement(window.getSelection(), document);
     return element === null ? null : narrationParagraphForElement(paragraphMap, element);
   },
 

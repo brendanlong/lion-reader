@@ -28,8 +28,34 @@ export function seekTargetElement(
 }
 
 /** A numbered element's narration element index (its `data-para-id`), if it has one. */
-export function narrationElementIndex(element: Element | null | undefined): number | null {
+function narrationElementIndex(element: Element | null | undefined): number | null {
   const paraId = element?.getAttribute("data-para-id");
   const elementIndex = paraId ? Number(paraId.replace("para-", "")) : NaN;
   return Number.isInteger(elementIndex) ? elementIndex : null;
+}
+
+/**
+ * The narration element index (`data-para-id`) that "Listen" on a selection
+ * starts from: the element the selection starts in or, starting outside the
+ * article's text (Select all, the summary, between elements), the first
+ * numbered element in `root` it covers. Null for no selection, or one that
+ * covers none of `root`'s numbered elements.
+ */
+export function selectionStartElement(
+  selection: Selection | null,
+  root: ParentNode
+): number | null {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const container = range.startContainer;
+  const start =
+    container instanceof Element
+      ? (container.childNodes[range.startOffset] ?? container)
+      : container;
+  const startElement = start instanceof Element ? start : start.parentElement;
+  const numbered = startElement?.closest("[data-para-id]");
+  if (numbered && root.contains(numbered)) return narrationElementIndex(numbered);
+  return narrationElementIndex(
+    Array.from(root.querySelectorAll("[data-para-id]")).find((el) => range.intersectsNode(el))
+  );
 }

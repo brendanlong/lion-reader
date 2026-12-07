@@ -208,4 +208,17 @@ describe("ArticleNarrator", () => {
     expect(narrator.getState()).toMatchObject({ status: "playing", currentParagraph: 1 });
     expect(spoken.map((u) => u.text)).toEqual(["First.", "Second."]);
   });
+
+  it("starts from a paragraph skipped to before it plays", () => {
+    useBrowser(CHROME);
+    const narrator = new ArticleNarrator();
+    narrator.loadArticle(ARTICLE);
+
+    narrator.skipTo(2);
+    expect(spoken).toEqual([]);
+    narrator.play();
+
+    expect(narrator.getState()).toMatchObject({ status: "playing", currentParagraph: 2 });
+    expect(spoken.map((u) => u.text)).toEqual(["Third."]);
+  });
 });
