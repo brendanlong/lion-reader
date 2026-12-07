@@ -302,7 +302,6 @@ export function EntryContentBody({
   return (
     <>
       {narration.engine}
-      {narration.listenFromSelection}
       <EntryArticle
         title={title}
         url={url}
@@ -446,6 +445,8 @@ export function EntryContentBody({
         }
         afterContent={afterContent}
       />
+      {/* After the article, so Tab from a selection reaches it. */}
+      {narration.listenFromSelection}
     </>
   );
 }

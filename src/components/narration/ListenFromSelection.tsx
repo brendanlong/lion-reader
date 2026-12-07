@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { NarrationIcon } from "@/components/ui/icons";
 import { ACTION_BAR_CLEARANCE_PX } from "@/components/entries/entry-action-bar";
@@ -14,8 +14,10 @@ import { selectionStartElement } from "@/lib/narration/seek-target";
 
 /** Room for the button, and below the selection for a touch selection's handles. */
 const BUTTON_HEIGHT_PX = 44;
+const BUTTON_HALF_WIDTH_PX = 56;
 const GAP_BELOW_PX = 24;
 const GAP_ABOVE_PX = 8;
+const EDGE_MARGIN_PX = 8;
 
 interface Placement {
   elementIndex: number;
@@ -31,16 +33,25 @@ function placementFor(root: HTMLElement): Placement | null {
   const elementIndex = selectionStartElement(selection, root);
   if (elementIndex === null) return null;
 
-  // Below the selection's last line, or above its first if that's off screen.
+  // Below the selection's last line, else above its first, else (neither on
+  // screen, like Select all) at the bottom, above the action bar.
   const lines = range.getClientRects();
   const first = lines[0] ?? range.getBoundingClientRect();
   const last = lines[lines.length - 1] ?? first;
+  const lowest = window.innerHeight - ACTION_BAR_CLEARANCE_PX - BUTTON_HEIGHT_PX;
   const below = last.bottom + GAP_BELOW_PX;
-  const fitsBelow = below + BUTTON_HEIGHT_PX <= window.innerHeight - ACTION_BAR_CLEARANCE_PX;
+  const above = first.top - GAP_ABOVE_PX - BUTTON_HEIGHT_PX;
+  const [top, x] =
+    below >= 0 && below <= lowest
+      ? [below, last.right]
+      : above >= 0 && above <= lowest
+        ? [above, first.left]
+        : [lowest, window.innerWidth / 2];
+  const edge = BUTTON_HALF_WIDTH_PX + EDGE_MARGIN_PX;
   return {
     elementIndex,
-    top: fitsBelow ? below : Math.max(0, first.top - GAP_ABOVE_PX - BUTTON_HEIGHT_PX),
-    left: fitsBelow ? last.right : first.left,
+    top,
+    left: Math.min(Math.max(x, edge), window.innerWidth - edge),
   };
 }
 
@@ -52,12 +63,17 @@ export function ListenFromSelection({
   onListen: (elementIndex: number) => void;
 }) {
   const [placement, setPlacement] = useState<Placement | null>(null);
+  // Mid-press, the button stays put: a touch browser may clear the selection on
+  // the tap (ignoring the preventDefault below) before the click arrives.
+  const pressingRef = useRef(false);
+
+  const update = useCallback(() => {
+    if (pressingRef.current) return;
+    const root = contentRef.current;
+    setPlacement(root ? placementFor(root) : null);
+  }, [contentRef]);
 
   useEffect(() => {
-    const update = () => {
-      const root = contentRef.current;
-      setPlacement(root ? placementFor(root) : null);
-    };
     document.addEventListener("selectionchange", update);
     // Capturing, for the scroll of whichever container holds the article.
     window.addEventListener("scroll", update, true);
@@ -67,7 +83,7 @@ export function ListenFromSelection({
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
     };
-  }, [contentRef]);
+  }, [update]);
 
   if (!placement) return null;
 
@@ -76,7 +92,19 @@ export function ListenFromSelection({
       variant="secondary"
       size="sm"
       // Pressing it would otherwise clear the selection, and with it this button.
-      onPointerDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        pressingRef.current = true;
+        // After the click, which follows pointerup in the same task; then it
+        // catches up with whatever the selection did meanwhile.
+        const release = () =>
+          setTimeout(() => {
+            pressingRef.current = false;
+            update();
+          });
+        window.addEventListener("pointerup", release, { once: true });
+        window.addEventListener("pointercancel", release, { once: true });
+      }}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
         onListen(placement.elementIndex);

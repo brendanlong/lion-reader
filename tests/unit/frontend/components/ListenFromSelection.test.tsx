@@ -4,7 +4,7 @@
 
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ListenFromSelection } from "@/components/narration/ListenFromSelection";
 
 // jsdom lays nothing out, and has no layout methods on Range.
@@ -61,6 +61,35 @@ describe("ListenFromSelection", () => {
     });
     expect(window.getSelection()?.isCollapsed).toBe(true);
     expect(screen.queryByRole("button", { name: "Listen" })).toBeNull();
+  });
+
+  it("still takes a tap that clears the selection before its click", () => {
+    const onListen = setup();
+    select(document.querySelector("b")!.firstChild!, 1, 4);
+    const button = screen.getByRole("button", { name: "Listen" });
+
+    fireEvent.pointerDown(button);
+    act(() => {
+      window.getSelection()!.removeAllRanges();
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    fireEvent.pointerUp(button);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+
+    expect(onListen).toHaveBeenCalledWith(1);
+  });
+
+  it("goes once a press that didn't click ends with the selection cleared", async () => {
+    setup();
+    select(document.querySelector("b")!.firstChild!, 1, 4);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Listen" }));
+    act(() => {
+      window.getSelection()!.removeAllRanges();
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    fireEvent.pointerCancel(window);
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Listen" })).toBeNull());
   });
 
   it("offers nothing for a selection outside the article", () => {

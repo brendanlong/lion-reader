@@ -244,9 +244,12 @@ export function useEntryNarration({
         seekable={isNarrationActive}
       />
     ),
-    listenFromSelection: showNarration && isSupported && listenFrom && (
-      <ListenFromSelection contentRef={contentRef} onListen={listenFrom} />
-    ),
+    // Not while narration is being generated or voices checked, as Listen in the action bar.
+    listenFromSelection: showNarration &&
+      isSupported &&
+      !isCheckingVoices &&
+      !getNarrationPhase(narrationState).isGenerating &&
+      listenFrom && <ListenFromSelection contentRef={contentRef} onListen={listenFrom} />,
     // The closing paragraphs are the only ones with no element (`withEndOfArticle`).
     narratedToEnd: isNarrationActive && narrationState.currentParagraph === -1,
     isPlaying: getNarrationPhase(narrationState).shouldPause,
