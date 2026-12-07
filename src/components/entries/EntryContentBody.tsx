@@ -9,13 +9,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { SpinnerIcon, SparklesIcon, AlertIcon, DocumentIcon, EyeIcon } from "@/components/ui/icons";
+import { SpinnerIcon, SparklesIcon } from "@/components/ui/icons";
 import {
   StarButton,
   ReadToggleButton,
   OpenOriginalLink,
 } from "@/components/entries/EntryStateButtons";
 import { CollectionsButton } from "@/components/entries/CollectionsButton";
+import {
+  ContentVersionButton,
+  type ContentVersion,
+} from "@/components/entries/ContentVersionButton";
 import { SummaryCard } from "@/components/summarization/SummaryCard";
 import { useEntryNarration } from "@/components/narration/useEntryNarration";
 import { selectDisplayedContent, showsFullContent } from "@/lib/entry-content";
@@ -95,6 +99,8 @@ export interface EntryContentBodyProps {
   narrationContinued?: boolean;
   /** Callback to toggle full content setting for subscription */
   onToggleFetchFullContent?: () => void;
+  /** Fetches the full content again after a failure */
+  onRetryFullContent?: () => void;
   // Summarization fields
   /** Whether AI summarization is available */
   isSummarizationAvailable?: boolean;
@@ -166,6 +172,7 @@ export function EntryContentBody({
   isAwaitingFullContent,
   narrationContinued,
   onToggleFetchFullContent,
+  onRetryFullContent,
   // Summarization props
   isSummarizationAvailable,
   summary,
@@ -201,15 +208,31 @@ export function EntryContentBody({
     fetchFullContent,
   });
 
-  // Check if both feed content versions are available for toggle
-  // Only show this toggle when NOT showing full content
-  const hasBothVersions = Boolean(contentCleaned && contentOriginal) && !showFullContent;
+  const offersFullContent = Boolean(url && onToggleFetchFullContent);
+  const offeredVersions: ContentVersion[] = [
+    ...(offersFullContent ? (["full"] as const) : []),
+    "feed",
+    ...(contentCleaned && contentOriginal ? (["original"] as const) : []),
+  ];
+  // The subscription's setting, even while the full content is being fetched or failed.
+  const selectedVersion: ContentVersion =
+    offersFullContent && fetchFullContent
+      ? "full"
+      : showOriginal && offeredVersions.includes("original")
+        ? "original"
+        : "feed";
+  // Not the stored preference itself: it's per subscription, and this entry may have no original.
+  const showsOriginal = selectedVersion === "original";
+  const selectVersion = (version: ContentVersion): void => {
+    if ((version === "full") !== (selectedVersion === "full")) onToggleFetchFullContent?.();
+    if (version !== "full") setShowOriginal(version === "original");
+  };
 
   // Select content based on state
   // Priority: full content (if enabled and available) > cleaned feed content > original feed content
   const contentToDisplay = selectDisplayedContent(
     { fullContentCleaned, contentCleaned, contentOriginal },
-    { showFullContent, showOriginal }
+    { showFullContent, showOriginal: showsOriginal }
   );
 
   const narration = useEntryNarration({
@@ -219,7 +242,7 @@ export function EntryContentBody({
     feedTitle: source,
     content: contentToDisplay,
     showFullContent,
-    showOriginal,
+    showOriginal: showsOriginal,
     prerecordedVoice: prerecordedNarration,
     // Narrating the content that will show, not what it's about to replace.
     continued: Boolean(narrationContinued && !isAwaitingFullContent),
@@ -330,59 +353,14 @@ export function EntryContentBody({
             {url && <OpenOriginalLink url={url} />}
             <CollectionsButton entryId={articleId} />
 
-            {/* Content view toggle - only show when both versions exist and not showing full content */}
-            {hasBothVersions && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowOriginal(!showOriginal)}
-                aria-label={showOriginal ? "Show cleaned content" : "Show original content"}
-                title={showOriginal ? "Show cleaned content" : "Show original content"}
-              >
-                <EyeIcon className="h-4 w-4" />
-                <span className={ENTRY_ACTION_LABEL_CLASSES}>
-                  {showOriginal ? "Show Cleaned" : "Show Original"}
-                </span>
-              </Button>
-            )}
-
-            {/* Full content toggle - shows when URL exists */}
-            {url && onToggleFetchFullContent && (
-              <Button
-                variant={fullContentError ? "ghost" : fetchFullContent ? "primary" : "ghost"}
-                size="sm"
-                onClick={onToggleFetchFullContent}
-                disabled={isFullContentFetching}
-                className={
-                  fullContentError ? "border-danger-border text-danger hover:bg-danger-subtle" : ""
-                }
-                aria-pressed={!fullContentError && fetchFullContent}
-                title={
-                  fullContentError
-                    ? `Retry fetching full content (previous error: ${fullContentError})`
-                    : fetchFullContent
-                      ? "Switch to feed content"
-                      : "Fetch full article content"
-                }
-              >
-                {isFullContentFetching ? (
-                  <>
-                    <SpinnerIcon className="h-4 w-4" />
-                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Fetching...</span>
-                  </>
-                ) : fullContentError ? (
-                  <>
-                    <AlertIcon className="h-4 w-4" />
-                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Retry Fetch</span>
-                  </>
-                ) : (
-                  <>
-                    <DocumentIcon className="h-4 w-4" />
-                    <span className={ENTRY_ACTION_LABEL_CLASSES}>Full Content</span>
-                  </>
-                )}
-              </Button>
-            )}
+            <ContentVersionButton
+              offered={offeredVersions}
+              selected={selectedVersion}
+              onSelect={selectVersion}
+              isFetchingFull={isFullContentFetching}
+              fullError={fullContentError}
+              onRetryFull={onRetryFullContent}
+            />
 
             {/* Summarize button */}
             {canSummarize && (

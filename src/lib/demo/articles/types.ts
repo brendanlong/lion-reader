@@ -21,8 +21,8 @@ export interface DemoArticle {
   starred: boolean;
   contentHtml: string;
   /**
-   * The whole article, for one whose `contentHtml` is a teaser: what Full
-   * Content shows. Only articles with one offer the Full Content button.
+   * The whole article, for one whose `contentHtml` is a teaser: what choosing
+   * the full content shows. Only articles with one offer it.
    */
   fullContentHtml?: string;
   /** Pre-generated AI summary HTML (from Claude Sonnet) for the demo summary card */

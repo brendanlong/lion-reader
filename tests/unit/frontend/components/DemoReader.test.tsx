@@ -70,7 +70,6 @@ function renderDemo() {
   return { ...result, store, followNavigation };
 }
 
-const FETCH_FULL_CONTENT = "Full Content";
 const STARRED = DEMO_ENTRIES.filter((e) => e.starred).length;
 
 describe("demo reader tree", () => {
@@ -203,11 +202,11 @@ describe("demo reader tree", () => {
     expect(last).toHaveAttribute("aria-selected", "true");
   });
 
-  it("offers Full Content only on an article with a fuller version, and shows it", async () => {
+  it("offers the full content only on an article with a fuller version, and shows it", async () => {
     mockSearch = "entry=welcome";
     const { unmount } = renderDemo();
     await screen.findByRole("heading", { name: "Welcome to Lion Reader", level: 1 });
-    expect(screen.queryByRole("button", { name: FETCH_FULL_CONTENT })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Article version/ })).not.toBeInTheDocument();
     unmount();
 
     const teased = DEMO_ENTRIES.find((entry) => demoOffersFullContent(entry.id))!;
@@ -218,9 +217,9 @@ describe("demo reader tree", () => {
       .body.querySelectorAll("p")[1].textContent;
     const fullOnly = (_: string, element: Element | null) =>
       element?.tagName === "P" && element.textContent === fullOnlyText;
-    const toggle = await screen.findByRole("button", { name: FETCH_FULL_CONTENT });
+    fireEvent.click(await screen.findByRole("button", { name: "Article version: Feed content" }));
     expect(screen.queryByText(fullOnly)).not.toBeInTheDocument();
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Full content" }));
     expect(await screen.findByText(fullOnly)).toBeVisible();
   });
 
