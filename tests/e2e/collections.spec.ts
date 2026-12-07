@@ -45,6 +45,9 @@ test("adds an article to a new collection and lists it there", async ({ page, ba
     "aria-selected",
     "true"
   );
+  // The overlay covers the screen, not just the action bar it was opened from.
+  const viewport = page.viewportSize()!;
+  expect(await dialog.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Collections (1)" })).toBeVisible();
 

@@ -8,6 +8,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 export interface DialogProps {
   /** Whether the dialog is open */
@@ -143,7 +144,10 @@ export function Dialog({
     lg: "max-w-lg",
   };
 
-  return (
+  // In <body>, not where the caller sits: an ancestor that's a container-query
+  // container (the reader's action bar), transformed or filtered would
+  // otherwise be what `fixed` is positioned against, instead of the viewport.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
       role="dialog"
@@ -164,7 +168,8 @@ export function Dialog({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
