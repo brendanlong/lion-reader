@@ -357,7 +357,7 @@ export async function processInboundEmail(
   // Extract canonical URL from email HTML.
   // Many newsletters (Substack, Ghost, Buttondown, etc.) include a link to the
   // web version of the post in the email's title heading. This gives email entries
-  // a "Read on {domain}" link in the UI and enables full content fetching.
+  // a link to the original in the UI and enables full content fetching.
   const url = linkableUrl(html ? extractEmailUrl(html) : null);
 
   // Extract unsubscribe URL from email HTML.

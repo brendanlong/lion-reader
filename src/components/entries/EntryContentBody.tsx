@@ -10,7 +10,11 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SpinnerIcon, SparklesIcon, AlertIcon, DocumentIcon, EyeIcon } from "@/components/ui/icons";
-import { StarButton, ReadToggleButton } from "@/components/entries/EntryStateButtons";
+import {
+  StarButton,
+  ReadToggleButton,
+  OpenOriginalLink,
+} from "@/components/entries/EntryStateButtons";
 import { CollectionsButton } from "@/components/entries/CollectionsButton";
 import { SummaryCard } from "@/components/summarization/SummaryCard";
 import { useEntryNarration } from "@/components/narration/useEntryNarration";
@@ -22,7 +26,7 @@ import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShort
 import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
 import { EntryArticle } from "./EntryArticle";
-import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
+import { ENTRY_ACTION_LABEL_CLASSES, entryActionTitle } from "./entry-action-bar";
 import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import type { PrerecordedVoice } from "@/lib/narration/prerecorded-speech";
 
@@ -66,8 +70,6 @@ export interface EntryContentBodyProps {
   showOriginal: boolean;
   /** Callback to set show original state */
   setShowOriginal: (show: boolean) => void;
-  /** Optional domain for footer link (defaults to extracting from url) */
-  footerLinkDomain?: string;
   /** Unsubscribe URL extracted from email newsletter (null for non-email entries) */
   unsubscribeUrl?: string | null;
   /** The next article in the list, opened by swiping left (and narration's continuation) */
@@ -151,7 +153,6 @@ export function EntryContentBody({
   onToggleStar,
   showOriginal,
   setShowOriginal,
-  footerLinkDomain,
   unsubscribeUrl,
   nextEntryId,
   previousEntryId,
@@ -287,6 +288,16 @@ export function EntryContentBody({
     { enabled: keyboardShortcutsEnabled },
     [onToggleStar]
   );
+  const canSummarize = Boolean(isSummarizationAvailable && onSummarize);
+  useShortcutHotkeys(
+    SHORTCUTS.toggleSummary.hotkey,
+    (e) => {
+      e.preventDefault();
+      handleSummarize();
+    },
+    { enabled: keyboardShortcutsEnabled && canSummarize && !isSummarizing },
+    [handleSummarize]
+  );
 
   return (
     <>
@@ -303,7 +314,6 @@ export function EntryContentBody({
         fallbackContent={fallbackContent}
         textSizeClass={textSizeClass}
         textStyle={textStyle}
-        footerLinkDomain={footerLinkDomain}
         unsubscribeUrl={unsubscribeUrl}
         contentRef={contentRef}
         contentEndRef={contentEndRef}
@@ -317,6 +327,7 @@ export function EntryContentBody({
             {/* Star + Read/Unread toggles (shared with the fallback and demo readers) */}
             <StarButton starred={starred} onToggle={onToggleStar} />
             <ReadToggleButton read={read} onToggle={onToggleRead} />
+            {url && <OpenOriginalLink url={url} />}
             <CollectionsButton entryId={articleId} />
 
             {/* Content view toggle - only show when both versions exist and not showing full content */}
@@ -374,13 +385,16 @@ export function EntryContentBody({
             )}
 
             {/* Summarize button */}
-            {isSummarizationAvailable && onSummarize && (
+            {canSummarize && (
               <Button
                 variant={summaryOn ? "primary" : "ghost"}
                 size="sm"
                 onClick={handleSummarize}
                 disabled={isSummarizing}
-                title={summary ? "Toggle summary" : "Generate AI summary"}
+                title={entryActionTitle(summary ? "Toggle summary" : "Generate AI summary", {
+                  hotkey: SHORTCUTS.toggleSummary.hotkey,
+                  enabled: keyboardShortcutsEnabled,
+                })}
               >
                 {isSummarizing ? (
                   <>

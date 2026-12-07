@@ -5,8 +5,8 @@
  * fields from the local store while the full content loads. Falls back to a
  * skeleton when the store doesn't hold the entry.
  *
- * Shows the reader's action bar as it will render: Star/Read/Collections work
- * now (optimistically), and the buttons that need the full entry (full
+ * Shows the reader's action bar as it will render: Star/Read/Collections and
+ * the link to the original work now (the toggles optimistically), and the buttons that need the full entry (full
  * content, narration, summarize) are disabled with their idle labels.
  */
 
@@ -16,7 +16,11 @@ import { useLocalEntry } from "@/lib/hooks/useLocalEntries";
 import { entrySourceName } from "@/lib/entry-types";
 import { useEntryMutations } from "@/lib/hooks/useEntryMutations";
 import { EntryReaderScrollContainer } from "./EntryReaderScrollContainer";
-import { StarButton, ReadToggleButton } from "@/components/entries/EntryStateButtons";
+import {
+  StarButton,
+  ReadToggleButton,
+  OpenOriginalLink,
+} from "@/components/entries/EntryStateButtons";
 import { Button } from "@/components/ui/button";
 import { DocumentIcon, SparklesIcon } from "@/components/ui/icons";
 import { NarrationControlsSkeleton } from "@/components/narration";
@@ -69,6 +73,7 @@ export function EntryContentFallback({
                 read={cachedEntry.read}
                 onToggle={() => onSetRead(!cachedEntry.read)}
               />
+              {cachedEntry.url && <OpenOriginalLink url={cachedEntry.url} />}
               <CollectionsButton entryId={entryId} />
               {cachedEntry.url && offersFullContent?.(entryId) !== false && (
                 <Button variant="ghost" size="sm" disabled>

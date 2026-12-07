@@ -124,6 +124,30 @@ describe("EntryContent", () => {
     expect(screen.getByText("Example Feed")).toBeInTheDocument();
   });
 
+  it("links to the original from the action bar, and v opens it", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    renderEntryContent(<EntryContent entryId="entry-1" />, baseHandlers());
+
+    const link = await screen.findByRole("link", { name: "Open original" });
+    expect(link).toHaveAttribute("href", "https://example.com/article");
+    expect(link).toHaveAttribute("target", "_blank");
+
+    fireEvent.keyDown(document.body, { key: "v", code: "KeyV" });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0][0]).toBe("https://example.com/article");
+  });
+
+  it("has no link to an original for an entry without a URL", async () => {
+    renderEntryContent(
+      <EntryContent entryId="entry-1" />,
+      baseHandlers({ "entries.get": () => ({ entry: createEntry({ url: null }) }) })
+    );
+
+    await screen.findByText("Cleaned body content here.");
+    expect(screen.queryByRole("link", { name: "Open original" })).not.toBeInTheDocument();
+  });
+
   it("requests the entry by the given id", async () => {
     const { callsFor } = renderEntryContent(<EntryContent entryId="entry-42" />, baseHandlers());
 
@@ -481,6 +505,52 @@ describe("EntryContent summaries", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Full Content", pressed: true }));
     expect(await screen.findByText("Feed summary.")).toBeInTheDocument();
+  });
+});
+
+describe("EntryContent summary shortcut", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubMemoryLocalStorage();
+  });
+
+  const pressShiftS = () =>
+    fireEvent.keyDown(document.body, { key: "S", code: "KeyS", shiftKey: true });
+
+  it("Shift+S summarizes, then hides and shows the summary, without starring", async () => {
+    const { callsFor } = renderEntryContent(
+      <EntryContent entryId="entry-1" />,
+      baseHandlers({
+        "summarization.isAvailable": () => ({ available: true }),
+        "summarization.generate": () => ({
+          summary: "<p>The summary.</p>",
+          modelId: "test-model",
+          generatedAt: null,
+          settingsChanged: false,
+        }),
+      })
+    );
+    await screen.findByRole("button", { name: "Summarize" });
+
+    pressShiftS();
+    expect(await screen.findByText("The summary.")).toBeInTheDocument();
+
+    pressShiftS();
+    expect(screen.queryByText("The summary.")).not.toBeInTheDocument();
+    pressShiftS();
+    expect(screen.getByText("The summary.")).toBeInTheDocument();
+
+    expect(callsFor("summarization.generate")).toHaveLength(1);
+    expect(callsFor("entries.setStarred")).toHaveLength(0);
+  });
+
+  it("Shift+S does nothing where summaries aren't available", async () => {
+    const { callsFor } = renderEntryContent(<EntryContent entryId="entry-1" />, baseHandlers());
+    await screen.findByText("Cleaned body content here.");
+
+    pressShiftS();
+    await act(async () => {});
+    expect(callsFor("summarization.generate")).toHaveLength(0);
   });
 });
 

@@ -3,7 +3,7 @@
  *
  * Many newsletter platforms (Substack, Buttondown, Ghost, etc.) include
  * a link to the web version of the post in the email HTML. This module
- * extracts that URL so entries have a "Read on {domain}" link.
+ * extracts that URL so entries link to their original.
  *
  * Strategy:
  * 1. Look for `<a>` tags inside heading elements (h1-h3) - the post title link

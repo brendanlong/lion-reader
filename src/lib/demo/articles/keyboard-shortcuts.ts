@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Fly through your reading without touching the mouse: move between articles and feeds, star, mark read, search, and control narration from the keyboard.",
-  publishedAt: new Date("2026-10-03T21:20:16Z"),
+  publishedAt: new Date("2026-12-07T08:00:00Z"),
   score: 60,
   starred: false,
   summaryHtml: `<p>Lion Reader supports Gmail- and Google Reader-style keyboard shortcuts for moving through articles and feeds, marking them read (one at a time or all at once with <strong>Shift+A</strong>), starring, and searching, plus a <strong>g</strong> then letter combination to jump to sections like all articles, starred, or saved for later. Press <strong>?</strong> to see the full list; shortcuts stay disabled while you&rsquo;re typing.</p>`,
@@ -26,7 +26,8 @@ const article: DemoArticle = {
       <li><kbd>m</kbd> &mdash; mark read or unread</li>
       <li><kbd>Shift+A</kbd> &mdash; mark everything in the current list read (after a confirmation)</li>
       <li><kbd>s</kbd> &mdash; star</li>
-      <li><kbd>v</kbd> &mdash; open the selected article&rsquo;s original page in a new tab</li>
+      <li><kbd>v</kbd> &mdash; open the article&rsquo;s original page in a new tab</li>
+      <li><kbd>Shift+S</kbd> &mdash; <a href="/demo/all?entry=ai-summaries">summarize</a> the article you&rsquo;re reading, or show or hide its summary</li>
       <li><kbd>u</kbd> &mdash; show or hide articles you&rsquo;ve read</li>
       <li><kbd>/</kbd> &mdash; <a href="/demo/all?entry=search">search</a> from the article list</li>
     </ul>

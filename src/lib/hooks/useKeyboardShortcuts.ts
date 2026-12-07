@@ -12,6 +12,7 @@ import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { clientPush } from "@/lib/navigation";
 import { useAppHref } from "./useAppLocation";
 import { goToSidebarFeed } from "@/components/layout/sidebar-feed-navigation";
+import { openOriginal } from "@/components/entries/entry-action-bar";
 import {
   SHORTCUTS,
   hotkeyAlternatives,
@@ -321,7 +322,7 @@ export function useKeyboardShortcuts(
     toggleRead: onSelectedEntry((entry) => onToggleRead(entry.id, entry.read)),
     toggleStar: onSelectedEntry((entry) => onToggleStar(entry.id, entry.starred)),
     openOriginal: onSelectedEntry((entry) => {
-      if (entry.url) window.open(entry.url, "_blank", "noopener,noreferrer");
+      if (entry.url) openOriginal(entry.url);
     }),
     refresh: { enabled: !isEntryOpen, run: onRefresh },
     toggleUnreadOnly: { enabled: !isEntryOpen, run: onToggleUnreadOnly },
