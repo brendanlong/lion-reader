@@ -268,7 +268,7 @@ describe("NarrationControls content variant switching", () => {
 
     const cancelsBefore = speech.cancel.mock.calls.length;
 
-    // Toggling "Full Content" does not remount the entry (EntryContent is keyed
+    // Choosing the full content does not remount the entry (EntryContent is keyed
     // only by the entry id), so the hook has to stop the utterance itself.
     rerender(<NarrationHarness content={SKEWED_HTML} showFullContent={true} />);
 

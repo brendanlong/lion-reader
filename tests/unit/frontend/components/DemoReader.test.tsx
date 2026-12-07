@@ -202,11 +202,11 @@ describe("demo reader tree", () => {
     expect(last).toHaveAttribute("aria-selected", "true");
   });
 
-  it("offers Full Content only on an article with a fuller version, and shows it", async () => {
+  it("offers the full content only on an article with a fuller version, and shows it", async () => {
     mockSearch = "entry=welcome";
     const { unmount } = renderDemo();
     await screen.findByRole("heading", { name: "Welcome to Lion Reader", level: 1 });
-    expect(screen.queryByRole("button", { name: "Feed content" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Article version/ })).not.toBeInTheDocument();
     unmount();
 
     const teased = DEMO_ENTRIES.find((entry) => demoOffersFullContent(entry.id))!;
@@ -217,9 +217,9 @@ describe("demo reader tree", () => {
       .body.querySelectorAll("p")[1].textContent;
     const fullOnly = (_: string, element: Element | null) =>
       element?.tagName === "P" && element.textContent === fullOnlyText;
-    fireEvent.click(await screen.findByRole("button", { name: "Feed content" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Article version: Feed content" }));
     expect(screen.queryByText(fullOnly)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Full content/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Full content" }));
     expect(await screen.findByText(fullOnly)).toBeVisible();
   });
 

@@ -30,6 +30,8 @@ interface FullContent {
   isAwaiting: boolean;
   /** Undefined when the entry has no subscription with the setting. */
   toggle: (() => void) | undefined;
+  /** Fetches the full content again, after a fetch failed. */
+  retry: () => void;
 }
 
 /**
@@ -97,6 +99,8 @@ export function useFullContent(
     fetchMutation,
   ]);
 
+  const retry = useCallback(() => fetchMutation.mutate({ id: entryId }), [fetchMutation, entryId]);
+
   const hasAutoFetched = useRef(false);
   useEffect(() => {
     if (hasAutoFetched.current || !fetchFullContent || !needsFetch) return;
@@ -112,5 +116,6 @@ export function useFullContent(
     isAwaiting:
       fetchFullContent && needsFetch && !fetchMutation.isSuccess && !fetchMutation.isError,
     toggle: subscriptionId ? toggle : undefined,
+    retry,
   };
 }

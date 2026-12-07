@@ -135,6 +135,7 @@ function EntryContentInner({
     isFetching: isFullContentFetching,
     isAwaiting: isAwaitingFullContent,
     toggle: toggleFetchFullContent,
+    retry: retryFullContent,
   } = useFullContent(entryId, entry, fullContentSubscriptionId);
 
   // Summarization state — track separate summaries for feed vs full content
@@ -314,6 +315,7 @@ function EntryContentInner({
             ? undefined
             : toggleFetchFullContent
         }
+        onRetryFullContent={retryFullContent}
         // Summarization props
         isSummarizationAvailable={isSummarizationAvailable}
         summary={summary}

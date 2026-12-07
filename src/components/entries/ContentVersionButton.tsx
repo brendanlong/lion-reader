@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertIcon, CheckIcon, DocumentIcon, SpinnerIcon } from "@/components/ui/icons";
@@ -20,14 +20,13 @@ import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
 export type ContentVersion = "full" | "feed" | "original";
 
 function versionLabel(version: ContentVersion, offered: readonly ContentVersion[]): string {
-  const offersFull = offered.includes("full");
   switch (version) {
     case "full":
       return "Full content";
     case "feed":
-      return offersFull || !offered.includes("original") ? "Feed content" : "Cleaned up";
+      return offered.includes("original") ? "Cleaned up" : "Feed content";
     case "original":
-      return offersFull ? "Original feed content" : "Original";
+      return "Original";
   }
 }
 
@@ -39,6 +38,8 @@ interface ContentVersionButtonProps {
   isFetchingFull?: boolean;
   /** Why the last fetch of the full content failed, if it did. */
   fullError?: string | null;
+  /** Choosing the full content again after it failed to fetch calls this. */
+  onRetryFull?: () => void;
 }
 
 export function ContentVersionButton({
@@ -47,11 +48,20 @@ export function ContentVersionButton({
   onSelect,
   isFetchingFull = false,
   fullError = null,
+  onRetryFull,
 }: ContentVersionButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const descriptionId = useId();
   if (offered.length < 2) return null;
   const close = () => setIsOpen(false);
-  const showsError = Boolean(fullError) && selected === "full";
+  const showsError = Boolean(fullError) && selected === "full" && !isFetchingFull;
+  const selectedLabel = versionLabel(selected, offered);
+  const descriptions: Partial<Record<ContentVersion, string>> = {
+    full: showsError
+      ? `Couldn't be fetched (${fullError}). Choose it to try again.`
+      : "Fetched from the article's page, for every article from this source",
+    original: "As it arrived, before cleanup",
+  };
 
   return (
     <>
@@ -60,6 +70,7 @@ export function ContentVersionButton({
         size="sm"
         onClick={() => setIsOpen(true)}
         aria-haspopup="dialog"
+        aria-label={`Article version: ${selectedLabel}${isFetchingFull ? ", fetching" : showsError ? ", couldn't be fetched" : ""}`}
         className={showsError ? "border-danger-border text-danger hover:bg-danger-subtle" : ""}
         title={
           showsError
@@ -74,7 +85,7 @@ export function ContentVersionButton({
         ) : (
           <DocumentIcon className="h-4 w-4" />
         )}
-        <span className={ENTRY_ACTION_LABEL_CLASSES}>{versionLabel(selected, offered)}</span>
+        <span className={ENTRY_ACTION_LABEL_CLASSES}>{selectedLabel}</span>
       </Button>
       <Dialog
         isOpen={isOpen}
@@ -88,37 +99,41 @@ export function ContentVersionButton({
         </DialogHeader>
         <DialogBody>
           <ul className="space-y-1">
-            {offered.map((version) => (
-              <li key={version}>
-                <button
-                  type="button"
-                  aria-pressed={version === selected}
-                  onClick={() => {
-                    if (version !== selected) onSelect(version);
-                    close();
-                  }}
-                  className={`ui-text-sm text-body hover:bg-surface-muted active:bg-surface-pressed flex min-h-[44px] w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors ${
-                    version === selected
-                      ? "bg-surface-muted control-outline"
-                      : "control-outline-none"
-                  }`}
-                >
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                    {version === selected && <CheckIcon className="h-4 w-4" />}
-                  </span>
-                  <span>
-                    <span className="block font-medium">{versionLabel(version, offered)}</span>
-                    {version === "full" && (
-                      <span className="ui-text-xs text-muted block">
-                        {showsError
-                          ? `Couldn't be fetched: ${fullError}`
-                          : "Fetched from the article's page, for every article from this source"}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {offered.map((version) => {
+              const isSelected = version === selected;
+              const description = descriptions[version];
+              return (
+                <li key={version}>
+                  <button
+                    type="button"
+                    aria-current={isSelected}
+                    aria-describedby={description ? `${descriptionId}-${version}` : undefined}
+                    data-autofocus={isSelected ? "" : undefined}
+                    onClick={() => {
+                      if (!isSelected) onSelect(version);
+                      else if (version === "full" && showsError) onRetryFull?.();
+                      close();
+                    }}
+                    className={`ui-text-sm text-body hover:bg-surface-muted active:bg-surface-pressed flex min-h-[44px] w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors ${
+                      isSelected ? "bg-surface-muted control-outline" : "control-outline-none"
+                    }`}
+                  >
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                      {isSelected && <CheckIcon className="h-4 w-4" />}
+                    </span>
+                    <span className="font-medium">{versionLabel(version, offered)}</span>
+                  </button>
+                  {description && (
+                    <p
+                      id={`${descriptionId}-${version}`}
+                      className="ui-text-xs text-muted -mt-1.5 pr-3 pb-2 pl-10"
+                    >
+                      {description}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </DialogBody>
       </Dialog>

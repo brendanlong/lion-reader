@@ -99,6 +99,8 @@ export interface EntryContentBodyProps {
   narrationContinued?: boolean;
   /** Callback to toggle full content setting for subscription */
   onToggleFetchFullContent?: () => void;
+  /** Fetches the full content again after a failure */
+  onRetryFullContent?: () => void;
   // Summarization fields
   /** Whether AI summarization is available */
   isSummarizationAvailable?: boolean;
@@ -170,6 +172,7 @@ export function EntryContentBody({
   isAwaitingFullContent,
   narrationContinued,
   onToggleFetchFullContent,
+  onRetryFullContent,
   // Summarization props
   isSummarizationAvailable,
   summary,
@@ -218,6 +221,8 @@ export function EntryContentBody({
       : showOriginal && offeredVersions.includes("original")
         ? "original"
         : "feed";
+  // Not the stored preference itself: it's per subscription, and this entry may have no original.
+  const showsOriginal = selectedVersion === "original";
   const selectVersion = (version: ContentVersion): void => {
     if ((version === "full") !== (selectedVersion === "full")) onToggleFetchFullContent?.();
     if (version !== "full") setShowOriginal(version === "original");
@@ -227,7 +232,7 @@ export function EntryContentBody({
   // Priority: full content (if enabled and available) > cleaned feed content > original feed content
   const contentToDisplay = selectDisplayedContent(
     { fullContentCleaned, contentCleaned, contentOriginal },
-    { showFullContent, showOriginal }
+    { showFullContent, showOriginal: showsOriginal }
   );
 
   const narration = useEntryNarration({
@@ -237,7 +242,7 @@ export function EntryContentBody({
     feedTitle: source,
     content: contentToDisplay,
     showFullContent,
-    showOriginal,
+    showOriginal: showsOriginal,
     prerecordedVoice: prerecordedNarration,
     // Narrating the content that will show, not what it's about to replace.
     continued: Boolean(narrationContinued && !isAwaitingFullContent),
@@ -354,6 +359,7 @@ export function EntryContentBody({
               onSelect={selectVersion}
               isFetchingFull={isFullContentFetching}
               fullError={fullContentError}
+              onRetryFull={onRetryFullContent}
             />
 
             {/* Summarize button */}

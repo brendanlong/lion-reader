@@ -17,7 +17,7 @@ const article: DemoArticle = {
   publishedAt: new Date("2026-12-07T18:00:00Z"),
   score: 140,
   starred: false,
-  summaryHtml: `<p>When a feed sends only a teaser, choosing <strong>Full content</strong> fetches the complete article, cleaned of ads and navigation but keeping images and formatting; the choice sticks so future posts from that subscription arrive complete. Paywalled articles still show only their public part, and summaries or listening cover it fully.</p>`,
+  summaryHtml: `<p>When a feed sends only a teaser, pressing <strong>Full Content</strong> fetches the complete article, cleaned of ads and navigation but keeping images and formatting; the choice sticks so future posts from that subscription arrive complete. Paywalled articles still show only their public part, and summaries or listening cover it fully.</p>`,
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-10-03"),
   contentHtml: `${feedTeaser}
