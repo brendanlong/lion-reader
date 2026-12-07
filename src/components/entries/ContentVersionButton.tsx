@@ -10,7 +10,14 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertIcon, CheckIcon, DocumentIcon, SpinnerIcon } from "@/components/ui/icons";
+import {
+  AlertIcon,
+  CheckIcon,
+  CodeBracketIcon,
+  DocumentIcon,
+  DocumentTextIcon,
+  SpinnerIcon,
+} from "@/components/ui/icons";
 import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
 
 /**
@@ -18,6 +25,13 @@ import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
  * that's all there is. `original` is offered only beside a cleaned version.
  */
 export type ContentVersion = "full" | "feed" | "original";
+
+/** On the bar's button as well as in the menu, so the bar shows which version is on without a label. */
+const VERSION_ICONS = {
+  full: DocumentTextIcon,
+  feed: DocumentIcon,
+  original: CodeBracketIcon,
+} satisfies Record<ContentVersion, unknown>;
 
 function versionLabel(version: ContentVersion, offered: readonly ContentVersion[]): string {
   switch (version) {
@@ -56,6 +70,7 @@ export function ContentVersionButton({
   const close = () => setIsOpen(false);
   const showsError = Boolean(fullError) && selected === "full" && !isFetchingFull;
   const selectedLabel = versionLabel(selected, offered);
+  const SelectedIcon = VERSION_ICONS[selected];
   const descriptions: Partial<Record<ContentVersion, string>> = {
     full: showsError
       ? `Couldn't be fetched (${fullError}). Choose it to try again.`
@@ -83,7 +98,7 @@ export function ContentVersionButton({
         ) : showsError ? (
           <AlertIcon className="h-4 w-4" />
         ) : (
-          <DocumentIcon className="h-4 w-4" />
+          <SelectedIcon className="h-4 w-4" />
         )}
         <span className={ENTRY_ACTION_LABEL_CLASSES}>{selectedLabel}</span>
       </Button>
@@ -102,6 +117,7 @@ export function ContentVersionButton({
             {offered.map((version) => {
               const isSelected = version === selected;
               const description = descriptions[version];
+              const Icon = VERSION_ICONS[version];
               return (
                 <li key={version}>
                   <button
@@ -118,10 +134,9 @@ export function ContentVersionButton({
                       isSelected ? "bg-surface-muted control-outline" : "control-outline-none"
                     }`}
                   >
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                      {isSelected && <CheckIcon className="h-4 w-4" />}
-                    </span>
-                    <span className="font-medium">{versionLabel(version, offered)}</span>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="flex-1 font-medium">{versionLabel(version, offered)}</span>
+                    {isSelected && <CheckIcon className="h-4 w-4 shrink-0" />}
                   </button>
                   {description && (
                     <p
