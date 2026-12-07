@@ -286,7 +286,7 @@ internal const val MAX_RENDERER_CRASHES = 3
  * The article's narration in the page. The reader's narration.js is the web's own code (bundled
  * from `src/lib/narration/app-reader.ts`), so the app numbers, speaks and highlights an article
  * exactly as the web does, offline included. [paragraph] is the one to highlight, if any.
- * [onParagraphs] gets the text to speak once the page has extracted it, [onSeek] the paragraph the
+ * [onParagraphs] gets the text to speak once the page has extracted it, [onTap] the paragraph the
  * user tapped, and [onListenFrom] the paragraph a selection starts in, when its menu's Listen is
  * tapped (offered only when this is given). Starting to [play], it scrolls to [paragraph], as each
  * new paragraph does.
@@ -296,7 +296,7 @@ data class ReaderNarration(
     val playing: Boolean = false,
     val autoScroll: Boolean = true,
     val onParagraphs: (List<String>) -> Unit = {},
-    val onSeek: (Int) -> Unit = {},
+    val onTap: (Int) -> Unit = {},
     val onListenFrom: ((Int) -> Unit)? = null,
 )
 
@@ -567,7 +567,7 @@ private class ReaderView(context: Context) : WebView(context) {
                 // scrolls to it.
                 highlight(wanted, scroll && position.fraction == null)
             }
-            "seek" -> narration.onSeek(message.optInt("paragraph"))
+            "tap" -> narration.onTap(message.optInt("paragraph"))
             "end" -> {
                 pageEndShown = message.optBoolean("shown")
                 updateEndShown()

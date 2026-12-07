@@ -128,7 +128,7 @@ describe("the app reader's narration", () => {
     item.click();
     const element = Number(item.getAttribute("data-para-id")?.slice("para-".length));
     expect(messages.at(-1)).toEqual({
-      type: "seek",
+      type: "tap",
       paragraph: narrationParagraphForElement(web.paragraphMap, element),
     });
   });

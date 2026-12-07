@@ -119,6 +119,7 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
     showOriginal,
     prerecordedVoice,
     following,
+    startElement,
   } = config;
 
   // State
@@ -563,8 +564,7 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
     else if (!usesBufferedPlayer) narratorRef.current?.skipBackward();
   }, [isSupported, bufferedPlayer, usesBufferedPlayer]);
 
-  const play = useCallback(() => start(), [start]);
-  const listenFrom = useCallback((elementIndex: number) => start(elementIndex), [start]);
+  const play = useCallback(() => start(startElement ?? undefined), [start, startElement]);
 
   const playFromElement = useCallback(
     async (elementIndex: number) => {
@@ -680,7 +680,6 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
     skipForward,
     skipBackward,
     playFromElement,
-    listenFrom,
     stop,
     isSupported,
     isCheckingVoices,

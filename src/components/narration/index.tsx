@@ -32,9 +32,15 @@ const LazyNarrationControls = dynamic(
 );
 
 /** The narration controls, or their skeleton until the engine has loaded. */
-export function NarrationControls({ narration }: { narration: UseNarrationReturn | null }) {
+export function NarrationControls({
+  narration,
+  startsAtMark,
+}: {
+  narration: UseNarrationReturn | null;
+  startsAtMark: boolean;
+}) {
   return narration ? (
-    <LazyNarrationControls narration={narration} />
+    <LazyNarrationControls narration={narration} startsAtMark={startsAtMark} />
   ) : (
     <NarrationControlsSkeleton />
   );

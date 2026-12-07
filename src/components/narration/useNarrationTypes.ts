@@ -39,6 +39,11 @@ export interface UseNarrationConfig {
   showOriginal?: boolean;
   /** Narrate only with recordings in this voice (see `EntryContentOptions`). */
   prerecordedVoice?: PrerecordedVoice;
+  /**
+   * The DOM element (`para-{startElement}`) play starts from while narration
+   * isn't going: the paragraph the reader marked. Null for the top.
+   */
+  startElement?: number | null;
   /** Said after "End of article." (`withEndOfArticle`), as narration starts. */
   following?: string;
   /** Narration reached the end of the article. */
@@ -76,7 +81,7 @@ export interface UseNarrationState extends Omit<NarrationState, "status"> {
 export interface UseNarrationReturn {
   /** Current narration state */
   state: UseNarrationState;
-  /** Start or resume playback */
+  /** Start (from the config's `startElement`) or resume playback */
   play: () => void;
   /** Pause playback */
   pause: () => void;
@@ -89,11 +94,6 @@ export interface UseNarrationReturn {
    * (or the next narrated one after it)
    */
   playFromElement: (elementIndex: number) => void;
-  /**
-   * Narrate from the paragraph for DOM element `para-{elementIndex}`, starting
-   * narration if it isn't going and playing if it's paused
-   */
-  listenFrom: (elementIndex: number) => void;
   /** Stop playback and reset to beginning */
   stop: () => void;
   /** Whether narration is supported in this browser */

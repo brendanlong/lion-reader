@@ -52,6 +52,8 @@ export interface NarrationControlsProps {
    * `useNarration` would mean a second speech engine for the same article.
    */
   narration: UseNarrationReturn;
+  /** Listen starts at the paragraph the reader marked, not the top. */
+  startsAtMark?: boolean;
 }
 
 /**
@@ -63,7 +65,7 @@ export interface NarrationControlsProps {
  * Renders playback controls for article narration. Only renders
  * if the Web Speech API is supported in the current browser.
  */
-export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
+export function NarrationControlsImpl({ narration, startsAtMark = false }: NarrationControlsProps) {
   const { state, play, pause, skipForward, skipBackward, isSupported, isCheckingVoices } =
     narration;
   const phase = getNarrationPhase(state);
@@ -116,6 +118,10 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
     mainButtonLabel = "Listen";
     mainButtonIcon = <NarrationIcon />;
   }
+  const isListen = mainButtonLabel === "Listen";
+  const listenDescription = startsAtMark
+    ? "Listen from the highlighted paragraph"
+    : "Listen to this article";
 
   return (
     <div
@@ -145,18 +151,16 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
         size="sm"
         onClick={shouldPause ? pause : play}
         disabled={isGenerating || (isCheckingVoices && !shouldPause)}
-        aria-label={mainButtonLabel}
-        title={entryActionTitle(
-          mainButtonLabel === "Listen" ? "Listen to this article" : mainButtonLabel,
-          { hotkey: SHORTCUTS.playPause.hotkey, enabled: shortcutsEnabled }
-        )}
+        aria-label={isListen && startsAtMark ? listenDescription : mainButtonLabel}
+        title={entryActionTitle(isListen ? listenDescription : mainButtonLabel, {
+          hotkey: SHORTCUTS.playPause.hotkey,
+          enabled: shortcutsEnabled,
+        })}
       >
         {mainButtonIcon}
         {/* Once narration starts, the skip buttons and counter join this one, so
             the transport goes icon-only to keep the action bar on one row. */}
-        <span className={mainButtonLabel === "Listen" ? ENTRY_ACTION_LABEL_CLASSES : "sr-only"}>
-          {mainButtonLabel}
-        </span>
+        <span className={isListen ? ENTRY_ACTION_LABEL_CLASSES : "sr-only"}>{mainButtonLabel}</span>
       </Button>
 
       {/* Skip forward button - only show when active */}

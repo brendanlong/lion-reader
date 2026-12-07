@@ -1,7 +1,7 @@
 /**
  * Narration for the entry reader: the lazily loaded engine, its controls,
- * paragraph highlighting, click-to-seek and auto-scroll, behind one hook so
- * the reader places the pieces without knowing how narration works.
+ * paragraph highlighting, click-to-seek, click-to-mark and auto-scroll, behind
+ * one hook so the reader places the pieces without knowing how narration works.
  */
 
 "use client";
@@ -19,7 +19,6 @@ import {
 } from "react";
 import { NarrationControls, NarrationEngine } from "./index";
 import { NarrationHighlightStyles } from "./NarrationHighlightStyles";
-import { ListenFromSelection } from "./ListenFromSelection";
 import {
   DEFAULT_NARRATION_STATE,
   getHighlightedParagraph,
@@ -65,7 +64,7 @@ interface EntryNarration {
   /**
    * The HTML to render: `content`, with paragraph ids while narration is
    * enabled. It doesn't change as narration starts and stops, which would
-   * replace the article (restarting embeds, losing the selection).
+   * replace the article (restarting embeds, losing the text selection).
    */
   contentHtml: string | null;
   onContentClick: React.MouseEventHandler;
@@ -73,8 +72,6 @@ interface EntryNarration {
   controls: ReactNode;
   /** Goes before the article body. */
   highlightStyles: ReactNode;
-  /** "Listen" by a selection in the article; it positions itself, so mount it anywhere. */
-  listenFromSelection: ReactNode;
   /** Narration has said all of the article's own text: it's on "End of article." or after. */
   narratedToEnd: boolean;
   /** Playing, or about to (buffering). */
@@ -141,33 +138,51 @@ export function useEntryNarration({
     if (continued) goOn();
   }, [continued, goOn]);
 
-  const highlightedParagraph = getHighlightedParagraph(narrationState);
-
   // While narration is active, clicking a paragraph narrates from there (a
-  // paused narration moves there and stays paused). Clicks
-  // that mean something else — following a link, finishing a text selection —
-  // are left alone.
+  // paused narration moves there and stays paused). Before it starts, a click
+  // marks the paragraph (and a second one unmarks it): it's highlighted, and
+  // Listen starts from it. Clicks that mean something else — following a link,
+  // finishing a text selection — are left alone.
   const playFromElement = narration?.playFromElement;
-  const listenFrom = narration?.listenFrom;
+  const isGenerating = getNarrationPhase(narrationState).isGenerating;
+  // The mark is an element of this content, and done with once narration is going.
+  const [mark, setMark] = useState<{ content: string | null; element: number } | null>(null);
+  // Nor is there one without the highlight, where it couldn't be seen.
+  const canMark = narrationSettings.highlightEnabled;
+  if (mark && (isNarrationActive || mark.content !== content || !canMark)) setMark(null);
+  const markedElement = mark?.element ?? null;
+  // A double-click (to select a word) starts with a single one, whose mark it takes back.
+  const markBeforeClickRef = useRef(mark);
+  const highlightedParagraph = getHighlightedParagraph(narrationState) ?? markedElement;
   // The press that dismisses a selection collapses it before `click` fires, so
   // whether one existed has to be captured on the way down.
   const hadSelectionAtPointerDownRef = useRef(false);
   useEffect(() => {
-    if (!showNarration || !isNarrationActive) return;
+    if (!showNarration) return;
     const recordSelection = () => {
       hadSelectionAtPointerDownRef.current = window.getSelection()?.isCollapsed === false;
     };
     document.addEventListener("pointerdown", recordSelection, true);
     return () => document.removeEventListener("pointerdown", recordSelection, true);
-  }, [showNarration, isNarrationActive]);
+  }, [showNarration]);
 
   const onContentClick = useCallback(
     (event: React.MouseEvent) => {
-      if (!playFromElement || !isNarrationActive) return;
-      const elementIndex = seekTargetElement(event, hadSelectionAtPointerDownRef.current);
-      if (elementIndex !== null) playFromElement(elementIndex);
+      // Not while it's starting: that start has its paragraph already.
+      if (!playFromElement || isGenerating) return;
+      const element = seekTargetElement(event, hadSelectionAtPointerDownRef.current);
+      if (isNarrationActive) {
+        if (element !== null) playFromElement(element);
+      } else if (!isSupported || !canMark) {
+        return;
+      } else if (event.detail === 2) {
+        setMark(markBeforeClickRef.current);
+      } else if (event.detail < 2) {
+        markBeforeClickRef.current = mark;
+        if (element !== null) setMark(mark?.element === element ? null : { content, element });
+      }
     },
-    [isNarrationActive, playFromElement]
+    [isNarrationActive, isGenerating, isSupported, canMark, content, mark, playFromElement]
   );
 
   // Marked in the browser (DOMParser), so server rendering shows `content` as is.
@@ -229,6 +244,7 @@ export function useEntryNarration({
         showOriginal={showOriginal}
         prerecordedVoice={prerecordedVoice}
         following={following}
+        startElement={markedElement}
         onFinished={goOn}
         onNothingToSay={onNothingToSay}
         onChange={setNarrationEngine}
@@ -236,7 +252,9 @@ export function useEntryNarration({
     ),
     contentHtml,
     onContentClick,
-    controls: showNarration && <NarrationControls narration={narration} />,
+    controls: showNarration && (
+      <NarrationControls narration={narration} startsAtMark={markedElement !== null} />
+    ),
     highlightStyles: showNarration && isSupported && (
       <NarrationHighlightStyles
         highlightedParagraph={highlightedParagraph}
@@ -244,12 +262,6 @@ export function useEntryNarration({
         seekable={isNarrationActive}
       />
     ),
-    // Not while narration is being generated or voices checked, as Listen in the action bar.
-    listenFromSelection: showNarration &&
-      isSupported &&
-      !isCheckingVoices &&
-      !getNarrationPhase(narrationState).isGenerating &&
-      listenFrom && <ListenFromSelection contentRef={contentRef} onListen={listenFrom} />,
     // The closing paragraphs are the only ones with no element (`withEndOfArticle`).
     narratedToEnd: isNarrationActive && narrationState.currentParagraph === -1,
     isPlaying: getNarrationPhase(narrationState).shouldPause,
