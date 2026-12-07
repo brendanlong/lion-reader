@@ -135,7 +135,7 @@ Swipe left and right inside an article to move to the next or previous one.
 
 ## Get the whole article
 
-If a feed only sends a teaser, press **Full Content** (the page icon) in the action bar at the bottom of one of its articles, and Lion Reader fetches every article from that feed from the site for you.
+If a feed only sends a teaser, press the page icon in the action bar at the bottom of one of its articles and choose **Full content**, and Lion Reader fetches every article from that feed from the site for you.
 
 ## Choose when articles count as read
 

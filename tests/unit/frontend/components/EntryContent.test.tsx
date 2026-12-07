@@ -124,6 +124,48 @@ describe("EntryContent", () => {
     expect(screen.getByText("Example Feed")).toBeInTheDocument();
   });
 
+  it("switches an entry with no full content between its cleaned and original versions", async () => {
+    renderEntryContent(
+      <EntryContent entryId="entry-1" />,
+      baseHandlers({ "entries.get": () => ({ entry: createEntry({ url: null }) }) })
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cleaned up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Original", pressed: false }));
+    expect(await screen.findByText("Original body content here.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Original" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cleaned up", pressed: false }));
+    expect(await screen.findByText("Cleaned body content here.")).toBeInTheDocument();
+  });
+
+  it("choosing a feed version while full content shows turns the subscription's setting off", async () => {
+    const { callsFor } = renderEntryContent(
+      <EntryContent entryId="entry-1" />,
+      baseHandlers({
+        "entries.get": () => ({
+          entry: createEntry({
+            fetchFullContent: true,
+            fullContentCleaned: "<p>Full body content here.</p>",
+            fullContentFetchedAt: new Date("2024-06-15T11:30:00Z"),
+          }),
+        }),
+        "subscriptions.update": (input) =>
+          createSubscriptionRow(input as Partial<SubscriptionRow> & { id: string }),
+      })
+    );
+
+    expect(await screen.findByText("Full body content here.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Full content" }));
+    expect(screen.getByRole("button", { name: "Original feed content" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Feed content", pressed: false }));
+
+    expect(await screen.findByText("Cleaned body content here.")).toBeInTheDocument();
+    expect(callsFor("subscriptions.update").map((call) => call.input)).toEqual([
+      { id: "sub-1", fetchFullContent: false },
+    ]);
+  });
+
   it("links to the original from the action bar, and v opens it", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     onTestFinished(() => open.mockRestore());
@@ -273,7 +315,7 @@ describe("EntryContent", () => {
       }
     );
     await screen.findByText("The Great Article");
-    expect(screen.queryByRole("button", { name: "Full Content" }) !== null).toBe(offered);
+    expect(screen.queryByRole("button", { name: /^(Full|Feed) content$/ }) !== null).toBe(offered);
   });
 
   it("shows the error fallback when entries.get fails", async () => {
@@ -494,7 +536,8 @@ describe("EntryContent summaries", () => {
     await waitFor(() => expect(callsFor("summarization.generate")).toHaveLength(1));
     expect(callsFor("summarization.generate")[0].input).toMatchObject({ useFullContent: false });
 
-    fireEvent.click(screen.getByRole("button", { name: "Full Content", pressed: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Feed content" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Full content/, pressed: false }));
     expect(await screen.findByText("Full body content here.")).toBeInTheDocument();
 
     await act(async () => {
@@ -503,7 +546,8 @@ describe("EntryContent summaries", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Summarize" })).toBeEnabled());
     expect(screen.queryByText("Feed summary.")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Full Content", pressed: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Full content" }));
+    fireEvent.click(screen.getByRole("button", { name: "Feed content", pressed: false }));
     expect(await screen.findByText("Feed summary.")).toBeInTheDocument();
   });
 });

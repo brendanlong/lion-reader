@@ -7,7 +7,7 @@
  *
  * Shows the reader's action bar as it will render: Star/Read/Collections and
  * the link to the original work now (the toggles optimistically), and the
- * buttons that need the full entry (full content, narration, summarize) are
+ * buttons that need the full entry (content version, narration, summarize) are
  * disabled with their idle labels.
  */
 
@@ -23,10 +23,11 @@ import {
   OpenOriginalLink,
 } from "@/components/entries/EntryStateButtons";
 import { Button } from "@/components/ui/button";
-import { DocumentIcon, SparklesIcon } from "@/components/ui/icons";
+import { SparklesIcon } from "@/components/ui/icons";
 import { NarrationControlsSkeleton } from "@/components/narration";
 import { useNarrationSettings } from "@/lib/narration/settings";
 import { CollectionsButton } from "./CollectionsButton";
+import { ContentVersionButtonPlaceholder } from "./ContentVersionButton";
 import { useEntryContentOptions } from "./EntryContentOptions";
 import { EntryArticle, EntryArticleSkeleton } from "./EntryArticle";
 import { ENTRY_ACTION_LABEL_CLASSES } from "./entry-action-bar";
@@ -77,10 +78,7 @@ export function EntryContentFallback({
               {cachedEntry.url && <OpenOriginalLink url={cachedEntry.url} />}
               <CollectionsButton entryId={entryId} />
               {cachedEntry.url && offersFullContent?.(entryId) !== false && (
-                <Button variant="ghost" size="sm" disabled>
-                  <DocumentIcon className="h-4 w-4" />
-                  <span className={ENTRY_ACTION_LABEL_CLASSES}>Full Content</span>
-                </Button>
+                <ContentVersionButtonPlaceholder />
               )}
               {isSummarizationAvailable && (
                 <Button variant="ghost" size="sm" disabled>
