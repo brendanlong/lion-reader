@@ -32,7 +32,7 @@ export function LayoutShell({ headerRight, children }: LayoutShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="bg-canvas flex h-screen">
+    <div className="bg-canvas flex h-dvh">
       <DynamicFavicon />
       {/* Mobile sidebar overlay */}
       {sidebarOpen && (
