@@ -19,6 +19,7 @@ import {
   useContext,
   useRef,
   useCallback,
+  type CSSProperties,
   type RefObject,
   type ReactNode,
 } from "react";
@@ -88,6 +89,7 @@ export function MainScrollContainer({ children, className }: MainScrollContainer
 interface ScrollContainerProps {
   children: ReactNode;
   className?: string;
+  style?: CSSProperties;
 }
 
 /**
@@ -95,12 +97,12 @@ interface ScrollContainerProps {
  * Use this for components that have their own scroll container (like EntryContent)
  * so that children can observe scroll position relative to this container.
  */
-export function ScrollContainer({ children, className }: ScrollContainerProps) {
+export function ScrollContainer({ children, className, style }: ScrollContainerProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   return (
     <ScrollContainerContext.Provider value={scrollRef}>
-      <div ref={scrollRef} className={className}>
+      <div ref={scrollRef} className={className} style={style}>
         {children}
       </div>
     </ScrollContainerContext.Provider>

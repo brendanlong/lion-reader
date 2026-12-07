@@ -24,10 +24,9 @@
 import { useRef, type ReactElement } from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { Mock } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { KeyboardShortcutsProvider } from "@/components/keyboard/KeyboardShortcutsProvider";
 import { NarrationControlsImpl } from "@/components/narration/NarrationControls";
-import { FloatingNarrationControls } from "@/components/narration/FloatingNarrationControls";
 import { useNarration } from "@/components/narration/useNarration";
 import { useEntryNarration } from "@/components/narration/useEntryNarration";
 import { htmlToClientNarration } from "@/lib/narration/client-paragraph-ids";
@@ -188,14 +187,14 @@ describe("NarrationControls paragraph position", () => {
     await startNarration();
 
     // Narration paragraph 0 ("Alpha") — nothing before it.
-    expect(screen.getByText("1 of 8")).toBeInTheDocument();
+    expect(screen.getByText("1/8")).toBeInTheDocument();
     expect(previousButton()).toBeDisabled();
     expect(nextButton()).toBeEnabled();
 
     // Narration paragraph 1 ("Beta") still highlights DOM element 0, so a
     // DOM-index comparison would call this the very first paragraph.
     fireEvent.click(nextButton());
-    await waitFor(() => expect(screen.getByText("2 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("2/8")).toBeInTheDocument());
     expect(previousButton()).toBeEnabled();
   });
 
@@ -207,12 +206,12 @@ describe("NarrationControls paragraph position", () => {
     // highlights DOM element 5.
     for (let i = 1; i < 7; i++) {
       fireEvent.click(nextButton());
-      await waitFor(() => expect(screen.getByText(`${i + 1} of 8`)).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByText(`${i + 1}/8`)).toBeInTheDocument());
       expect(nextButton()).toBeEnabled();
     }
 
     fireEvent.click(nextButton());
-    await waitFor(() => expect(screen.getByText("8 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("8/8")).toBeInTheDocument());
     expect(nextButton()).toBeDisabled();
     expect(previousButton()).toBeEnabled();
     expect((speech.speak.mock.lastCall?.[0] as { text: string }).text).toBe(END_OF_ARTICLE);
@@ -225,11 +224,11 @@ describe("NarrationControls paragraph position", () => {
     // Narration paragraph 1 ("Two") highlights DOM element 3, which is already
     // past the article's last narration index (2) — but "Three" is still to come.
     fireEvent.click(nextButton());
-    await waitFor(() => expect(screen.getByText("2 of 4")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("2/4")).toBeInTheDocument());
     expect(nextButton()).toBeEnabled();
 
     fireEvent.click(nextButton());
-    await waitFor(() => expect(screen.getByText("3 of 4")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("3/4")).toBeInTheDocument());
     expect(nextButton()).toBeEnabled();
   });
 
@@ -238,11 +237,11 @@ describe("NarrationControls paragraph position", () => {
     await startNarration();
 
     fireEvent.keyDown(document, { key: "]", code: "BracketRight" });
-    await waitFor(() => expect(screen.getByText("2 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("2/8")).toBeInTheDocument());
 
     // The DOM index is still 0 here, which would leave [ disabled.
     fireEvent.keyDown(document, { key: "[", code: "BracketLeft" });
-    await waitFor(() => expect(screen.getByText("1 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("1/8")).toBeInTheDocument());
   });
 
   it("leaves the keyboard to an open dialog", async () => {
@@ -255,7 +254,7 @@ describe("NarrationControls paragraph position", () => {
     fireEvent.keyDown(document, { key: "]", code: "BracketRight" });
     fireEvent.keyDown(document, { key: "p", code: "KeyP" });
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(screen.getByText("1 of 8")).toBeInTheDocument();
+    expect(screen.getByText("1/8")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
     dialog.remove();
   });
@@ -309,7 +308,7 @@ describe("playFromElement", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Seek" }));
 
-    await waitFor(() => expect(screen.getByText("4 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("4/8")).toBeInTheDocument());
     expect(lastSpoken()).toBe("Delta");
   });
 
@@ -319,7 +318,7 @@ describe("playFromElement", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Seek" }));
 
-    await waitFor(() => expect(screen.getByText("3 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("3/8")).toBeInTheDocument());
     expect(lastSpoken()).toBe("Gamma");
   });
 
@@ -331,7 +330,7 @@ describe("playFromElement", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Seek" }));
 
-    await waitFor(() => expect(screen.getByText("7 of 8")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("7/8")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
     expect(speech.speak).toHaveBeenCalledTimes(1);
 
@@ -446,45 +445,6 @@ describe("ArticleNarrator at the ends of the article", () => {
       "First.",
       "Last.",
     ]);
-  });
-});
-
-describe("FloatingNarrationControls", () => {
-  function FloatingHarness() {
-    const narration = useNarration({
-      id: "entry-1",
-      title: "Test article",
-      feedTitle: "Test feed",
-      content: SKEWED_HTML,
-    });
-    return (
-      <>
-        <NarrationControlsImpl narration={narration} />
-        <div data-testid="floating">
-          <FloatingNarrationControls narration={narration} />
-        </div>
-      </>
-    );
-  }
-
-  it("appears only once narration is active and drives the same engine", async () => {
-    renderWithTrpc(<FloatingHarness />, {
-      wrapper: (children) => <KeyboardShortcutsProvider>{children}</KeyboardShortcutsProvider>,
-    });
-    const floating = screen.getByTestId("floating");
-    expect(floating).toBeEmptyDOMElement();
-
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(within(floating).getByText("1/8")).toBeInTheDocument());
-
-    fireEvent.click(within(floating).getByRole("button", { name: "Next paragraph" }));
-    await waitFor(() => expect(within(floating).getByText("2/8")).toBeInTheDocument());
-    expect(screen.getByText("2 of 8")).toBeInTheDocument();
-
-    fireEvent.click(within(floating).getByRole("button", { name: "Pause" }));
-    await waitFor(() =>
-      expect(within(floating).getByRole("button", { name: "Resume" })).toBeInTheDocument()
-    );
   });
 });
 
@@ -709,7 +669,7 @@ describe("narration that finishes generating after the user moved on", () => {
     });
     await startNarration();
     fireEvent.click(nextButton());
-    expect(screen.getByText("2 of 4")).toBeInTheDocument();
+    expect(screen.getByText("2/4")).toBeInTheDocument();
 
     rerender(<NarrationHarness content={SKEWED_HTML} showFullContent={true} />);
     fireEvent.click(await screen.findByRole("button", { name: "Listen" }));
@@ -721,6 +681,6 @@ describe("narration that finishes generating after the user moved on", () => {
 
     await settle(second.release);
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
-    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("1/2")).toBeInTheDocument();
   });
 });

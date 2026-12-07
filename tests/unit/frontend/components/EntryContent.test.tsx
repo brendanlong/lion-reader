@@ -249,11 +249,7 @@ describe("EntryContent", () => {
       }
     );
     await screen.findByText("The Great Article");
-    expect(
-      screen.queryByRole("button", {
-        name: /^(Fetch and display full article content|Switch to feed content)$/,
-      }) !== null
-    ).toBe(offered);
+    expect(screen.queryByRole("button", { name: "Full Content" }) !== null).toBe(offered);
   });
 
   it("shows the error fallback when entries.get fails", async () => {
@@ -470,22 +466,20 @@ describe("EntryContent summaries", () => {
     const { handlers, release } = summaryHandlers();
     const { callsFor } = renderEntryContent(<EntryContent entryId="entry-1" />, handlers);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Generate AI summary" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Summarize" }));
     await waitFor(() => expect(callsFor("summarization.generate")).toHaveLength(1));
     expect(callsFor("summarization.generate")[0].input).toMatchObject({ useFullContent: false });
 
-    fireEvent.click(screen.getByRole("button", { name: "Fetch and display full article content" }));
+    fireEvent.click(screen.getByRole("button", { name: "Full Content", pressed: false }));
     expect(await screen.findByText("Full body content here.")).toBeInTheDocument();
 
     await act(async () => {
       release();
     });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Generate AI summary" })).toBeEnabled()
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Summarize" })).toBeEnabled());
     expect(screen.queryByText("Feed summary.")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to feed content" }));
+    fireEvent.click(screen.getByRole("button", { name: "Full Content", pressed: true }));
     expect(await screen.findByText("Feed summary.")).toBeInTheDocument();
   });
 });
@@ -598,16 +592,16 @@ describe("EntryContent click-to-seek narration", () => {
     act(() => (speak.mock.lastCall?.[0] as { onend: () => void }).onend());
     await waitFor(() => expect(lastSpoken()).toBe("Second"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Generate AI summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
     expect(await screen.findByText("The summary.")).toBeInTheDocument();
     expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     const resume = screen.getByRole("button", { name: "Resume" });
 
     scrollTo.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Toggle summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide Summary" }));
     expect(screen.queryByText("The summary.")).not.toBeInTheDocument();
     expect(scrollTo).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Toggle summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show Summary" }));
     expect(scrollTo).toHaveBeenCalledTimes(1);
 
     const spoken = speak.mock.calls.length;

@@ -27,7 +27,12 @@
 import { getNarrationPhase, type UseNarrationReturn } from "./useNarrationTypes";
 import { useNarrationKeyboardShortcuts } from "./useNarrationKeyboardShortcuts";
 import { Button } from "@/components/ui/button";
-import { ENTRY_ACTION_LABEL_CLASSES } from "@/components/entries/entry-action-classes";
+import { SHORTCUTS } from "@/components/keyboard/shortcuts";
+import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShortcutsProvider";
+import {
+  ENTRY_ACTION_LABEL_CLASSES,
+  entryActionTitle,
+} from "@/components/entries/entry-action-bar";
 import {
   PlayIcon,
   PauseIcon,
@@ -62,6 +67,7 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
   const { state, play, pause, skipForward, skipBackward, isSupported, isCheckingVoices } =
     narration;
   const phase = getNarrationPhase(state);
+  const { enabled: shortcutsEnabled } = useKeyboardShortcutsContext();
 
   // Enable keyboard shortcuts for narration (must be called before early return)
   useNarrationKeyboardShortcuts({
@@ -112,7 +118,9 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div
+      className={`flex items-center justify-center gap-1 ${isActive ? "max-sm:basis-full" : ""}`}
+    >
       {/* Skip backward button - only show when active */}
       {isActive && (
         <Button
@@ -121,6 +129,10 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
           onClick={skipBackward}
           disabled={!canSkipBackward}
           aria-label="Previous paragraph"
+          title={entryActionTitle("Previous paragraph", {
+            hotkey: SHORTCUTS.previousParagraph.hotkey,
+            enabled: shortcutsEnabled,
+          })}
           className="min-w-[36px] px-2"
         >
           <SkipBackwardIcon />
@@ -129,14 +141,22 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
 
       {/* Main play/pause button */}
       <Button
-        variant="secondary"
+        variant="ghost"
         size="sm"
         onClick={shouldPause ? pause : play}
         disabled={isGenerating || (isCheckingVoices && !shouldPause)}
         aria-label={mainButtonLabel}
+        title={entryActionTitle(
+          mainButtonLabel === "Listen" ? "Listen to this article" : mainButtonLabel,
+          { hotkey: SHORTCUTS.playPause.hotkey, enabled: shortcutsEnabled }
+        )}
       >
         {mainButtonIcon}
-        <span className={ENTRY_ACTION_LABEL_CLASSES}>{mainButtonLabel}</span>
+        {/* Once narration starts, the skip buttons and counter join this one, so
+            the transport goes icon-only to keep the action bar on one row. */}
+        <span className={mainButtonLabel === "Listen" ? ENTRY_ACTION_LABEL_CLASSES : "sr-only"}>
+          {mainButtonLabel}
+        </span>
       </Button>
 
       {/* Skip forward button - only show when active */}
@@ -147,6 +167,10 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
           onClick={skipForward}
           disabled={!canSkipForward}
           aria-label="Next paragraph"
+          title={entryActionTitle("Next paragraph", {
+            hotkey: SHORTCUTS.nextParagraph.hotkey,
+            enabled: shortcutsEnabled,
+          })}
           className="min-w-[36px] px-2"
         >
           <SkipForwardIcon />
@@ -156,10 +180,15 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
       {/* Paragraph indicator - only show when active */}
       {isActive && totalParagraphs > 0 && (
         <span
-          className="ui-text-xs text-muted tabular-nums"
+          className="ui-text-xs text-muted pr-1 tabular-nums"
           title="Click a paragraph to narrate from there"
         >
-          {currentNarrationParagraph + 1} of {totalParagraphs}
+          <span aria-hidden="true">
+            {currentNarrationParagraph + 1}/{totalParagraphs}
+          </span>
+          <span className="sr-only">
+            Paragraph {currentNarrationParagraph + 1} of {totalParagraphs}
+          </span>
         </span>
       )}
     </div>

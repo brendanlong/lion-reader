@@ -8,7 +8,6 @@
  */
 
 import { type ReactNode, type CSSProperties, type RefObject } from "react";
-import { buttonClassName } from "@/components/ui/button";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@/components/ui/icons";
 import { LocalTime } from "@/components/ui/local-time";
 import { SkeletonText } from "@/components/ui/skeleton";
@@ -16,10 +15,11 @@ import { ENTRY_TEXT_STYLE } from "@/lib/appearance/config";
 import { getDomain } from "@/lib/format";
 import { formatDate } from "./EntryContentHelpers";
 import { EntryContentRenderer } from "./EntryContentRenderer";
-import { ENTRY_ACTION_BAR_CLASSES } from "./entry-action-classes";
 
 const DEFAULT_TEXT_SIZE_CLASS = "prose prose-zinc dark:prose-invert";
-const ARTICLE_CLASSES = "mx-auto max-w-3xl px-4 py-6 sm:py-8";
+const ARTICLE_CLASSES = "mx-auto max-w-3xl px-4 pt-6 sm:pt-8";
+/** Bottom padding for an article with no action bar, which otherwise provides it. */
+const ARTICLE_END_CLASSES = "pb-6 sm:pb-8";
 const TITLE_TEXT_CLASSES =
   "ui-text-xl sm:ui-text-2xl text-body leading-tight font-bold md:text-3xl";
 const META_ROW_CLASSES =
@@ -66,7 +66,11 @@ export interface EntryArticleProps {
   /** Shows a "Back to list" button calling this */
   onBack?: () => void;
   // Slots for interactive client components
-  /** Action buttons slot (star, read, narration, summarize buttons) */
+  /**
+   * The article's actions (star, read, narration, summarize, …), shown in a bar
+   * that floats at the bottom of the screen while reading and settles after
+   * the footer at the end.
+   */
   actionButtons?: ReactNode;
   /** Content inserted before the main article content (e.g., summary card, narration highlight styles) */
   beforeContent?: ReactNode;
@@ -74,8 +78,6 @@ export interface EntryArticleProps {
   afterContent?: ReactNode;
   /** Click handler for the rendered content (e.g. narrating from a paragraph) */
   onContentClick?: React.MouseEventHandler;
-  /** Sticky controls that appear when the main action buttons scroll out of view */
-  stickyControls?: ReactNode;
   /** Touch event handlers for swipe gestures */
   onTouchStart?: React.TouchEventHandler;
   onTouchEnd?: React.TouchEventHandler;
@@ -103,7 +105,6 @@ export function EntryArticle({
   actionButtons,
   beforeContent,
   afterContent,
-  stickyControls,
   onContentClick,
   onTouchStart,
   onTouchEnd,
@@ -112,117 +113,127 @@ export function EntryArticle({
   const displayFooterDomain = footerLinkDomain ?? (url ? getDomain(url) : "original site");
 
   return (
+    // At least as tall as the screen, so the action bar stays at its foot even
+    // when the article is shorter.
     <article
-      className={ARTICLE_CLASSES}
+      className={`${ARTICLE_CLASSES} flex min-h-full flex-col ${actionButtons ? "" : ARTICLE_END_CLASSES}`}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchCancel}
     >
-      {onBack && <BackButton onBack={onBack} />}
+      <div className="flex-1">
+        {onBack && <BackButton onBack={onBack} />}
 
-      {/* Header */}
-      <header className="mb-6 sm:mb-8">
-        {/* Title and meta */}
-        <div className="mb-4 sm:mb-6">
-          {/* Title */}
-          <div className="mb-2">
-            {url ? (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`${TITLE_TEXT_CLASSES} hover:text-accent block transition-colors`}
-              >
-                {title}
-              </a>
-            ) : (
-              <h1 className={TITLE_TEXT_CLASSES}>{title}</h1>
-            )}
+        {/* Header */}
+        <header className="mb-6 sm:mb-8">
+          {/* Title and meta */}
+          <div className="mb-4 sm:mb-6">
+            {/* Title */}
+            <div className="mb-2">
+              {url ? (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${TITLE_TEXT_CLASSES} hover:text-accent block transition-colors`}
+                >
+                  {title}
+                </a>
+              ) : (
+                <h1 className={TITLE_TEXT_CLASSES}>{title}</h1>
+              )}
+            </div>
+
+            {/* Meta row: Source, Author, Date */}
+            <div className={META_ROW_CLASSES}>
+              <span className="font-medium">{source}</span>
+              {author && author.toLowerCase().trim() !== source.toLowerCase().trim() && (
+                <>
+                  <span aria-hidden="true" className="text-faint hidden sm:inline">
+                    |
+                  </span>
+                  <span className="hidden sm:inline">by {author}</span>
+                  <span className="sm:hidden">- {author}</span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-faint hidden sm:inline">
+                |
+              </span>
+              <LocalTime
+                date={date}
+                format={(d) =>
+                  `${datePrefix ? `${datePrefix} ` : ""}${formatDate(d, dateTimeZone)}`
+                }
+                className="basis-full sm:basis-auto"
+              />
+            </div>
           </div>
+        </header>
 
-          {/* Meta row: Source, Author, Date */}
-          <div className={META_ROW_CLASSES}>
-            <span className="font-medium">{source}</span>
-            {author && author.toLowerCase().trim() !== source.toLowerCase().trim() && (
-              <>
-                <span aria-hidden="true" className="text-faint hidden sm:inline">
-                  |
-                </span>
-                <span className="hidden sm:inline">by {author}</span>
-                <span className="sm:hidden">- {author}</span>
-              </>
-            )}
-            <span aria-hidden="true" className="text-faint hidden sm:inline">
-              |
-            </span>
-            <LocalTime
-              date={date}
-              format={(d) => `${datePrefix ? `${datePrefix} ` : ""}${formatDate(d, dateTimeZone)}`}
-              className="basis-full sm:basis-auto"
-            />
+        {/* Divider */}
+        <hr className="border-edge-strong mb-6 sm:mb-8" />
+
+        {/* Before content slot (summary card, narration highlight styles) */}
+        {beforeContent}
+
+        {/* Content - show skeleton during progressive loading, otherwise render content */}
+        {isContentLoading ? (
+          <ContentSkeleton />
+        ) : (
+          <EntryContentRenderer
+            sanitizedContent={contentHtml}
+            fallbackContent={fallbackContent}
+            contentRef={contentRef}
+            onClick={onContentClick}
+            textSizeClass={textSizeClass}
+            textStyle={textStyle ?? {}}
+          />
+        )}
+        {contentEndRef && !isContentLoading && <div ref={contentEndRef} aria-hidden="true" />}
+
+        {/* After content slot (CTA buttons, etc.) */}
+        {afterContent}
+
+        {/* Footer with original link and unsubscribe link */}
+        {(url || unsubscribeUrl) && (
+          <footer className="border-edge-strong mt-8 border-t pt-6 sm:mt-12 sm:pt-8">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              {url && (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
+                >
+                  <ExternalLinkIcon className="h-4 w-4" />
+                  Read on {displayFooterDomain}
+                </a>
+              )}
+              {unsubscribeUrl && (
+                <a
+                  href={unsubscribeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ui-text-sm text-muted hover:text-body active:text-body inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
+                >
+                  <ExternalLinkIcon className="h-4 w-4" />
+                  Unsubscribe
+                </a>
+              )}
+            </div>
+          </footer>
+        )}
+      </div>
+
+      {/* On e-paper the bar's own edge outlines its buttons as a group, so they
+          drop their individual outlines; a button that's on is a black fill. */}
+      {actionButtons && (
+        <div className="@container/actions pointer-events-none sticky bottom-0 -mx-4 mt-6 flex justify-center px-4 pb-4">
+          <div className="border-edge-strong bg-surface/95 epaper:bg-surface epaper:shadow-none epaper:backdrop-blur-none epaper:[&_.control-outline]:border-transparent pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0 rounded-3xl border px-1 py-1.5 shadow-lg backdrop-blur-sm sm:gap-1 sm:px-2">
+            {actionButtons}
           </div>
         </div>
-
-        {/* Action buttons slot */}
-        {actionButtons}
-      </header>
-
-      {/* Divider */}
-      <hr className="border-edge-strong mb-6 sm:mb-8" />
-
-      {/* Before content slot (summary card, narration highlight styles) */}
-      {beforeContent}
-
-      {/* Content - show skeleton during progressive loading, otherwise render content */}
-      {isContentLoading ? (
-        <ContentSkeleton />
-      ) : (
-        <EntryContentRenderer
-          sanitizedContent={contentHtml}
-          fallbackContent={fallbackContent}
-          contentRef={contentRef}
-          onClick={onContentClick}
-          textSizeClass={textSizeClass}
-          textStyle={textStyle ?? {}}
-        />
       )}
-      {contentEndRef && !isContentLoading && <div ref={contentEndRef} aria-hidden="true" />}
-
-      {/* After content slot (CTA buttons, etc.) */}
-      {afterContent}
-
-      {/* Footer with original link and unsubscribe link */}
-      {(url || unsubscribeUrl) && (
-        <footer className="border-edge-strong mt-8 border-t pt-6 sm:mt-12 sm:pt-8">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            {url && (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
-              >
-                <ExternalLinkIcon className="h-4 w-4" />
-                Read on {displayFooterDomain}
-              </a>
-            )}
-            {unsubscribeUrl && (
-              <a
-                href={unsubscribeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ui-text-sm text-muted hover:text-body active:text-body inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
-              >
-                <ExternalLinkIcon className="h-4 w-4" />
-                Unsubscribe
-              </a>
-            )}
-          </div>
-        </footer>
-      )}
-
-      {/* Sticky controls slot - shown when main action buttons scroll out of view */}
-      {stickyControls}
     </article>
   );
 }
@@ -239,22 +250,13 @@ function BackButton({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** A secondary button's frame with a placeholder label, for a button whose label isn't known yet. */
-function ButtonSkeleton({ width }: { width: string }) {
-  return (
-    <span className={buttonClassName({ variant: "secondary", size: "sm" })}>
-      <SkeletonText width={width} />
-    </span>
-  );
-}
-
 /**
  * The article layout with placeholder lines, for when nothing about the entry
  * is known yet. The back button is real: it doesn't need the entry.
  */
 export function EntryArticleSkeleton({ onBack }: { onBack?: () => void }) {
   return (
-    <div className={ARTICLE_CLASSES}>
+    <div className={`${ARTICLE_CLASSES} ${ARTICLE_END_CLASSES}`}>
       {onBack && <BackButton onBack={onBack} />}
 
       <header className="mb-6 sm:mb-8">
@@ -268,12 +270,6 @@ export function EntryArticleSkeleton({ onBack }: { onBack?: () => void }) {
             {/* The date wraps to its own line on mobile, as in the real meta row */}
             <SkeletonText width="w-32" className="basis-full sm:basis-auto" />
           </div>
-        </div>
-
-        <div className={ENTRY_ACTION_BAR_CLASSES}>
-          <ButtonSkeleton width="w-14" />
-          <ButtonSkeleton width="w-16" />
-          <ButtonSkeleton width="w-32" />
         </div>
       </header>
 

@@ -187,3 +187,18 @@ test("a direct visit to the internal entry route normalizes to the public URL", 
     `(${TOTAL_ENTRIES - 1})`
   );
 });
+
+test("the article's action bar stays on screen while reading", async ({ page }) => {
+  await page.goto("/demo/all?entry=welcome");
+  const star = page.getByRole("button", { name: /starred$/ });
+  await expect(star).toBeInViewport();
+
+  // Sticky positioning floats the bar over the reader's own scroll area.
+  await star.evaluate((button) => {
+    const scroller = button.closest<HTMLElement>(".overflow-y-auto")!;
+    scroller.scrollTop = scroller.scrollHeight / 2;
+  });
+  await expect(page.getByRole("button", { name: "Back to list" })).not.toBeInViewport();
+  await expect(star).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Listen" })).toBeInViewport();
+});

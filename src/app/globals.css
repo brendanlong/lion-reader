@@ -28,7 +28,7 @@
      shade for link *text* on white; --accent-muted is the vivid tone for
      fills. Warm ⇒ inherently low-blue-light (see the dark theme).
      (Note: unread indicators are intentionally NEUTRAL, not accent — see
-     EntryListItem/StickyEntryControls; amber is reserved for the star icon
+     EntryListItem/EntryStateButtons; amber is reserved for the star icon
      and interactive/primary surfaces.)
      ================================= */
   --accent: #b45309; /* amber-700 - AA on white (4.5:1) for link text */
