@@ -12,6 +12,7 @@ import com.lionreader.shared.api.Subscription
 import com.lionreader.shared.api.SyncEvent
 import com.lionreader.shared.api.TagRef
 import com.lionreader.shared.data.AppSchema
+import com.lionreader.shared.data.FullContent
 import com.lionreader.shared.data.ListScope
 import com.lionreader.shared.data.ListSort
 import com.lionreader.shared.data.Reader
@@ -1053,6 +1054,94 @@ class SyncEngineTest {
 
         release.complete(Unit)
         background.join()
+    }
+
+    /** Entry "a" of sub-1, which has a URL and an article there, on the device. */
+    private suspend fun syncArticle(fullContent: Boolean = false) {
+        server.subscriptions += subscription("sub-1").copy(fetchFullContent = fullContent)
+        serve(entry("a").copy(url = "https://example.com/a"))
+        server.articles["a"] = "<p>Full a</p>"
+        engine.sync()
+    }
+
+    @Test
+    fun turningFullContentOnFetchesTheArticleAndShowsIt() = runTest {
+        syncArticle()
+        assertEquals(
+            FullContent("sub-1", enabled = false, needsFetch = true),
+            reader.entry("a").first()?.fullContent,
+        )
+
+        engine.setFullContent("a", "sub-1", true)
+
+        val shown = reader.entry("a").first()
+        assertEquals("<p>Full a</p>", shown?.content)
+        assertTrue(shown?.showsFullContent == true)
+        assertEquals(FullContent("sub-1", enabled = true, needsFetch = false), shown?.fullContent)
+        assertEquals(listOf("a"), server.articleFetches)
+    }
+
+    @Test
+    fun turningFullContentOffShowsTheFeedsBodyAndFetchesNothing() = runTest {
+        syncArticle()
+        engine.setFullContent("a", "sub-1", true)
+
+        engine.setFullContent("a", "sub-1", false)
+
+        assertEquals("<p>Body a</p>", reader.entry("a").first()?.content)
+        assertEquals(listOf("a"), server.articleFetches)
+    }
+
+    /** The server counts a fetch again against the user's quota. */
+    @Test
+    fun anArticleAlreadyFetchedIsntFetchedAgain() = runTest {
+        syncArticle()
+        engine.setFullContent("a", "sub-1", true)
+        engine.setFullContent("a", "sub-1", false)
+
+        engine.setFullContent("a", "sub-1", true)
+
+        assertEquals("<p>Full a</p>", reader.entry("a").first()?.content)
+        assertEquals(listOf("a"), server.articleFetches)
+    }
+
+    /** The server fetches new entries' articles in the background, after their bodies download. */
+    @Test
+    fun anArticleTheServerFetchedSinceTheDownloadIsntFetchedAgain() = runTest {
+        syncArticle(fullContent = true)
+        server.fetchedArticles += "a"
+
+        engine.ensureFullContent("a")
+
+        assertEquals("<p>Full a</p>", reader.entry("a").first()?.content)
+        assertEquals(emptyList(), server.articleFetches)
+    }
+
+    @Test
+    fun aFailedFetchSaysWhyAndIsTriedAgainOnTheNextOpening() = runTest {
+        syncArticle(fullContent = true)
+        server.articles.clear()
+
+        val failure = assertFailsWith<FullContentFetchFailed> { engine.ensureFullContent("a") }
+
+        assertEquals("HTTP 404", failure.message)
+        val shown = reader.entry("a").first()
+        assertEquals("<p>Body a</p>", shown?.content)
+        assertEquals(FullContent("sub-1", enabled = true, needsFetch = true), shown?.fullContent)
+    }
+
+    @Test
+    fun fullContentTurnedOnElsewhereReplacesTheSubscriptionsBodies() = runTest {
+        syncArticle()
+        server.fetchedArticles += "a"
+        server.subscriptions[0] = server.subscriptions[0].copy(fetchFullContent = true)
+        server.queueChanges(
+            events = listOf(SyncEvent.SubscriptionUpdated("sub-1", server.subscriptions[0]))
+        )
+
+        engine.sync()
+
+        assertEquals("<p>Full a</p>", reader.entry("a").first()?.content)
     }
 
     @Test

@@ -14,6 +14,7 @@ import {
   scopedProtectedProcedure,
 } from "../trpc";
 import { READER_SCOPES } from "@/server/auth/api-token";
+import { OAUTH_SCOPES } from "@/server/oauth/utils";
 import { errors } from "@/server/errors";
 import {
   booleanQueryParam,
@@ -194,8 +195,10 @@ export const subscriptionsRouter = createTRPCRouter({
    *   collection it's the name: required, and unique among the user's active
    *   collections ignoring case (COLLECTION_NAME_TAKEN otherwise).
    * - fetchFullContent: Whether to fetch full article content from URL
+   *
+   * Also the native app's full-content toggle.
    */
-  update: protectedProcedure
+  update: scopedProtectedProcedure(OAUTH_SCOPES.READER_FULL_ACCESS)
     .meta({
       openapi: {
         method: "PATCH",

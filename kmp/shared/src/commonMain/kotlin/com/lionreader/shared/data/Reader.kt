@@ -11,9 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.withContext
 
 /** Which list the user is looking at. */
@@ -65,9 +65,28 @@ data class EntryDetail(
     val starred: Boolean,
     /** Sanitized HTML (the server sanitizes on every read); null until downloaded. */
     val content: String?,
+    /** Whether [content] is the article fetched from [url] rather than the feed's. */
+    val showsFullContent: Boolean,
     /** The AI summary, sanitized HTML; null until the user asks for one. */
     val summary: String?,
+    /** Null when there's no full content to turn on: no [url], or no subscription (Saved). */
+    val fullContent: FullContent?,
 )
+
+/** An entry's full content: its subscription's setting, and the server's fetch of the article. */
+data class FullContent(
+    val subscriptionId: String,
+    val enabled: Boolean,
+    /**
+     * The body on the device doesn't say the server's last fetch of the article succeeded (it may
+     * be out of date, or from before the app kept track): opening it with [enabled] checks, and
+     * fetches if not.
+     */
+    val needsFetch: Boolean,
+)
+
+/** A downloaded body: [content] empty when there's nothing to show. */
+private class Body(val content: String, val showsFullContent: Boolean)
 
 data class NavSubscription(
     val id: String,
@@ -265,18 +284,32 @@ class Reader(
             }
 
     /**
-     * The entry, live, but its body only until one is on the device: a page keeps the body it first
-     * showed, and SQLDelight re-runs a query on any change to its tables, so a live body would be
-     * read again on every read, star and download (each one, during a sync).
+     * The entry, live, but its body read again only when which body is stored changes (none, one
+     * with nothing to show, the feed's or the full content): a page keeps the body it first showed
+     * until full content comes or goes, and SQLDelight re-runs a query on any change to its tables,
+     * so a live body would be read again on every read, star and download (each one, during a
+     * sync).
      */
     fun entry(id: String): Flow<EntryDetail?> =
         combine(
             db.entryQueries.selectById(id).asFlow().mapToOneOrNull(context),
-            db.bodyQueries.content(id).asFlow().mapToOneOrNull(context).transformWhile {
-                emit(it)
-                it.isNullOrEmpty()
-            },
-        ) { row, content ->
+            db.bodyQueries
+                .variant(id)
+                .asFlow()
+                .mapToOneOrNull(context)
+                .distinctUntilChanged()
+                .map { variant ->
+                    variant?.let {
+                        withContext(context) {
+                            Body(
+                                db.bodyQueries.content(id).executeAsOneOrNull() ?: "",
+                                it.full_content_shown == 1L,
+                            )
+                        }
+                    }
+                },
+            db.bodyQueries.fullContent(id).asFlow().mapToOneOrNull(context),
+        ) { row, body, fullContent ->
             row?.let {
                 EntryDetail(
                     id = it.id,
@@ -287,8 +320,19 @@ class Reader(
                     sortAtMillis = it.sort_at,
                     read = it.effective_read == 1L,
                     starred = it.effective_starred == 1L,
-                    content = content,
+                    content = body?.content,
+                    showsFullContent = body?.showsFullContent == true,
                     summary = it.ai_summary,
+                    fullContent =
+                        fullContent
+                            ?.takeIf { row.url != null }
+                            ?.let { f ->
+                                FullContent(
+                                    subscriptionId = f.subscription_id,
+                                    enabled = f.fetch_full_content == 1L,
+                                    needsFetch = f.full_content_fetched != 1L,
+                                )
+                            },
                 )
             }
         }

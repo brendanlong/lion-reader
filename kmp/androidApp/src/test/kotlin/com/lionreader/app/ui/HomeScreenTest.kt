@@ -387,6 +387,7 @@ class HomeScreenTest {
             "https://example.com/feed",
             "Nested Feed",
             null,
+            null,
         )
         db.subscriptionQueries.insertTagIgnore("tag", "News", null)
         db.subscriptionQueries.addSubscriptionTag("sub", "tag")
@@ -516,6 +517,7 @@ class HomeScreenTest {
                 "https://e.com/$id",
                 title,
                 null,
+                null,
             )
         }
         seed("a", "An article", read = false, subscription = "busy")
@@ -539,6 +541,7 @@ class HomeScreenTest {
             "Quiet Feed",
             "https://e.com/quiet",
             "Quiet Feed",
+            null,
             null,
         )
         db.subscriptionQueries.insertTagIgnore("tag", "News", null)
@@ -626,12 +629,14 @@ class HomeScreenTest {
             "https://example.com/1",
             "Tagged Feed",
             null,
+            null,
         )
         db.subscriptionQueries.upsertSubscription(
             "loose",
             "Loose Feed",
             "https://example.com/2",
             "Loose Feed",
+            null,
             null,
         )
         db.subscriptionQueries.insertTagIgnore("tag", "News", null)

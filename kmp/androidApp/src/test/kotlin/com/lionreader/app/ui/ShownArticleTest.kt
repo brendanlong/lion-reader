@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lionreader.shared.data.EntryDetail
+import com.lionreader.shared.data.FullContent
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -22,12 +23,31 @@ class ShownArticleTest {
         summary: String? = null,
         read: Boolean = false,
         starred: Boolean = false,
-    ) = EntryDetail("a", title, null, null, null, 0, read, starred, content, summary)
+        showsFullContent: Boolean = false,
+        fullContent: FullContent? = null,
+    ) =
+        EntryDetail(
+            "a",
+            title,
+            null,
+            null,
+            null,
+            0,
+            read,
+            starred,
+            content,
+            showsFullContent,
+            summary,
+            fullContent,
+        )
 
-    private fun show(latest: EntryDetail): Pair<(EntryDetail) -> Unit, () -> EntryDetail?> {
+    private fun show(
+        latest: EntryDetail,
+        wantedBody: Boolean? = null,
+    ): Pair<(EntryDetail) -> Unit, () -> EntryDetail?> {
         val state = mutableStateOf(latest)
         var shown: EntryDetail? = null
-        composeRule.setContent { shown = rememberShownArticle("a", state.value) }
+        composeRule.setContent { shown = rememberShownArticle("a", state.value, wantedBody) }
         return { next: EntryDetail ->
             state.value = next
         } to
@@ -65,5 +85,45 @@ class ShownArticleTest {
         update(entry(title = "Edited", content = "<p>New</p>"))
 
         assertEquals(entry(title = "Edited", content = "<p>New</p>"), shown())
+    }
+
+    @Test
+    fun theBodyAskedForShows() {
+        val (update, shown) = show(entry(), wantedBody = true)
+
+        val full = entry(content = "<p>Full</p>", showsFullContent = true)
+        update(full)
+
+        assertEquals(full, shown())
+    }
+
+    /** E.g. the server's own fetch of the article, or the setting changed on another device. */
+    @Test
+    fun fullContentComingInTheBackgroundWaitsForTheNextVisit() {
+        val (update, shown) = show(entry())
+
+        update(entry(content = "<p>Full</p>", showsFullContent = true))
+
+        assertEquals(entry(), shown())
+    }
+
+    @Test
+    fun turningFullContentOnShowsBeforeItsBodyArrives() {
+        val (update, shown) = show(entry())
+        val on = FullContent("s", enabled = true, needsFetch = true)
+
+        update(entry(content = "<p>Edited</p>", fullContent = on))
+
+        assertEquals(entry(fullContent = on), shown())
+    }
+
+    @Test
+    fun turningFullContentOffShowsAnEmptyFeedBody() {
+        val (update, shown) =
+            show(entry(content = "<p>Full</p>", showsFullContent = true), wantedBody = false)
+
+        update(entry(content = ""))
+
+        assertEquals(entry(content = ""), shown())
     }
 }

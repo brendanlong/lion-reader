@@ -222,30 +222,28 @@ internal class LocalStore(val db: LionReaderDatabase) {
         db.outboxQueries.deleteStatesForEntry(id)
     }
 
-    /** Saved is never stored as a subscription: it's a list of its own, in no tag. */
-    fun upsertSubscription(
-        id: String,
-        title: String?,
-        originalTitle: String?,
-        url: String?,
-        type: String,
-        tags: List<TagRef>,
-    ) {
-        if (type == SAVED_TYPE) learnSavedSubscription(id)
+    /**
+     * Saved is never stored as a subscription: it's a list of its own, in no tag. A change to full
+     * content outdates the bodies of the subscription's entries, as the server picks the body by
+     * it; learning the setting for the first time doesn't, as they were downloaded by it.
+     */
+    fun upsertSubscription(subscription: Subscription) {
+        val id = subscription.id
+        if (subscription.type == SAVED_TYPE) learnSavedSubscription(id)
         if (localSubscriptionId(id) == SAVED_SUBSCRIPTION_ID) return
-        subs.upsertSubscription(id, title, url, originalTitle, type)
-        setSubscriptionTags(id, tags)
-    }
-
-    fun upsertSubscription(subscription: Subscription) =
-        upsertSubscription(
-            subscription.id,
+        val fullContent = subscription.fetchFullContent.toLong()
+        val before = subs.fetchFullContent(id).executeAsOneOrNull()?.fetch_full_content
+        subs.upsertSubscription(
+            id,
             subscription.title,
-            subscription.originalTitle,
             subscription.url,
+            subscription.originalTitle,
             subscription.type,
-            subscription.tags,
+            fullContent,
         )
+        if (before != null && before != fullContent) entries.bumpBodyVersionsForSubscription(id)
+        setSubscriptionTags(id, subscription.tags)
+    }
 
     private fun setSubscriptionTags(subscriptionId: String, tags: List<TagRef>) {
         subs.clearSubscriptionTags(subscriptionId)

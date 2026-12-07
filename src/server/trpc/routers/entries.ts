@@ -488,7 +488,7 @@ export const entriesRouter = createTRPCRouter({
    * @param id - The entry ID to fetch full content for
    * @returns The updated entry with full content fields
    */
-  fetchFullContent: protectedProcedure
+  fetchFullContent: appProcedure
     .meta({
       openapi: {
         method: "POST",

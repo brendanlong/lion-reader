@@ -133,6 +133,40 @@ class SyncEngine(
         writer.storeSummary(entryId, summary, version)
     }
 
+    /**
+     * Turns full content on or off for the subscription, then brings [entryId]'s body as it now
+     * shows ([ensureFullContent] when on; the rest of the subscription's bodies wait for the
+     * background download). Throws on network/server failure, and [FullContentFetchFailed] when the
+     * article couldn't be fetched.
+     */
+    suspend fun setFullContent(entryId: String, subscriptionId: String, enabled: Boolean) {
+        // Under the lock, so a change made elsewhere after this one, which a sync may be pulling
+        // meanwhile, isn't overwritten by this answer.
+        mutex.withLock { writer.saveSubscription(api.setFullContent(subscriptionId, enabled)) }
+        if (enabled) ensureFullContent(entryId) else refreshBody(entryId)
+    }
+
+    /**
+     * Downloads the entry's body again, then, if the server still hasn't fetched its article
+     * successfully, has it fetch it and downloads the result. The device's copy can be out of date
+     * (the server fetches new entries' articles in the background), and fetching an article the
+     * server already has counts against the user's quota. Throws on network/server failure, and
+     * [FullContentFetchFailed] when the article couldn't be fetched.
+     */
+    suspend fun ensureFullContent(entryId: String) {
+        refreshBody(entryId)
+        if (!writer.needsFullContent(entryId)) return
+        val result = api.fetchFullContent(entryId)
+        // A failure is kept too: the body says so.
+        refreshBody(entryId)
+        if (!result.success) throw FullContentFetchFailed(result.error)
+    }
+
+    private suspend fun refreshBody(entryId: String) {
+        val version = mutex.withLock { writer.outdateBody(entryId) } ?: return
+        fetchBodies(mapOf(entryId to version))
+    }
+
     // ---- Outbox ----------------------------------------------------------
 
     /**
@@ -487,3 +521,6 @@ class SyncEngine(
         )
     }
 }
+
+/** The server couldn't fetch the article; [message] is its reason, when it gave one. */
+class FullContentFetchFailed(message: String?) : Exception(message)

@@ -1,0 +1,10 @@
+-- Full content: the subscription's setting, learned on the next listing of
+-- subscriptions, and what each body downloaded from now on says about it.
+ALTER TABLE subscription ADD COLUMN fetch_full_content INTEGER;
+
+ALTER TABLE entry_body ADD COLUMN full_content_shown INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE entry_body ADD COLUMN full_content_fetched INTEGER;
+
+-- The next sync lists subscriptions (and collections) again.
+DELETE FROM app_metadata WHERE key = 'collections_listed';

@@ -6719,6 +6719,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "showsFullContent": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -6752,7 +6755,8 @@
                           "fullContentFetchedAt",
                           "fullContentError",
                           "fetchFullContent",
-                          "content"
+                          "content",
+                          "showsFullContent"
                         ],
                         "additionalProperties": false
                       }

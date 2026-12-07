@@ -96,6 +96,14 @@ internal constructor(
     /** Summarizes [entryId] into its article on the device. */
     suspend fun summarize(entryId: String) = withContext(io) { sync.summarize(entryId) }
 
+    /** Turns full content on or off for [subscriptionId], showing it in [entryId]. */
+    suspend fun setFullContent(entryId: String, subscriptionId: String, enabled: Boolean) =
+        withContext(io) { sync.setFullContent(entryId, subscriptionId, enabled) }
+
+    /** Has the server fetch [entryId]'s full content if it hasn't, and downloads it. */
+    suspend fun ensureFullContent(entryId: String) =
+        withContext(io) { sync.ensureFullContent(entryId) }
+
     /** The user's changes not yet on the server. */
     suspend fun unsentChanges(): Long =
         withContext(io) { database.outboxQueries.countStates().executeAsOne() }

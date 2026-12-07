@@ -59,6 +59,8 @@ export type FullEntry = z.infer<typeof fullEntrySchema>;
  */
 export const offlineEntrySchema = fullEntrySchema.extend({
   content: z.string().nullable(),
+  /** Whether `content` is the fetched full article (`showsFullContent`). */
+  showsFullContent: z.boolean(),
 });
 
 type OfflineEntry = z.infer<typeof offlineEntrySchema>;
@@ -323,7 +325,11 @@ export async function getFullEntries(
 ): Promise<OfflineEntry[]> {
   return readEntries(db, userId, entryIds, "all", async (row) => {
     const entry = await toFullEntry(row);
-    return { ...entry, content: defaultShownContent(entry) };
+    return {
+      ...entry,
+      content: defaultShownContent(entry),
+      showsFullContent: showsFullContent(entry),
+    };
   });
 }
 

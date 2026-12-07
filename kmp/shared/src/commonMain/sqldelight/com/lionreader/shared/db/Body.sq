@@ -10,13 +10,23 @@ CREATE TABLE entry_body (
   size INTEGER NOT NULL,
   downloaded_at INTEGER NOT NULL,
   -- The entry's body_version it was downloaded at.
-  body_version INTEGER NOT NULL DEFAULT 0
+  body_version INTEGER NOT NULL DEFAULT 0,
+  -- Whether content is the article fetched from the entry's URL (full
+  -- content), as the server said; a page showing the other one takes this one
+  -- (rememberShownArticle).
+  full_content_shown INTEGER NOT NULL DEFAULT 0,
+  -- Whether the server's last fetch of the article succeeded, as of the
+  -- download; null for a body downloaded before the app kept track (14.sqm).
+  -- Unless it did, opening the entry with full content on checks again
+  -- (SyncEngine.ensureFullContent).
+  full_content_fetched INTEGER
 );
 
 -- Which bodies may be stored is SyncWriter.putBody's to decide.
 put:
-INSERT OR REPLACE INTO entry_body(entry_id, content, size, downloaded_at, body_version)
-VALUES (?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO entry_body(entry_id, content, size, downloaded_at, body_version,
+  full_content_shown, full_content_fetched)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- The body_version it was downloaded at, and its size.
 stored:
@@ -24,6 +34,20 @@ SELECT body_version, size FROM entry_body WHERE entry_id = ?;
 
 content:
 SELECT content FROM entry_body WHERE entry_id = ?;
+
+-- Which body is stored, without reading it (Reader.entry reads it when this
+-- changes).
+variant:
+SELECT size > 0 AS has_content, full_content_shown FROM entry_body WHERE entry_id = ?;
+
+-- The entry's full-content controls: none without a subscription on the
+-- device to turn it on for (Saved has no row).
+fullContent:
+SELECT s.id AS subscription_id, s.fetch_full_content, b.full_content_fetched
+FROM entry e
+JOIN subscription s ON s.id = e.subscription_id
+LEFT JOIN entry_body b ON b.entry_id = e.id
+WHERE e.id = ?;
 
 deleteForEntry:
 DELETE FROM entry_body WHERE entry_id = ?;

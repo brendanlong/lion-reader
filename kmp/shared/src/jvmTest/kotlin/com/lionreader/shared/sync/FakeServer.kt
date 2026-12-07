@@ -8,6 +8,7 @@ import com.lionreader.shared.api.EntryListItem
 import com.lionreader.shared.api.EntryListPage
 import com.lionreader.shared.api.EntryState
 import com.lionreader.shared.api.EventEntry
+import com.lionreader.shared.api.FetchFullContentResult
 import com.lionreader.shared.api.FullEntry
 import com.lionreader.shared.api.GenerateSummaryRequest
 import com.lionreader.shared.api.GeneratedSummary
@@ -31,6 +32,7 @@ import com.lionreader.shared.api.SyncChanges
 import com.lionreader.shared.api.SyncCursors
 import com.lionreader.shared.api.SyncEvent
 import com.lionreader.shared.api.TagList
+import com.lionreader.shared.api.UpdateSubscriptionRequest
 import com.lionreader.shared.api.UploadFileRequest
 import com.lionreader.shared.auth.AppAuth
 import com.lionreader.shared.auth.StoredTokens
@@ -44,6 +46,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineDispatcher
@@ -73,6 +76,17 @@ class FakeServer {
 
     /** Summaries the server would generate, by entry id; others fail (500). */
     val summaries = mutableMapOf<String, String>()
+
+    /**
+     * The article the server fetches from each entry's URL, by entry id; fetching any other fails.
+     */
+    val articles = mutableMapOf<String, String>()
+
+    /** Entries whose article the server has fetched (asked to, or on its own). */
+    val fetchedArticles = mutableSetOf<String>()
+
+    /** Entries the server was asked to fetch the article of, each time. */
+    val articleFetches = mutableListOf<String>()
 
     /** Runs while a summary request is in flight (before the server answers). */
     var duringSummary: (suspend () -> Unit)? = null
@@ -411,6 +425,26 @@ class FakeServer {
                             )
                     ),
                 )
+            path.startsWith("/subscriptions/") && request.method == HttpMethod.Patch -> {
+                val id = path.removePrefix("/subscriptions/")
+                val enabled = body(request, UpdateSubscriptionRequest.serializer()).fetchFullContent
+                val at = subscriptions.indexOfFirst { it.id == id }
+                if (at < 0) respond("{}", HttpStatusCode.NotFound, jsonHeaders)
+                else {
+                    subscriptions[at] = subscriptions[at].copy(fetchFullContent = enabled)
+                    json(Subscription.serializer(), subscriptions[at])
+                }
+            }
+            path.startsWith("/entries/") && path.endsWith("/fetch-full-content") -> {
+                val id = path.removePrefix("/entries/").removeSuffix("/fetch-full-content")
+                articleFetches += id
+                fetchedArticles += id
+                json(
+                    FetchFullContentResult.serializer(),
+                    if (id in articles) FetchFullContentResult(true)
+                    else FetchFullContentResult(false, "HTTP 404"),
+                )
+            }
             path == "/tags" -> json(TagList.serializer(), TagList(emptyList()))
             else -> respond("", HttpStatusCode.NotFound)
         }
@@ -449,9 +483,21 @@ class FakeServer {
     private fun memberships(entry: FullEntry): List<String> =
         (entry.subscriptionIds + collectionsOf(entry.id)).distinct().sorted()
 
-    /** The entry as the server sends it. */
-    private fun served(entry: FullEntry): FullEntry =
-        entry.copy(subscriptionIds = memberships(entry))
+    /** The entry as the server sends it, showing the article fetched when its subscription asks. */
+    private fun served(entry: FullEntry): FullEntry {
+        val fetched = entry.id in fetchedArticles
+        val article = articles[entry.id]?.takeIf { fetched }
+        val fullContent =
+            subscriptions.find { it.id == entry.subscriptionId }?.fetchFullContent == true
+        val shown = fullContent && article != null
+        return entry.copy(
+            subscriptionIds = memberships(entry),
+            content = if (shown) article else entry.content,
+            showsFullContent = shown,
+            fullContentFetchedAt = if (fetched) "2026-02-01T00:00:00Z" else null,
+            fullContentError = if (fetched && article == null) "HTTP 404" else null,
+        )
+    }
 
     private suspend fun <T> body(request: HttpRequestData, serializer: KSerializer<T>): T =
         ApiJson.decodeFromString(serializer, request.body.toByteArray().decodeToString())

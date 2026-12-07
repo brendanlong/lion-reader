@@ -1,5 +1,6 @@
 package com.lionreader.app.ui
 
+import androidx.compose.runtime.saveable.SaverScope
 import com.lionreader.shared.data.EntryDetail
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,7 +20,9 @@ class ArticlePagesTest {
             read = false,
             starred = false,
             content = "<p>Body</p>",
+            showsFullContent = false,
             summary = null,
+            fullContent = null,
         )
 
     @Test
@@ -88,5 +91,27 @@ class ArticlePagesTest {
         assertTrue(restored.summaryShown("a"))
         restored.toggleSummary("a")
         assertFalse(restored.summaryShown("a"))
+    }
+
+    @Test
+    fun fullContentIsLookedAtOncePerOpeningAcrossRotation() {
+        val pages = ArticlePages()
+        assertTrue(pages.decideFullContent("a"))
+        assertFalse(pages.decideFullContent("a"))
+
+        val restored = with(ArticlePages.saver) { restore(SaverScope { true }.save(pages)!!) }!!
+        assertFalse(restored.decideFullContent("a"))
+        assertTrue(restored.decideFullContent("b"))
+    }
+
+    @Test
+    fun theBodyAskedForIsWantedUntilNarrationStartsOnTheOneShowing() {
+        val pages = ArticlePages()
+        assertTrue(pages.startFetchingFullContent("a", showsFullContent = true))
+        assertFalse(pages.startFetchingFullContent("a", showsFullContent = false))
+        assertEquals(true, pages.wantedBody("a"))
+
+        pages.keepBody("a")
+        assertNull(pages.wantedBody("a"))
     }
 }
