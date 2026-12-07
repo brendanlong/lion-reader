@@ -1,6 +1,4 @@
 /**
- * HTML Utilities
- *
  * Turning plain text into HTML, on the server and in the client.
  *
  * For extracting plain text from HTML, use `stripHtml` from

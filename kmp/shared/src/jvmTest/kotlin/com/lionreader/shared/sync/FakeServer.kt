@@ -91,6 +91,9 @@ class FakeServer {
      */
     val articleFetches = mutableListOf<String>()
 
+    /** Runs while an article fetch is in flight, after the server has its answer ready. */
+    var duringArticleFetch: (suspend () -> Unit)? = null
+
     /** Runs while a summary request is in flight (before the server answers). */
     var duringSummary: (suspend () -> Unit)? = null
 
@@ -443,6 +446,7 @@ class FakeServer {
                 if (id !in fetchedArticles || id !in articles) articleFetches += id
                 fetchedArticles += id
                 val entry = entries[id]?.let(::served)
+                duringArticleFetch?.invoke()
                 json(
                     FetchFullContentResult.serializer(),
                     if (id in articles) FetchFullContentResult(true, entry = entry)

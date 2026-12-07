@@ -153,10 +153,11 @@ class SyncEngine(
      * network/server failure, and [FullContentFetchFailed] when the article couldn't be fetched.
      */
     suspend fun ensureFullContent(entryId: String) {
+        val asked = writer.bodyVersion(entryId)
         val result = api.fetchFullContent(entryId)
         // A failure is kept too: the body says so.
         val entry = result.entry
-        if (entry != null) storeBody(entry) else refreshBody(entryId)
+        if (entry != null && asked != null) storeBody(entry, asked) else refreshBody(entryId)
         if (!result.success) throw FullContentFetchFailed(result.error)
     }
 
@@ -165,9 +166,16 @@ class SyncEngine(
         fetchBodies(mapOf(entryId to version))
     }
 
-    /** Keeps a body the server answered with, in place of the one on the device. */
-    private suspend fun storeBody(entry: FullEntry) {
-        val version = mutex.withLock { writer.outdateBody(entry.id) } ?: return
+    /**
+     * Keeps a body the server answered with, in place of the one on the device, if the entry hasn't
+     * changed since [asked] (its body version when asking): otherwise the answer may predate the
+     * change, so the body is downloaded as it now is.
+     */
+    private suspend fun storeBody(entry: FullEntry, asked: Long) {
+        val version = mutex.withLock {
+            if (writer.bodyVersion(entry.id) == asked) writer.outdateBody(entry.id) else null
+        }
+        if (version == null) return refreshBody(entry.id)
         writer.storeBodies(listOf(entry), emptyList(), mapOf(entry.id to version), now())
     }
 

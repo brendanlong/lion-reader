@@ -1150,6 +1150,23 @@ class SyncEngineTest {
         )
     }
 
+    /** The fetch's answer predates the change, so it mustn't stand as the current body. */
+    @Test
+    fun fullContentTurnedOffElsewhereDuringAFetchWins() = runTest {
+        syncArticle(fullContent = true)
+        server.duringArticleFetch = {
+            server.subscriptions[0] = server.subscriptions[0].copy(fetchFullContent = false)
+            server.queueChanges(
+                events = listOf(SyncEvent.SubscriptionUpdated("sub-1", server.subscriptions[0]))
+            )
+            engine.sync(downloadContent = false)
+        }
+
+        engine.ensureFullContent("a")
+
+        assertEquals("<p>Body a</p>", reader.entry("a").first()?.content)
+    }
+
     @Test
     fun fullContentTurnedOnElsewhereReplacesTheSubscriptionsBodies() = runTest {
         syncArticle()

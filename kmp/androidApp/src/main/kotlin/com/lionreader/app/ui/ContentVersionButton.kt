@@ -17,7 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -42,7 +44,12 @@ internal fun ContentVersionButton(
     val error = fullContent.error?.takeIf { full && !fetching }
     val label = versionLabel(full)
     Box {
-        IconButton(onClick = { open = true }, enabled = !fetching) {
+        IconButton(
+            onClick = { open = true },
+            // A second fetch of the same article mustn't start while one is under way.
+            enabled = !fetching,
+            modifier = Modifier.semantics { role = Role.DropdownList },
+        ) {
             when {
                 fetching ->
                     CircularProgressIndicator(

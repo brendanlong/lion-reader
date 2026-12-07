@@ -170,6 +170,28 @@ describe("plans", () => {
       );
     });
 
+    it("answers an article already fetched without charging a page fetch", async () => {
+      const userId = await createTestUser({ plan: "free" });
+      const feedId = await createTestFeed();
+      await createTestSubscription(userId, feedId);
+      const entryId = await createTestEntry(feedId, {
+        userIds: [userId],
+        url: "https://example.com/full",
+        fullContentCleaned: "<p>Full</p>",
+        fullContentFetchedAt: new Date(),
+      });
+      await withPlanLimits(
+        "free",
+        { quotas: { ...PLAN_LIMITS.free.quotas, pageFetches: { burst: 1, perDay: 1 } } },
+        async () => {
+          await save(userId, "spends-the-quota");
+          await expect(fetchAndStoreFullContent(db, userId, entryId)).resolves.toMatchObject({
+            success: true,
+          });
+        }
+      );
+    });
+
     it("charges a Markdown upload as a file upload", async () => {
       const userId = await createTestUser({ plan: "free" });
       await withPlanLimits(
