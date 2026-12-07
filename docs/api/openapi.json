@@ -3619,12 +3619,6 @@
                         "string",
                         "null"
                       ]
-                    },
-                    "narrationModel": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
                     }
                   },
                   "required": [
@@ -3634,8 +3628,7 @@
                     "unreadableApiKeyProviders",
                     "summarizationModel",
                     "summarizationMaxWords",
-                    "summarizationPrompt",
-                    "narrationModel"
+                    "summarizationPrompt"
                   ],
                   "additionalProperties": false
                 }
@@ -3737,9 +3730,6 @@
                   "summarizationModel": {
                     "type": "string"
                   },
-                  "narrationModel": {
-                    "type": "string"
-                  },
                   "summarizationMaxWords": {
                     "anyOf": [
                       {
@@ -3827,12 +3817,6 @@
                         "string",
                         "null"
                       ]
-                    },
-                    "narrationModel": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
                     }
                   },
                   "required": [
@@ -3842,8 +3826,7 @@
                     "unreadableApiKeyProviders",
                     "summarizationModel",
                     "summarizationMaxWords",
-                    "summarizationPrompt",
-                    "narrationModel"
+                    "summarizationPrompt"
                   ],
                   "additionalProperties": false
                 }
@@ -11731,314 +11714,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/error.BAD_REQUEST"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authorization not provided",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.UNAUTHORIZED"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient access",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.FORBIDDEN"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.INTERNAL_SERVER_ERROR"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/narration/generate": {
-      "post": {
-        "operationId": "narration-generate",
-        "summary": "Generate narration for article",
-        "tags": [
-          "Narration"
-        ],
-        "security": [
-          {
-            "Authorization": []
-          }
-        ],
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "useLlmNormalization": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "showFullContent": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "showOriginal": {
-                    "default": false,
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "narration": {
-                      "type": "string"
-                    },
-                    "cached": {
-                      "type": "boolean"
-                    },
-                    "source": {
-                      "type": "string",
-                      "enum": [
-                        "llm",
-                        "fallback"
-                      ]
-                    },
-                    "paragraphMap": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "n": {
-                            "type": "number"
-                          },
-                          "o": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "n",
-                          "o"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "narration",
-                    "cached",
-                    "source",
-                    "paragraphMap"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input data",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.BAD_REQUEST"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authorization not provided",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.UNAUTHORIZED"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient access",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.FORBIDDEN"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.INTERNAL_SERVER_ERROR"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/narration/ai-available": {
-      "get": {
-        "operationId": "narration-isAiTextProcessingAvailable",
-        "summary": "Check if AI text processing is available",
-        "tags": [
-          "Narration"
-        ],
-        "security": [
-          {
-            "Authorization": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "available": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "available"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authorization not provided",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.UNAUTHORIZED"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient access",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.FORBIDDEN"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/error.INTERNAL_SERVER_ERROR"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/narration/models": {
-      "get": {
-        "operationId": "narration-listModels",
-        "summary": "List available models for narration preprocessing",
-        "tags": [
-          "Narration"
-        ],
-        "security": [
-          {
-            "Authorization": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "models": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "displayName": {
-                            "type": "string"
-                          },
-                          "provider": {
-                            "type": "string",
-                            "enum": [
-                              "anthropic",
-                              "cerebras",
-                              "openrouter"
-                            ]
-                          },
-                          "contextLength": {
-                            "type": "number"
-                          },
-                          "inputPricePerMillion": {
-                            "type": "number"
-                          },
-                          "outputPricePerMillion": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "displayName",
-                          "provider"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "defaultModelId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "models",
-                    "defaultModelId"
-                  ],
-                  "additionalProperties": false
                 }
               }
             }

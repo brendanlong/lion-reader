@@ -12,7 +12,7 @@ const article: DemoArticle = {
   publishedAt: new Date("2026-12-07T23:00:00Z"),
   score: 220,
   starred: true,
-  summaryHtml: `<p>Press <strong>Listen</strong> on any article to hear it read aloud with paragraph highlighting, skipping, speed control, lock-screen controls, and automatic continuation to the next article. Voices are Cloud, Downloaded (offline) or Built-in. Optional AI text processing, off by default, expands abbreviations for better narration. Privacy details vary by voice type.</p>`,
+  summaryHtml: `<p>Press <strong>Listen</strong> on any article to hear it read aloud with paragraph highlighting, skipping, speed control, lock-screen controls, and automatic continuation to the next article. Voices are Cloud, Downloaded (offline) or Built-in. Privacy details vary by voice type.</p>`,
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-12-06"),
   contentHtml: `
@@ -34,13 +34,11 @@ const article: DemoArticle = {
 
     <p>Cloud and Downloaded Voices keep playing with your screen locked. Pick your voice in Settings.</p>
 
-    <h3>Clean Up Abbreviations with AI</h3>
-
-    <p>Some writing doesn&rsquo;t sound right read aloud word for word. Turn on <strong>AI text processing</strong> and Lion Reader first rewrites the article for listening &mdash; &ldquo;Dr. Smith&rdquo; becomes &ldquo;Doctor Smith,&rdquo; &ldquo;5 ms&rdquo; becomes &ldquo;5 milliseconds&rdquo; &mdash; without summarizing it or changing its meaning. It&rsquo;s off by default, and comes with the <a href="/pricing">paid plan</a> or your own AI provider account. Even without it, equations are read as words, like &ldquo;x squared&rdquo; or &ldquo;a over b.&rdquo;</p>
+    <p>Equations are read as words, like &ldquo;x squared&rdquo; or &ldquo;a over b.&rdquo;</p>
 
     <details>
       <summary>What gets sent where</summary>
-      <p>With Cloud Voices, only the text being read is sent to the voice provider, a passage at a time. With Downloaded Voices, nothing leaves your device. Built-in Voices marked &ldquo;online&rdquo; are run by your browser&rsquo;s maker. With any voice, turning on AI text processing also sends the article to an AI model first. The <a href="/privacy">privacy policy</a> lists the providers.</p>
+      <p>With Cloud Voices, only the text being read is sent to the voice provider, a passage at a time. With Downloaded Voices, nothing leaves your device. Built-in Voices marked &ldquo;online&rdquo; are run by your browser&rsquo;s maker. The <a href="/privacy">privacy policy</a> lists the providers.</p>
     </details>
   `,
 };

@@ -155,8 +155,8 @@ services: {
     shape: hexagon
   }
 
-  narration_svc: {
-    label: narration
+  speech_svc: {
+    label: speech
     shape: hexagon
   }
 
@@ -241,7 +241,7 @@ api.trpc.routers.subscriptions -> services.subscriptions_svc {
   style.stroke: "#9e9e9e"
 }
 
-api.trpc.routers.narration -> services.narration_svc {
+api.trpc.routers.narration -> services.speech_svc {
   style.stroke: "#9e9e9e"
 }
 

@@ -24,16 +24,11 @@ export interface UseNarrationConfig {
   feedTitle: string;
   /** Optional artwork URL for Media Session */
   artwork?: string;
-  /**
-   * Optional HTML content for client-side processing.
-   * When provided and LLM normalization is disabled, narration will be
-   * generated client-side without a server call.
-   */
+  /** The HTML on screen, which narration reads. */
   content?: string | null;
   /**
-   * Which content variant is currently on screen. Forwarded to the server so
-   * LLM narration reads (and highlights against) the same variant the user
-   * sees. Defaults to false/false (cleaned feed content) when omitted.
+   * Which content variant is on screen: switching it resets narration, whose
+   * paragraph map belongs to the variant it was made from.
    */
   showFullContent?: boolean;
   showOriginal?: boolean;

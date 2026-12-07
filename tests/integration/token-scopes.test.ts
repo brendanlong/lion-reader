@@ -81,12 +81,11 @@ describe("API token scope enforcement", () => {
       );
     });
 
-    it("cannot access session-only endpoints (sessions, narration)", async () => {
+    it("cannot access session-only endpoints (sessions, grants)", async () => {
       const userId = await createUser();
       const caller = createCaller(await createTokenContext(userId, ["mcp"]));
 
       await expectForbidden(caller.users["me.sessions"]());
-      await expectForbidden(caller.narration.isAiTextProcessingAvailable());
       // Grant management especially: a token must not be able to enumerate or
       // revoke grants, least of all the one it was issued under (#1520).
       await expectForbidden(caller.oauthGrants.list());
@@ -179,7 +178,6 @@ describe("API token scope enforcement", () => {
 
       await expect(caller.entries.list({})).resolves.toBeDefined();
       await expect(caller.users["me.sessions"]()).resolves.toBeDefined();
-      await expect(caller.narration.isAiTextProcessingAvailable()).resolves.toBeDefined();
     });
   });
 });

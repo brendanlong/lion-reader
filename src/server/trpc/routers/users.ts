@@ -23,7 +23,6 @@ import { isEncryptionConfigured } from "@/lib/encryption";
 import { USER_KEY_PROVIDERS, type UserKeyProvider } from "@/lib/ai/providers";
 import { deleteUser } from "@/server/services/users";
 import { isSummarizationAvailable } from "@/server/services/summarization";
-import { isNarrationLlmAvailable } from "@/server/services/narration";
 import { listSpeechModels } from "@/server/services/speech";
 import { getPlanUsage } from "@/server/services/plans";
 import { getUserAiPlanAccess } from "@/server/services/user-api-keys";
@@ -66,7 +65,6 @@ const preferencesOutputSchema = z.object({
   summarizationModel: z.string().nullable(),
   summarizationMaxWords: z.number().nullable(),
   summarizationPrompt: z.string().nullable(),
-  narrationModel: z.string().nullable(),
 });
 
 /** The preference columns `users` stores; the rest are derived per request. */
@@ -75,7 +73,6 @@ const storedPreferenceFields = {
   summarizationModel: users.summarizationModel,
   summarizationMaxWords: users.summarizationMaxWords,
   summarizationPrompt: users.summarizationPrompt,
-  narrationModel: users.narrationModel,
 };
 
 type StoredPreferences = { [K in keyof typeof storedPreferenceFields]: User[K] };
@@ -96,7 +93,6 @@ async function preferencesOutput(
     summarizationModel: stored.summarizationModel,
     summarizationMaxWords: stored.summarizationMaxWords,
     summarizationPrompt: stored.summarizationPrompt,
-    narrationModel: stored.narrationModel,
   };
 }
 
@@ -371,18 +367,16 @@ export const usersRouter = createTRPCRouter({
     .output(
       z.object({
         summaries: z.boolean(),
-        narrationTextProcessing: z.boolean(),
         cloudVoices: z.boolean(),
       })
     )
     .query(async ({ ctx }) => {
       const serverKeysOnly = { plan: await getUserAiPlanAccess(ctx.session.user.id) };
-      const [summaries, narrationTextProcessing, speech] = await Promise.all([
+      const [summaries, speech] = await Promise.all([
         isSummarizationAvailable(serverKeysOnly),
-        isNarrationLlmAvailable(serverKeysOnly),
         listSpeechModels(serverKeysOnly),
       ]);
-      return { summaries, narrationTextProcessing, cloudVoices: speech.models.length > 0 };
+      return { summaries, cloudVoices: speech.models.length > 0 };
     }),
 
   /** The user's plan, its limits (`null` = no limit), and current usage of each. */
@@ -434,7 +428,6 @@ export const usersRouter = createTRPCRouter({
           .partialRecord(z.enum(USER_KEY_PROVIDERS), z.string().trim().max(1000))
           .optional(),
         summarizationModel: z.string().optional(),
-        narrationModel: z.string().optional(),
         // Summarization settings: null clears (reverts to default)
         summarizationMaxWords: z.number().int().min(1).max(10000).nullable().optional(),
         summarizationPrompt: z.string().max(10000).nullable().optional(),
@@ -456,8 +449,6 @@ export const usersRouter = createTRPCRouter({
             showSpam: input.showSpam,
             summarizationModel:
               input.summarizationModel === undefined ? undefined : input.summarizationModel || null,
-            narrationModel:
-              input.narrationModel === undefined ? undefined : input.narrationModel || null,
             summarizationMaxWords: input.summarizationMaxWords,
             summarizationPrompt: input.summarizationPrompt,
             updatedAt: new Date(),

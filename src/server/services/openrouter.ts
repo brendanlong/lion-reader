@@ -90,18 +90,11 @@ export function buildChatCompletionBody(
       { role: "user", content: options.userPrompt },
     ],
     ...(supports("max_tokens") ? { max_tokens: options.maxTokens } : {}),
-    ...(options.temperature !== undefined && supports("temperature")
-      ? { temperature: options.temperature }
-      : {}),
     ...(options.reasoningEffort && supports("reasoning")
       ? { reasoning: { effort: options.reasoningEffort } }
       : {}),
-    ...(options.jsonObject ? { response_format: { type: "json_object" } } : {}),
     provider: {
       sort,
-      // Only route to hosts that honor JSON mode rather than having the
-      // parameter silently dropped.
-      ...(options.jsonObject ? { require_parameters: true } : {}),
       ...(priceCaps
         ? {
             max_price: { prompt: priceCaps.maxInputPrice, completion: priceCaps.maxOutputPrice },

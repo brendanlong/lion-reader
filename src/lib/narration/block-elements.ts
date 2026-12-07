@@ -116,17 +116,15 @@ function isTarget(tagName: string): boolean {
  * The elements narration can highlight, in document order — their positions are
  * the `data-para-id` numbers, and what a run's `o` indexes into.
  *
- * The server (deriving narration) and the client (stamping the attributes) both
- * number elements with this one function, which is what makes an `o` mean the
- * same element on both sides. It is deliberately a plain structural walk: no
- * element is filtered out for saying nothing, so the numbering is a property of
- * the parsed tree alone — the same whichever voice narrates it, and stable for
- * as long as a cached paragraph map refers to it. (Which numbered element a
- * given run *picks* does depend on what spoke; only the numbering is fixed.)
+ * Deriving narration and stamping the attributes both number elements with
+ * this one function, which is what makes an `o` name the element that carries
+ * it. It is deliberately a plain structural walk: no element is filtered out
+ * for saying nothing, so the numbering is a property of the parsed tree alone.
  * Elements that never own a run simply keep an id nothing highlights.
  *
- * It can only number what it is given, so the two sides must also parse the
- * same HTML into the same *tree*; that is `./parse-html`'s job (issue #1453).
+ * It can only number what it is given, so a server-side walk (the demo's
+ * recordings) must also parse the HTML into the browser's *tree*; that is
+ * `./parse-html`'s job (issue #1453).
  *
  * Changing what this numbers — or what `./runs` says — invalidates every cached
  * paragraph map, so it comes with a `NARRATION_FORMAT_VERSION` bump

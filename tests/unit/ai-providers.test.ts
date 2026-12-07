@@ -14,13 +14,10 @@ import {
   isModelAllowed,
   isProviderAvailable,
   isUsableOpenRouterModel,
-  listAllModels,
   supportsReasoningEffort,
   type AiProviderKeys,
 } from "@/server/services/ai-providers";
-import { TEXT_AI_PROVIDERS } from "@/lib/ai/providers";
 import { USER_AGENT } from "@/server/http/user-agent";
-import { getNarrationModelRef, isNarrationLlmAvailable } from "@/server/services/narration";
 import { parseModelRef } from "@/lib/ai/model-ref";
 import {
   buildChatCompletionBody,
@@ -35,7 +32,6 @@ import {
   DEFAULT_SUMMARIZATION_MODELS,
   SUMMARIZATION_PROVIDER_PRIORITY,
 } from "@/lib/summarization/constants";
-import { DEFAULT_NARRATION_MODELS, NARRATION_PROVIDERS } from "@/lib/narration/constants";
 
 const ENV_VARS = [
   "ANTHROPIC_API_KEY",
@@ -43,7 +39,6 @@ const ENV_VARS = [
   "OPENROUTER_API_KEY",
   "DEEPINFRA_API_KEY",
   "SUMMARIZATION_MODEL",
-  "NARRATION_MODEL",
   "SERVER_KEY_MODELS",
   "SERVER_KEY_MAX_INPUT_PRICE",
   "SERVER_KEY_MAX_OUTPUT_PRICE",
@@ -174,73 +169,6 @@ describe("getSummarizationModelId", () => {
   });
 });
 
-describe("getNarrationModelRef", () => {
-  it("defaults to the first-preference provider's model when nothing is configured", async () => {
-    clearEnv();
-    expect(await getNarrationModelRef(null)).toEqual(
-      parseModelRef(DEFAULT_NARRATION_MODELS[NARRATION_PROVIDERS[0]])
-    );
-  });
-
-  it("defaults to the first configured provider (Cerebras before OpenRouter)", async () => {
-    clearEnv();
-    expect(
-      await getNarrationModelRef(null, { openrouter: "o", cerebras: "c", plan: null })
-    ).toEqual(parseModelRef(DEFAULT_NARRATION_MODELS.cerebras));
-  });
-
-  it("defaults to OpenRouter when it's the only JSON-mode provider configured", async () => {
-    clearEnv();
-    expect(
-      await getNarrationModelRef(null, { openrouter: "o", anthropic: "a", plan: null })
-    ).toEqual(parseModelRef(DEFAULT_NARRATION_MODELS.openrouter));
-  });
-
-  it("accepts OpenRouter model IDs, including ones containing colons", async () => {
-    clearEnv();
-    expect(
-      await getNarrationModelRef("openrouter:openai/gpt-oss-20b:free", {
-        openrouter: "o",
-        plan: null,
-      })
-    ).toEqual({
-      provider: "openrouter",
-      model: "openai/gpt-oss-20b:free",
-    });
-  });
-
-  it("uses the user model when set", async () => {
-    clearEnv();
-    expect(
-      await getNarrationModelRef("cerebras:qwen-3.8-27b", { cerebras: "c", plan: null })
-    ).toEqual({
-      provider: "cerebras",
-      model: "qwen-3.8-27b",
-    });
-  });
-
-  it("uses the env var when the user model is unset", async () => {
-    clearEnv();
-    process.env.CEREBRAS_API_KEY = "csk-server";
-    process.env.NARRATION_MODEL = "cerebras:llama-3.3-70b";
-    expect(await getNarrationModelRef(null)).toEqual({
-      provider: "cerebras",
-      model: "llama-3.3-70b",
-    });
-  });
-
-  it("falls back to the default for non-OpenAI-compatible references", async () => {
-    clearEnv();
-    // Anthropic models can't do JSON-object responses, and a legacy bare ID
-    // parses as Anthropic — both must fall back to the default model.
-    process.env.ANTHROPIC_API_KEY = "sk-ant-server";
-    process.env.OPENROUTER_API_KEY = "sk-or-server";
-    const openRouterDefault = parseModelRef(DEFAULT_NARRATION_MODELS.openrouter);
-    expect(await getNarrationModelRef("anthropic:claude-sonnet-5")).toEqual(openRouterDefault);
-    expect(await getNarrationModelRef("some-bare-model")).toEqual(openRouterDefault);
-  });
-});
-
 describe("supportsReasoningEffort", () => {
   it("allows reasoning effort only for the gpt-oss family", () => {
     expect(supportsReasoningEffort("openai/gpt-oss-20b")).toBe(true);
@@ -286,12 +214,11 @@ describe("isUsableOpenRouterModel", () => {
     context_length: 131072,
     architecture: { output_modalities: ["text"] },
     pricing: { prompt: "0.00000015", completion: "0.0000006" },
-    supported_parameters: ["response_format", "reasoning", "temperature"],
+    supported_parameters: ["reasoning"],
   };
 
   it("keeps long-context, text-only chat models", () => {
     expect(isUsableOpenRouterModel(base)).toBe(true);
-    expect(isUsableOpenRouterModel(base, { jsonObject: true })).toBe(true);
   });
 
   it("drops models that also generate images or audio", () => {
@@ -315,12 +242,6 @@ describe("isUsableOpenRouterModel", () => {
     expect(isUsableOpenRouterModel({ ...base, pricing: { prompt: "-1", completion: "-1" } })).toBe(
       false
     );
-  });
-
-  it("requires JSON mode support only when asked", () => {
-    const noJson = { ...base, supported_parameters: ["temperature"] };
-    expect(isUsableOpenRouterModel(noJson)).toBe(true);
-    expect(isUsableOpenRouterModel(noJson, { jsonObject: true })).toBe(false);
   });
 });
 
@@ -453,10 +374,6 @@ describe("isModelAllowed", () => {
     expect(await getSummarizationModelId("openrouter:openai/o1-pro", { plan: null })).toBe(
       DEFAULT_SUMMARIZATION_MODELS.openrouter
     );
-    expect(await getNarrationModelRef("openrouter:openai/o1-pro", { plan: null })).toEqual({
-      provider: "openrouter",
-      model: "openai/gpt-oss-120b",
-    });
     expect(
       await getSummarizationModelId("openrouter:openai/o1-pro", { openrouter: "o", plan: null })
     ).toBe("openrouter:openai/o1-pro");
@@ -470,9 +387,6 @@ describe("isModelAllowed", () => {
     expect(await getSummarizationModelId(null, { plan: null })).toBe(
       DEFAULT_SUMMARIZATION_MODELS.openrouter
     );
-    expect(await getNarrationModelRef(null, { plan: null })).toEqual(
-      parseModelRef(DEFAULT_NARRATION_MODELS.openrouter)
-    );
   });
 
   it("rejects a model whose provider has no key at all", async () => {
@@ -483,9 +397,6 @@ describe("isModelAllowed", () => {
     expect(await getSummarizationModelId("anthropic:claude-opus-5", { plan: null })).toBe(
       DEFAULT_SUMMARIZATION_MODELS.cerebras
     );
-    expect(await getNarrationModelRef("openrouter:openai/gpt-oss-120b", { plan: null })).toEqual(
-      parseModelRef(DEFAULT_NARRATION_MODELS.cerebras)
-    );
     expect(isModelAllowed("anthropic:claude-opus-5", { anthropic: "a", plan: null })).toBe(true);
   });
 
@@ -495,7 +406,6 @@ describe("isModelAllowed", () => {
     expect(await isSummarizationAvailable({ plan: null })).toBe(true);
     process.env.SERVER_KEY_MODELS = "cerebras:*";
     expect(await isSummarizationAvailable({ plan: null })).toBe(false);
-    expect(await isNarrationLlmAvailable({ plan: null })).toBe(false);
     expect(await isSummarizationAvailable({ openrouter: "o", plan: null })).toBe(true);
   });
 
@@ -713,35 +623,6 @@ describe("generateChatCompletion", () => {
         ).rejects.toMatchObject({ failure: "rejected", provider: "cerebras", usedUserKey: true });
         expect(asked().at(-1)?.[0]).toBe("anthropic");
       });
-
-      it("skips a host that can't do what's asked", async () => {
-        cerebrasFailure = 503;
-        await expect(
-          generateChatCompletion(model, { plan: null }, "summaries", {
-            ...options,
-            jsonObject: true,
-          })
-        ).rejects.toMatchObject({ failure: "busy", provider: "cerebras" });
-        expect(asked().map(([provider]) => provider)).not.toContain("anthropic");
-      });
-    });
-
-    it("never asks a provider that can't do JSON mode for it, nor lists its models", async () => {
-      pointSdksAtServer();
-      await expect(
-        generateChatCompletion(
-          { provider: "anthropic", model: "claude-haiku-4-5" },
-          { anthropic: "user-key", plan: null },
-          "summaries",
-          { userPrompt: "hi", maxTokens: 10, jsonObject: true }
-        )
-      ).rejects.toThrow("JSON-object responses are not supported for Anthropic");
-      expect(
-        await listAllModels({ anthropic: "user-key", plan: null }, TEXT_AI_PROVIDERS, {
-          jsonObject: true,
-        })
-      ).toEqual([]);
-      expect(requests).toEqual([]);
     });
   });
 });
@@ -851,15 +732,12 @@ describe("buildChatCompletionBody (OpenRouter)", () => {
     system: "sys",
     userPrompt: "hi",
     maxTokens: 100,
-    temperature: 0.1,
     reasoningEffort: "low" as const,
-    jsonObject: true,
   };
 
   it("sends optional parameters only when the model supports them", () => {
-    const body = buildChatCompletionBody("m", options, ["response_format"], "throughput");
+    const body = buildChatCompletionBody("m", options, [], "throughput");
     expect(body).not.toHaveProperty("max_tokens");
-    expect(body).not.toHaveProperty("temperature");
     expect(body).not.toHaveProperty("reasoning");
     expect(body).toMatchObject({
       model: "m",
@@ -867,32 +745,14 @@ describe("buildChatCompletionBody (OpenRouter)", () => {
         { role: "system", content: "sys" },
         { role: "user", content: "hi" },
       ],
-      response_format: { type: "json_object" },
-      provider: { sort: "throughput", require_parameters: true },
+      provider: { sort: "throughput" },
     });
   });
 
   it("includes supported parameters", () => {
     expect(
-      buildChatCompletionBody(
-        "m",
-        options,
-        ["max_tokens", "temperature", "reasoning", "response_format"],
-        "throughput"
-      )
-    ).toMatchObject({ max_tokens: 100, temperature: 0.1, reasoning: { effort: "low" } });
-  });
-
-  it("only requires parameters for JSON mode", () => {
-    const body = buildChatCompletionBody(
-      "m",
-      { userPrompt: "hi", maxTokens: 100 },
-      [],
-      "throughput"
-    );
-    expect(body).toMatchObject({ provider: { sort: "throughput" } });
-    expect(body.provider).not.toHaveProperty("require_parameters");
-    expect(body).not.toHaveProperty("response_format");
+      buildChatCompletionBody("m", options, ["max_tokens", "reasoning"], "throughput")
+    ).toMatchObject({ max_tokens: 100, reasoning: { effort: "low" } });
   });
 
   it("keeps to the price caps it's given", () => {

@@ -3,21 +3,23 @@
  *
  * These are the properties the walk exists to guarantee, tested generically
  * rather than one markup shape at a time — the per-shape expectations live in
- * `html-to-narration-input.timing.test.ts` and `client-paragraph-ids.test.ts`.
+ * `narration-runs.test.ts` and `client-paragraph-ids.test.ts`.
  *
- 1. **Coverage**: every word in the entry is narrated exactly once — the
+ * 1. **Coverage**: every word in the entry is narrated exactly once — the
  *    property the run partition exists to guarantee (see the module docs on
- *    `runs.ts` for why the previous design couldn't), checked here rather than
- *    one markup shape at a time.
- * 2. **Numbering agreement**: the server (parse5 + linkedom) and the client
- *    (DOMParser) must number the same elements, or a narration paragraph
- *    highlights the wrong one.
+ *    `runs.ts` for why the previous design couldn't). Checked over both trees
+ *    the walk runs on: the browser's (`DOMParser`) and the one the server
+ *    builds for the demo's recordings (`parseBodyAsBrowser`).
+ * 2. **Highlight targets**: every paragraph the server's tree yields points at
+ *    an element the browser marks, or the demo's recorded narration
+ *    highlights the wrong one. The numbering itself is pinned in
+ *    paragraph-id-consistency.test.ts.
  *
  * @vitest-environment jsdom
  */
 
 import { describe, it, expect } from "vitest";
-import { htmlToNarrationInput } from "../../src/lib/narration/html-to-narration-input";
+import { narrationOf } from "../utils/narration";
 import {
   htmlToClientNarration,
   processHtmlForHighlighting,
@@ -28,7 +30,7 @@ import {
  * the ones past narration bugs came from, and the awkward nestings in between.
  *
  * Every word is unique (`w0`, `w1`, …) so a missing or repeated one is
- * unambiguous — the structural markers narration adds ("Quote:", "- ") share no
+ * unambiguous — the words narration adds ("Image:", "(link to …)") share no
  * vocabulary with them.
  */
 const SHAPES = [
@@ -153,8 +155,8 @@ function announcedLinks(texts: string[]): number {
 
 describe("narration walk invariants", () => {
   describe("every word is narrated exactly once", () => {
-    it.each(SHAPES)("server: %s", (html) => {
-      const texts = htmlToNarrationInput(html).paragraphs.map((p) => p.text);
+    it.each(SHAPES)("parseBodyAsBrowser: %s", (html) => {
+      const texts = narrationOf(html).map((p) => p.text);
       const spoken = wordCounts(texts);
 
       for (const word of expectedWords(html)) {
@@ -166,7 +168,7 @@ describe("narration walk invariants", () => {
       expect(announcedLinks(texts), `link boilerplate in ${html}`).toBe(urlLinks(html));
     });
 
-    it.each(SHAPES)("client: %s", (html) => {
+    it.each(SHAPES)("browser: %s", (html) => {
       const texts = [htmlToClientNarration(html).narrationText];
       const spoken = wordCounts(texts);
 
@@ -178,16 +180,13 @@ describe("narration walk invariants", () => {
     });
   });
 
-  describe("server and client number the same elements", () => {
+  describe("paragraphs point at elements the browser marks", () => {
     it.each(SHAPES)("%s", (html) => {
-      // The client stamps `data-para-id` in the numbering both sides share, so
-      // the tag at each index must be the same one the server counted.
+      // The browser stamps `data-para-id` in the numbering both trees share.
       const clientTags = [...processHtmlForHighlighting(html).matchAll(/<(\w+)[^>]*data-para-id/g)];
-      const serverTags = [...htmlToNarrationInput(html).paragraphs.map((p) => p.o)].filter(
-        (o) => o >= 0
-      );
+      const serverTags = [...narrationOf(html).map((p) => p.o)].filter((o) => o >= 0);
 
-      // Every `o` the server produced names an element the client marked.
+      // Every `o` from the server's tree names an element the browser marked.
       for (const o of serverTags) {
         expect(o, `para-${o} beyond the ${clientTags.length} elements marked`).toBeLessThan(
           clientTags.length
@@ -199,7 +198,7 @@ describe("narration walk invariants", () => {
       const html =
         '<div>w0<p>w1</p></div><figure><img alt="w2"><figcaption>w3</figcaption></figure>';
       const marked = processHtmlForHighlighting(html);
-      const paragraphs = htmlToNarrationInput(html).paragraphs;
+      const paragraphs = narrationOf(html);
 
       // div holds the loose "w0", the <p> holds "w1", the figure speaks image
       // and caption together.
@@ -265,14 +264,14 @@ describe("narration walk invariants", () => {
         const counter = { n: 0 };
         const html = generate(next, counter, 4);
 
-        // A word inside `<pre>` is deliberately unspoken in the TTS voice and a
-        // table's cells are re-read by the table, so the fuzzer avoids both; the
-        // words it does produce must all be spoken, once, by both voices.
-        const byVoice: [string, string[]][] = [
-          ["server", htmlToNarrationInput(html).paragraphs.map((p) => p.text)],
-          ["client", [htmlToClientNarration(html).narrationText]],
+        // A word inside `<pre>` is deliberately unspoken and a table's cells are
+        // re-read by the table, so the fuzzer avoids both; the words it does
+        // produce must all be spoken, once, over both trees.
+        const byTree: [string, string[]][] = [
+          ["parseBodyAsBrowser", narrationOf(html).map((p) => p.text)],
+          ["browser", [htmlToClientNarration(html).narrationText]],
         ];
-        for (const [label, texts] of byVoice) {
+        for (const [label, texts] of byTree) {
           const spoken = wordCounts(texts);
           const expected = [...new Set(expectedWords(html))].sort();
           expect(

@@ -744,7 +744,7 @@ describe("htmlToClientNarration", () => {
       expect(result.paragraphMap).toEqual([{ n: 0, o: 0 }]);
     });
 
-    it("narrates a quoted paragraph once, not once per wrapper (issue #1441)", () => {
+    it("narrates a quoted paragraph once, not once per wrapper (issue #1445)", () => {
       const html = "<blockquote><p>A famous quote goes here.</p></blockquote>";
       const result = htmlToClientNarration(html);
 

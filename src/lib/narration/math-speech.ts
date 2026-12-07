@@ -1,6 +1,6 @@
 /**
- * Presentation MathML as words, so neither the TTS engine nor the narration
- * LLM has to guess at structure that flat text loses: `<msup><mn>10</mn><mn>12</mn></msup>`
+ * Presentation MathML as words, so the TTS engine doesn't have to guess at
+ * structure that flat text loses: `<msup><mn>10</mn><mn>12</mn></msup>`
  * has text "1012" (issue #2310). Covers the layout elements the sanitizer keeps
  * (`ALLOWED_TAGS` in `native/sanitizer/core/src/sanitize.rs`); anything else is
  * read as its children, in order.

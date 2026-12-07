@@ -501,48 +501,6 @@ export function updateFeedHealthMetrics(
 }
 
 // ============================================================================
-// Narration Metrics
-// ============================================================================
-
-/**
- * `llm`: preprocessed by the narration model (any of `NARRATION_PROVIDERS`);
- * `fallback`: the plain-text conversion.
- */
-export type NarrationSource = "llm" | "fallback";
-
-/** `api_error`: the narration model's provider call failed; `empty_response`: it answered nothing. */
-export type NarrationErrorType = "api_error" | "empty_response";
-
-const narrationGeneratedTotal = getOrCreate(Counter, {
-  name: "narration_generated_total",
-  help: "Total narration generations",
-  labelNames: ["cached", "source"] as const,
-});
-
-const narrationGenerationErrorsTotal = getOrCreate(Counter, {
-  name: "narration_generation_errors_total",
-  help: "Total narration generation errors",
-  labelNames: ["error_type"] as const,
-});
-
-export function trackNarrationGenerated(cached: boolean, source: NarrationSource): void {
-  narrationGeneratedTotal?.inc({ cached: String(cached), source });
-}
-
-export function trackNarrationGenerationError(errorType: NarrationErrorType): void {
-  narrationGenerationErrorsTotal?.inc({ error_type: errorType });
-}
-
-/** Times only the model's generation, not a fallback or a cache hit. */
-export const startNarrationGenerationTimer = histogramTimer(
-  getOrCreate(Histogram, {
-    name: "narration_generation_duration_seconds",
-    help: "Narration generation duration in seconds",
-    buckets: [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30],
-  })
-);
-
-// ============================================================================
 // Enhanced Voice Metrics (browser events, through /api/v1/telemetry)
 // ============================================================================
 
@@ -583,18 +541,4 @@ export function trackEnhancedVoiceModelDownloadFailed(errorType: VoiceDownloadEr
 
 export function trackNarrationPlaybackStarted(provider: TTSProviderId): void {
   narrationPlaybackStartedTotal?.inc({ provider });
-}
-
-// ============================================================================
-// Narration Highlighting Metrics
-// ============================================================================
-
-/** Highlighting fell back to positional mapping, without the model's markers. */
-const narrationHighlightFallbackTotal = getOrCreate(Counter, {
-  name: "narration_highlight_fallback_total",
-  help: "Total times fallback positional mapping was used for highlighting",
-});
-
-export function trackNarrationHighlightFallback(): void {
-  narrationHighlightFallbackTotal?.inc();
 }

@@ -1,10 +1,10 @@
 /**
  * Parsing entry HTML server-side into the tree a browser would build.
  *
- * Narration numbers elements on both sides of the wire — the server to say
- * which paragraph is which, the client to stamp the `data-para-id`s those
- * numbers name — so the two must agree on the tree, not just on the numbering
- * rule (see `./block-elements`). The client gets its tree from `DOMParser`,
+ * The demo's recordings are narration the server derives
+ * (`demo-narration.ts`), which must say exactly what the client says for the
+ * same HTML, so the two must agree on the tree, not just on the walk (see
+ * `./block-elements`). The client gets its tree from `DOMParser`,
  * a spec tree builder. linkedom is not one: it leaves content where the markup
  * put it, where the spec's tree construction moves things. Content a table
  * can't hold is foster-parented out to just before the table, a `<table>`
@@ -19,17 +19,11 @@
  * linkedom reproduces the browser's tree, and the walk stays the shared,
  * isomorphic code it is.
  *
- * Two things it does not fix, both handled elsewhere:
- *
- * - **Rawtext elements linkedom doesn't know are rawtext** (`iframe`). parse5
- *   reads their content as text, correctly, but serializing writes it back as
- *   markup and linkedom re-parses it into elements. `NON_PROSE` in
- *   `./block-elements` keeps the walk out of them on both sides instead.
- * - **Cost.** The second parse adds roughly half again to the parse, tens of ms
- *   on a large body. Narration is pure JS, so unlike the sanitizer and the
- *   article extractor it can't move that off the event loop (see "Event-loop
- *   protection" in `src/server/html/CLAUDE.md`); a big entry blocks it for as
- *   long as the walk itself already does.
+ * What it does not fix: rawtext elements linkedom doesn't know are rawtext
+ * (`iframe`). parse5 reads their content as text, correctly, but serializing
+ * writes it back as markup and linkedom re-parses it into elements.
+ * `NON_PROSE` in `./block-elements` keeps the walk out of them on both sides
+ * instead.
  *
  * Server-only: both parsers are. Do not import this from a client component.
  *

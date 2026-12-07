@@ -2,8 +2,8 @@
  * Generic AI provider layer.
  *
  * Puts the text providers (`@/lib/ai/providers`) behind one interface, the
- * adapters in {@link TEXT_PROVIDER_ADAPTERS}, so features (summarization,
- * narration preprocessing) can run on any configured one. A user's own key
+ * adapters in {@link TEXT_PROVIDER_ADAPTERS}, so summarization can run on
+ * any configured one. A user's own key
  * for a provider overrides the server's (`<PROVIDER>_API_KEY`); a provider is
  * "available" when either is set.
  */
@@ -253,13 +253,6 @@ export interface ChatCompletionOptions {
   /** Output token cap (reasoning models spend part of this on reasoning). */
   maxTokens: number;
   /**
-   * Request a JSON-object response. Throws for a provider that can't give one
-   * (see {@link TextProviderAdapter.jsonObject}).
-   */
-  jsonObject?: boolean;
-  /** Sampling temperature. Ignored for Anthropic. */
-  temperature?: number;
-  /**
    * Reasoning effort for reasoning models. Ignored for Anthropic, and only
    * sent to models that accept the parameter (see
    * {@link supportsReasoningEffort}).
@@ -361,11 +354,7 @@ function openRouterSort(keys: AiProviderKeys | undefined, onUserKey: boolean): O
 }
 
 /** The call for `ref` on `keys`, or why it can't be made. */
-async function textCall(
-  ref: ModelRef,
-  keys: AiProviderKeys | undefined,
-  options: ChatCompletionOptions
-): Promise<TextCall> {
+async function textCall(ref: ModelRef, keys: AiProviderKeys | undefined): Promise<TextCall> {
   const provider = ref.provider;
   if (!isTextAiProvider(provider)) {
     throw new Error(`${aiProviderName(provider)} is only used for cloud voices`);
@@ -381,32 +370,24 @@ async function textCall(
   if (!(await isTextModelAllowed(modelRef, keys))) {
     throw new Error(`${modelRef} isn't allowed on the server's ${aiProviderName(provider)} key`);
   }
-  if (options.jsonObject && !TEXT_PROVIDER_ADAPTERS[provider].jsonObject) {
-    throw new Error(`JSON-object responses are not supported for ${aiProviderName(provider)}`);
-  }
   const onUserKey = isOnUserKey(provider, keys);
   return { provider, model: ref.model, apiKey, onUserKey, sort: openRouterSort(keys, onUserKey) };
 }
 
 /**
  * The other hosts of `first`'s model to fail over to ({@link failoverModels}),
- * in order: those the server has a key for that can do what's asked. A
+ * in order: those the server has a key for. A
  * user's own key is only used the way they picked, but the server's back
  * them up, whether or not users may pick that host (`model-failover.ts`),
  * where the user's plan lets that host run on the server's keys.
  */
-function textFailovers(
-  first: TextCall,
-  keys: AiProviderKeys,
-  options: ChatCompletionOptions
-): TextCall[] {
+function textFailovers(first: TextCall, keys: AiProviderKeys): TextCall[] {
   const firstRef = formatModelRef(first.provider, first.model);
   return failoverModels(firstRef).flatMap((id) => {
     const { provider, model } = parseModelRef(id);
     const apiKey = getProviderApiKey(provider);
     if (!apiKey || !isTextAiProvider(provider)) return [];
     if (!planAllowsOnServerKey(keys, id)) return [];
-    if (options.jsonObject && !TEXT_PROVIDER_ADAPTERS[provider].jsonObject) return [];
     return [{ provider, model, apiKey, onUserKey: false, sort: openRouterSort(keys, false) }];
   });
 }
@@ -429,7 +410,7 @@ export async function generateChatCompletion(
   quota: PlanQuota,
   options: ChatCompletionOptions
 ): Promise<string> {
-  const first = await textCall(ref, keys, options);
+  const first = await textCall(ref, keys);
   // Counted once, before the first call on the server's keys: up front, or
   // when the user's own key fails over to them. Out of quota, a failover
   // isn't tried, and the user's own key's failure is what they hear.
@@ -438,7 +419,7 @@ export async function generateChatCompletion(
     await chargeServerKeyUse(keys, quota);
     charged = true;
   }
-  const calls = [first, ...textFailovers(first, keys, options)];
+  const calls = [first, ...textFailovers(first, keys)];
   let firstError: TextGenerationError | null = null;
   for (const [index, call] of calls.entries()) {
     if (!call.onUserKey && !charged) {
@@ -496,25 +477,11 @@ export interface AiModel {
   outputPricePerMillion?: number;
 }
 
-/**
- * Capabilities a feature needs from a model; models lacking them are hidden
- * from that feature's picker.
- */
-export interface ModelRequirements {
-  /** The model must support JSON-object responses. */
-  jsonObject?: boolean;
-}
-
 /** A text provider's chat completions and model catalog. */
 interface TextProviderAdapter {
-  /**
-   * Whether the provider can be asked for a JSON-object response at all.
-   * One that can lists only the models able to give one when that's required.
-   */
-  jsonObject: boolean;
   /** The response text ("" for none) to `options` from `model` (provider-native). */
   complete(call: TextCall, model: string, options: ChatCompletionOptions): Promise<string>;
-  listModels(call: ProviderCall, requirements: ModelRequirements): Promise<AiModel[]>;
+  listModels(call: ProviderCall): Promise<AiModel[]>;
 }
 
 /** A chat completion request to Cerebras' OpenAI-compatible SDK. */
@@ -522,9 +489,7 @@ function cerebrasRequest(model: string, options: ChatCompletionOptions) {
   return {
     model,
     max_completion_tokens: options.maxTokens,
-    ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
-    ...(options.jsonObject ? { response_format: { type: "json_object" as const } } : {}),
     messages: [
       ...(options.system ? [{ role: "system" as const, content: options.system }] : []),
       { role: "user" as const, content: options.userPrompt },
@@ -534,7 +499,6 @@ function cerebrasRequest(model: string, options: ChatCompletionOptions) {
 
 const TEXT_PROVIDER_ADAPTERS: Record<TextAiProvider, TextProviderAdapter> = {
   anthropic: {
-    jsonObject: false,
     complete: async (call, model, options) => {
       const response = await anthropicClient(call).messages.create({
         model,
@@ -557,9 +521,7 @@ const TEXT_PROVIDER_ADAPTERS: Record<TextAiProvider, TextProviderAdapter> = {
       }));
     },
   },
-  // Every chat model Cerebras serves does JSON mode, and it lists nothing else.
   cerebras: {
-    jsonObject: true,
     complete: async (call, model, options) => {
       const response = await cerebrasClient(call).chat.completions.create(
         cerebrasRequest(model, options)
@@ -580,7 +542,6 @@ const TEXT_PROVIDER_ADAPTERS: Record<TextAiProvider, TextProviderAdapter> = {
         .sort(byDisplayName),
   },
   openrouter: {
-    jsonObject: true,
     complete: ({ apiKey, onUserKey, sort }, model, options) =>
       openRouterChatCompletion(
         apiKey,
@@ -590,9 +551,9 @@ const TEXT_PROVIDER_ADAPTERS: Record<TextAiProvider, TextProviderAdapter> = {
         onUserKey ? null : serverKeyTokenPriceCaps(formatModelRef("openrouter", model)),
         TEXT_REQUEST_BUDGET_MS
       ),
-    listModels: async (_call, requirements) =>
+    listModels: async () =>
       (await listOpenRouterModels("text"))
-        .filter((model) => isUsableOpenRouterModel(model, requirements))
+        .filter(isUsableOpenRouterModel)
         .map((model) => ({
           id: formatModelRef("openrouter", model.id),
           displayName: model.name,
@@ -639,30 +600,23 @@ export function simplifyModelIds(
 
 /**
  * Minimum context window (in tokens) for a model to appear in the summarization
- * and narration pickers. Summarization feeds up to ~12k tokens of article text
+ * picker. Summarization feeds up to ~12k tokens of article text
  * plus the prompt and reserves several thousand output/reasoning tokens, so
  * short-context models can't reasonably summarize a full article.
  */
 const MIN_CONTEXT_WINDOW = 32768;
 
 /**
- * Whether an OpenRouter model can serve summarization/narration: text-only
+ * Whether an OpenRouter model can serve summarization: text-only
  * output (drops image/audio generators), a long enough context, and
  * synchronous (`:batch` variants only work through the async batch API).
  */
-export function isUsableOpenRouterModel(
-  model: OpenRouterModel,
-  requirements: ModelRequirements = {}
-): boolean {
+export function isUsableOpenRouterModel(model: OpenRouterModel): boolean {
   const outputs = model.architecture?.output_modalities ?? ["text"];
   if (outputs.length !== 1 || outputs[0] !== "text") return false;
   if (model.id.endsWith(":batch")) return false;
   if ((model.context_length ?? 0) < MIN_CONTEXT_WINDOW) return false;
-  if (pricePerMillionUnits(model.pricing?.prompt) === undefined) return false;
-  if (requirements.jsonObject && !model.supported_parameters?.includes("response_format")) {
-    return false;
-  }
-  return true;
+  return pricePerMillionUnits(model.pricing?.prompt) !== undefined;
 }
 
 /** Claude model families we surface, one (newest) model per family. */
@@ -697,27 +651,19 @@ export function filterToLatestClaudeGeneration(
 }
 
 /**
- * Lists selectable text models across the requested providers (default: all),
- * skipping providers with no usable key (none, or the user's can't be read)
- * and, when JSON-object responses are required, those that can't give one.
+ * Lists selectable text models across the text providers, skipping providers
+ * with no usable key (none, or the user's can't be read).
  * A provider whose listing fails is logged and skipped so the others still
  * show up.
  */
-export async function listAllModels(
-  keys?: AiProviderKeys,
-  providers: readonly TextAiProvider[] = TEXT_AI_PROVIDERS,
-  requirements: ModelRequirements = {}
-): Promise<AiModel[]> {
+export async function listAllModels(keys?: AiProviderKeys): Promise<AiModel[]> {
   const results = await Promise.all(
-    providers.map(async (provider) => {
+    TEXT_AI_PROVIDERS.map(async (provider) => {
       const adapter = TEXT_PROVIDER_ADAPTERS[provider];
       const apiKey = getProviderApiKey(provider, keys);
-      if (!apiKey || (requirements.jsonObject && !adapter.jsonObject)) return [];
+      if (!apiKey) return [];
       try {
-        return await adapter.listModels(
-          { apiKey, onUserKey: isOnUserKey(provider, keys) },
-          requirements
-        );
+        return await adapter.listModels({ apiKey, onUserKey: isOnUserKey(provider, keys) });
       } catch (error) {
         logger.error("Failed to list AI models", {
           provider,

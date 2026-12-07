@@ -32,9 +32,4 @@ reader assets (scripts, fonts, `appearance.json`) are bundled from
 
 ### Narration
 
-How narration works in the app is in `Narrator`'s and `SpeechEngine`'s KDoc;
-what's left:
-
-- **AI-normalized text** (`narration.generate`): token access, fetched on
-  demand; offline it falls back to the reader's own paragraphs. Its paragraph
-  map indexes the same elements, so highlighting is unchanged.
+How narration works in the app is in `Narrator`'s and `SpeechEngine`'s KDoc.

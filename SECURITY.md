@@ -212,11 +212,7 @@ fetches user-influenced URLs and must never be usable to reach internal services
   memberships and live tags** (`reached_tag_lists`), and a list page joins them on
   the user as well as the list id: Uncategorized's list id is the user's id, and a
   tag id from the request must never reach another user's rows (`listRowsOf`).
-- AI summaries are keyed `(user_id, content_hash)`. Narration is a shared cache of a
-  deterministic transform of public content, so **only a failure the content causes
-  may be recorded on a `narration_content` row** — never one from a user's own key
-  or model (`narrationFailureScope`, #1755) — and **a user-picked model's output is
-  cached under a key bound to that user and model** (`narrationContentHash`).
+- AI summaries are keyed `(user_id, content_hash)`.
 
 ## 8. Companion APIs (Wallabag, Google Reader, MCP, save extensions, Discord bot)
 

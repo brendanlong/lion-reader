@@ -64,15 +64,6 @@ interface SpeechStub {
 
 let speech: SpeechStub;
 
-const CLOUD_MODEL = {
-  id: "deepinfra:hexgrad/Kokoro-82M",
-  displayName: "Kokoro",
-  provider: "deepinfra" as const,
-  providerDisplayName: "DeepInfra",
-  voices: [{ id: "af_heart", name: "af_heart" }],
-  defaultVoice: "af_heart",
-};
-
 beforeEach(() => {
   stubMemoryLocalStorage();
   localStorage.setItem("lion-reader-narration-settings", JSON.stringify({ provider: "browser" }));
@@ -448,102 +439,9 @@ describe("ArticleNarrator at the ends of the article", () => {
   });
 });
 
-/**
- * With LLM normalization on, narration text comes from a (slow) server call.
- * If the user closes the entry or switches the displayed variant before it
- * returns, the result belongs to nobody: speaking it would start the page-global
- * speech engine with no controls on screen, and storing it would pair the new
- * variant with the old variant's text and paragraph map.
- */
-describe("narration that finishes generating after the user moved on", () => {
-  /** A `narration.generate` whose responses wait for `release()`. */
-  function deferredGenerate() {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const handler = async () => {
-      await gate;
-      return {
-        narration: "Server narration.",
-        cached: false,
-        source: "llm" as const,
-        paragraphMap: [{ n: 0, o: 0 }],
-      };
-    };
-    return { handler, release };
-  }
-
-  function renderLlmHarness(handler: () => Promise<unknown>) {
-    return renderWithTrpc(<NarrationHarness content={SKEWED_HTML} />, {
-      handlers: { "narration.generate": handler },
-      wrapper: (children) => <KeyboardShortcutsProvider>{children}</KeyboardShortcutsProvider>,
-    });
-  }
-
-  /** Lets the released request run through to wherever it would start speaking. */
-  async function settle(release: () => void) {
-    await act(async () => {
-      release();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  }
-
-  beforeEach(() => {
-    localStorage.setItem(
-      "lion-reader-narration-settings",
-      JSON.stringify({ provider: "browser", useLlmNormalization: true })
-    );
-  });
-
-  it("speaks the server narration when nothing changed while it generated", async () => {
-    const generate = deferredGenerate();
-    const { callsFor } = renderLlmHarness(generate.handler);
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(callsFor("narration.generate")).toHaveLength(1));
-
-    await settle(generate.release);
-
-    expect(speech.speak).toHaveBeenCalledTimes(1);
-    expect((speech.speak.mock.lastCall?.[0] as { text: string }).text).toBe("Server narration.");
-  });
-
-  it("doesn't start speaking after the entry is closed", async () => {
-    const generate = deferredGenerate();
-    const { callsFor, unmount } = renderLlmHarness(generate.handler);
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(callsFor("narration.generate")).toHaveLength(1));
-
-    unmount();
-    await settle(generate.release);
-
-    expect(speech.speak).not.toHaveBeenCalled();
-  });
-
-  it("drops the old variant's narration when the variant changes mid-generation", async () => {
-    const generate = deferredGenerate();
-    const { callsFor, rerender } = renderLlmHarness(generate.handler);
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(callsFor("narration.generate")).toHaveLength(1));
-
-    rerender(<NarrationHarness content={SKEWED_HTML} showFullContent={true} />);
-    await settle(generate.release);
-
-    expect(speech.speak).not.toHaveBeenCalled();
-    // Back to idle, and the next play narrates the variant now on screen rather
-    // than reusing the stale text.
-    fireEvent.click(await screen.findByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(speech.speak).toHaveBeenCalledTimes(1));
-    const calls = callsFor("narration.generate");
-    expect(calls).toHaveLength(2);
-    expect(calls[1].input).toMatchObject({ showFullContent: true });
-  });
-
+describe("cloud voice availability", () => {
   it("reads with built-in voices when the server lists no cloud voices", async () => {
-    localStorage.setItem(
-      "lion-reader-narration-settings",
-      JSON.stringify({ useLlmNormalization: true, provider: "cloud" })
-    );
+    localStorage.setItem("lion-reader-narration-settings", JSON.stringify({ provider: "cloud" }));
     // So the browser could play cloud voices, and only the empty list rules them out.
     vi.stubGlobal(
       "MediaSource",
@@ -554,12 +452,6 @@ describe("narration that finishes generating after the user moved on", () => {
     const { callsFor } = renderWithTrpc(<NarrationHarness content={SKEWED_HTML} />, {
       handlers: {
         "narration.listVoiceModels": () => ({ models: [], defaultModelId: "" }),
-        "narration.generate": () => ({
-          narration: "Server narration.",
-          cached: false,
-          source: "llm",
-          paragraphMap: [],
-        }),
       },
       wrapper: (children) => <KeyboardShortcutsProvider>{children}</KeyboardShortcutsProvider>,
     });
@@ -590,97 +482,5 @@ describe("narration that finishes generating after the user moved on", () => {
     expect(screen.getByRole("button", { name: "Listen" })).toBeDisabled();
     await act(async () => answer({ models: [], defaultModelId: "" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Listen" })).toBeEnabled());
-  });
-
-  it("doesn't let an abandoned cloud request stop the playback that replaced it", async () => {
-    localStorage.setItem(
-      "lion-reader-narration-settings",
-      JSON.stringify({ useLlmNormalization: true, provider: "cloud" })
-    );
-    // jsdom has the element but not media playback, Media Source Extensions
-    // or object URLs. The stub source never opens, so B stays buffering (which
-    // still shows "Pause") — enough to see whether A's release stops it.
-    vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
-    vi.spyOn(window.HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-    vi.stubGlobal(
-      "URL",
-      class extends URL {
-        static createObjectURL = () => "blob:stream";
-        static revokeObjectURL = () => {};
-      }
-    );
-    vi.stubGlobal(
-      "MediaSource",
-      class extends EventTarget {
-        static isTypeSupported = () => true;
-      }
-    );
-    // Speech that never arrives.
-    vi.stubGlobal("fetch", () => new Promise(() => {}));
-
-    // The first generate (A) waits for release(); later ones answer at once.
-    const first = deferredGenerate();
-    let generateCalls = 0;
-    const { callsFor, rerender } = renderWithTrpc(<NarrationHarness content={SKEWED_HTML} />, {
-      handlers: {
-        "narration.listVoiceModels": () => ({
-          models: [CLOUD_MODEL],
-          defaultModelId: CLOUD_MODEL.id,
-        }),
-        "narration.generate": () =>
-          generateCalls++ === 0
-            ? first.handler()
-            : { narration: "Newer narration.", cached: false, source: "llm", paragraphMap: [] },
-      },
-      wrapper: (children) => <KeyboardShortcutsProvider>{children}</KeyboardShortcutsProvider>,
-    });
-
-    await waitFor(() => expect(screen.getByRole("button", { name: "Listen" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(callsFor("narration.generate")).toHaveLength(1));
-
-    // Switching the variant abandons A, and B starts playing before A returns.
-    rerender(<NarrationHarness content={SKEWED_HTML} showFullContent={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
-
-    await settle(first.release);
-
-    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
-  });
-
-  it("shows the new variant as generating, not mid-playback in the old one", async () => {
-    // The first variant narrates at once; the second waits for release().
-    const second = deferredGenerate();
-    let generateCalls = 0;
-    const { callsFor, rerender } = renderWithTrpc(<NarrationHarness content={SKEWED_HTML} />, {
-      handlers: {
-        "narration.generate": () =>
-          generateCalls++ === 0
-            ? {
-                narration: "One.\n\nTwo.\n\nThree.",
-                cached: false,
-                source: "llm",
-                paragraphMap: [],
-              }
-            : second.handler(),
-      },
-      wrapper: (children) => <KeyboardShortcutsProvider>{children}</KeyboardShortcutsProvider>,
-    });
-    await startNarration();
-    fireEvent.click(nextButton());
-    expect(screen.getByText("2/4")).toBeInTheDocument();
-
-    rerender(<NarrationHarness content={SKEWED_HTML} showFullContent={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(callsFor("narration.generate")).toHaveLength(2));
-
-    expect(screen.getByRole("button", { name: "Generating..." })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Next paragraph" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/ of /)).not.toBeInTheDocument();
-
-    await settle(second.release);
-    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
-    expect(screen.getByText("1/2")).toBeInTheDocument();
   });
 });

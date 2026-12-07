@@ -177,7 +177,7 @@ Press **Summarize** (the sparkles icon) on any article for a short overview of i
 
 ## Your own API key
 
-Summaries and cloud voices work without any setup, within your plan's limits, which you can see under [Settings → Account → Plan](/settings#plan). If you run out, want models your plan doesn't include, or want AI text cleanup for narration on a plan that doesn't include it, add your own key from an AI provider like Anthropic or OpenRouter under [AI Provider API Keys](/settings/ai#ai-provider-keys). Calls on your own key don't count against your plan.
+Summaries and cloud voices work without any setup, within your plan's limits, which you can see under [Settings → Account → Plan](/settings#plan). If you run out or want models your plan doesn't include, add your own key from an AI provider like Anthropic or OpenRouter under [AI Provider API Keys](/settings/ai#ai-provider-keys). Calls on your own key don't count against your plan.
 
 Don't want narration at all? Turn it off on the same page.
 `.trim(),

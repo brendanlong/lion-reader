@@ -1,33 +1,26 @@
 /** Wall-clock budgets for narrating hostile or very large markup. */
 
 import { describe, it, expect } from "vitest";
-import {
-  htmlToNarrationInput,
-  type HtmlToNarrationInputResult,
-} from "../../src/lib/narration/html-to-narration-input";
+import { narrationOf } from "../utils/narration";
+import type { NarrationRun } from "../../src/lib/narration/runs";
 
-function narrated(result: HtmlToNarrationInputResult): string[] {
-  return result.paragraphs.map((paragraph) => paragraph.text);
+function narrated(result: NarrationRun[]): string[] {
+  return result.map((paragraph) => paragraph.text);
 }
 
-describe("lists", () => {
-  it("narrates thousands of blocks under a wrapper in reasonable time", () => {
-    // Two questions are asked of a wrapper by every block inside it — which
-    // of my blocks carries the marker, and does this figure say anything of
-    // its own — and answering either one walks the wrapper. Unmemoized that
-    // is quadratic: these took 1.4s and 1.3s, and 4× the blocks took 16×.
-    // Both run in tens of milliseconds, so the bound has plenty of slack.
-    for (const [html, first] of [
-      [`<ul><li>${"<p>text here</p>".repeat(3000)}</li></ul>`, "- text here"],
-      [`<figure>${"<p>text here</p>".repeat(3000)}</figure>`, "text here"],
-    ] as const) {
-      const started = performance.now();
-      const result = htmlToNarrationInput(html);
+describe("figures", () => {
+  it("narrates thousands of blocks in a figure in reasonable time", () => {
+    // Asking, per block inside a figure, whether the figure says anything of
+    // its own walks the figure each time: quadratic, 1.3s here, and 4× the
+    // blocks took 16×. Linear, it takes tens of milliseconds, so the bound has
+    // plenty of slack.
+    const html = `<figure>${"<p>text here</p>".repeat(3000)}</figure>`;
+    const started = performance.now();
+    const result = narrationOf(html);
 
-      expect(performance.now() - started).toBeLessThan(500);
-      expect(result.paragraphs).toHaveLength(3000);
-      expect(result.paragraphs[0].text).toBe(first);
-    }
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(result).toHaveLength(3000);
+    expect(result[0].text).toBe("text here");
   });
 });
 
@@ -43,7 +36,7 @@ describe("markup nested too deep to parse", () => {
     ["misnested formatting", "<b><div></b>".repeat(80_000)],
   ])("cuts %s off quickly", (_, deep) => {
     const start = performance.now();
-    expect(narrated(htmlToNarrationInput(`<p>before</p>${deep}<p>after</p>`))).toEqual(["before"]);
+    expect(narrated(narrationOf(`<p>before</p>${deep}<p>after</p>`))).toEqual(["before"]);
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
@@ -52,7 +45,7 @@ describe("markup nested too deep to parse", () => {
     // adapter finds by scanning from its parent's first child.
     const time = (count: number) => {
       const start = performance.now();
-      htmlToNarrationInput("<table>" + "<div>x</div>".repeat(count));
+      narrationOf("<table>" + "<div>x</div>".repeat(count));
       return performance.now() - start;
     };
     time(40_000);
@@ -65,7 +58,7 @@ describe("markup nested too deep to parse", () => {
     // from the front, each move shifted all the rest.
     const html = `<p>before</p><b><div>${"<br>".repeat(120_000)}</b>after</div>`;
     const start = performance.now();
-    expect(narrated(htmlToNarrationInput(html))).toEqual(["before", "after"]);
+    expect(narrated(narrationOf(html))).toEqual(["before", "after"]);
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });
@@ -76,11 +69,11 @@ describe("br handling", () => {
     const gap = " ".repeat(40000);
     const html = `<p>Line one${gap}<br>${gap}<br>${gap}Line two${gap}x</p>`;
     const started = performance.now();
-    const result = htmlToNarrationInput(html);
+    const result = narrationOf(html);
 
     expect(performance.now() - started).toBeLessThan(200);
     expect(narrated(result)).toEqual(["Line one", "Line two x"]);
-    expect(result.paragraphs.map((p) => p.o)).toEqual([0, 0]);
+    expect(result.map((p) => p.o)).toEqual([0, 0]);
   });
 });
 
@@ -92,11 +85,10 @@ describe("inline elements that rewrite their own words", () => {
   it.each([
     ["superscripts", "word<sup>1</sup> "],
     ["links whose text is their URL", '<a href="https://e.com/x">https://e.com/x</a> '],
-    ["inline code", "w <code>x</code> "],
   ])("narrates a paragraph of %s in linear time", (_, piece) => {
     const html = `<p>${piece.repeat(80_000)}</p>`;
     const start = performance.now();
-    htmlToNarrationInput(html);
+    narrationOf(html);
     expect(performance.now() - start).toBeLessThan(5000);
   });
 });

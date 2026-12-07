@@ -1,24 +1,27 @@
 /**
- * Server and client must number elements identically.
+ * The server's tree and the browser's must number elements identically.
  *
- * Narration is derived server-side (the LLM path) but highlighted client-side:
- * the server hands back a paragraph map of element numbers and the client marks
- * elements with `data-para-id="para-{n}"`. If the two number differently, every
- * paragraph highlights the wrong thing.
+ * The demo's recorded narration (`src/server/services/demo-narration.ts`) is
+ * derived server-side but highlighted in the browser: its paragraph map names
+ * elements by number, and the browser marks elements with
+ * `data-para-id="para-{n}"`. If the two number differently, every paragraph
+ * highlights the wrong thing — and if they read different text, the recording
+ * isn't what the browser would have said.
  *
- * Both sides call `narrationTargets`, so the risk left isn't the numbering rule
- * — it's that they parse the same HTML into different trees (parse5 + linkedom
- * server-side, `DOMParser` in the browser). That is what these tests pin down;
- * the coverage invariants live in narration-walk.test.ts.
+ * Both run the same walk and call `narrationTargets`, so the risk left isn't
+ * the numbering rule — it's that they parse the same HTML into different trees
+ * (`parseBodyAsBrowser`'s parse5 + linkedom on the server, `DOMParser` in the
+ * browser). That is what these tests pin down; the coverage invariants live in
+ * narration-walk.test.ts.
  *
  * @vitest-environment jsdom
  */
 
 import { describe, it, expect } from "vitest";
 import { narrationTargets } from "../../src/lib/narration/block-elements";
-import { htmlToNarrationInput } from "../../src/lib/narration/html-to-narration-input";
+import { narrationOf } from "../utils/narration";
 import { parseBodyAsBrowser } from "../../src/lib/narration/parse-html";
-import { LLM_INPUT_VOICE, narrationRuns } from "../../src/lib/narration/runs";
+import { narrationRuns } from "../../src/lib/narration/runs";
 import { processHtmlForHighlighting } from "../../src/lib/narration/client-paragraph-ids";
 
 /** The elements the server numbers, as tag names in numbering order. */
@@ -34,28 +37,24 @@ function clientTargets(html: string): string[] {
   );
 }
 
-/** What the server says to narrate, paragraph by paragraph. */
+/** What the walk says over the server's tree, paragraph by paragraph. */
 function serverParagraphs(html: string): string[] {
-  return htmlToNarrationInput(html).paragraphs.map(
-    (paragraph) => `${paragraph.o}: ${paragraph.text}`
-  );
+  return narrationOf(html).map((paragraph) => `${paragraph.o}: ${paragraph.text}`);
 }
 
-/** The same walk over the browser's tree — what the server has to match. */
+/** The same walk over the browser's tree — what the server's has to match. */
 function clientParagraphs(html: string): string[] {
   const doc = new DOMParser().parseFromString(
     `<!DOCTYPE html><html><body>${html}</body></html>`,
     "text/html"
   );
-  return narrationRuns(doc.body, LLM_INPUT_VOICE).map((run) => `${run.o}: ${run.text}`);
+  return narrationRuns(doc.body).map((run) => `${run.o}: ${run.text}`);
 }
 
 /** The tag each narrated paragraph highlights, per the server's numbering. */
 function highlightedTags(html: string): string[] {
   const targets = serverTargets(html);
-  return htmlToNarrationInput(html).paragraphs.map((paragraph) =>
-    paragraph.o < 0 ? "(none)" : targets[paragraph.o]
-  );
+  return narrationOf(html).map((paragraph) => (paragraph.o < 0 ? "(none)" : targets[paragraph.o]));
 }
 
 const SUBSTACK_IMAGE =
@@ -126,7 +125,7 @@ describe("paragraph ID consistency between server and client", () => {
   });
 
   // Same tree, so the same words in the same order too: where the trees used to
-  // differ the server would also read a moved `<table>` sibling in the wrong
+  // differ the server's would also read a moved `<table>` sibling in the wrong
   // place, or announce the wrong one of two nested links.
   it.each(ALL_SHAPES.filter((html) => html !== JSDOM_FOSTER_PARENTS_TEXT_WRONG))(
     "narrates the same paragraphs: %s",
@@ -151,7 +150,7 @@ describe("paragraph ID consistency between server and client", () => {
       "figure", // the image and its caption, together
       "dt",
       "dd",
-      "p", // the loose list item's paragraph carries the bullet
+      "p", // the loose list item's paragraph
       "img", // an image alone in its run highlights itself
     ]);
   });
@@ -169,7 +168,7 @@ describe("paragraph ID consistency between server and client", () => {
   it("marks every element a paragraph can point at", () => {
     for (const html of ALL_SHAPES) {
       const marked = clientTargets(html).length;
-      for (const paragraph of htmlToNarrationInput(html).paragraphs) {
+      for (const paragraph of narrationOf(html)) {
         expect(paragraph.o, `para-${paragraph.o} of ${marked} marked in ${html}`).toBeLessThan(
           marked
         );

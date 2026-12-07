@@ -73,8 +73,6 @@ function withPrerecordedVoice(
     cloudModelId: voice.model,
     voiceId: voice.voice,
     cloudPauseSeconds: voice.pauseSeconds,
-    // Recorded from the text the client derives itself, not an LLM's script.
-    useLlmNormalization: false,
   };
 }
 
@@ -99,7 +97,7 @@ interface PlayerState extends Omit<UseNarrationState, "status"> {
  * Hook for managing article narration.
  *
  * Handles:
- * - Generating narration text via the API
+ * - Deriving narration text from the article's HTML
  * - Managing the ArticleNarrator instance (for browser voices)
  * - Managing Phonon playback (for enhanced voices)
  * - Integrating with Media Session API
@@ -202,7 +200,6 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
   const usesBufferedPlayer = usePhonon || useCloud;
 
   // tRPC mutation for generating narration
-  const generateMutation = trpc.narration.generate.useMutation();
 
   // The players outlive renders, so they read the current voice settings here.
   const voiceSettings = {
@@ -358,10 +355,9 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
       if (!isSupported || isCheckingVoices) return;
 
       // pause/stop, and the article/voice/variant reset (including unmount), bump
-      // this token. Every path re-checks it after each await, so narration that
-      // finishes generating after the user moved on is neither stored (it may be
-      // for a variant no longer on screen) nor played — playback would outlive
-      // this entry's controls, and cloud playback is paid.
+      // this token. Every path re-checks it after each await, so narration the
+      // user moved on from isn't played — playback would outlive this entry's
+      // controls, and cloud playback is paid.
       const request = playRequestRef.current;
       const isStale = () => playRequestRef.current !== request;
       const trackPlaybackStarted = () => {
@@ -398,8 +394,8 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
         }
       };
 
-      // Generates narration text (client-side, or on the server for LLM
-      // normalization), stores it with its paragraph map, then hands it to `onLoaded`.
+      // Derives narration text from the content, stores it with its paragraph
+      // map, then hands it to `onLoaded`.
       const loadNarration = async (onLoaded: (narration: string) => Promise<void>) => {
         // Only the latest load owns the generating flag, so an abandoned one
         // finishing late can't flip a newer one's spinner off.
@@ -408,26 +404,10 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
         setIsGenerating(true);
 
         try {
-          let generated: { narrationText: string; paragraphMap: ParagraphMapEntry[] };
-
-          if (!settings.useLlmNormalization && content) {
-            generated = htmlToClientNarration(content);
-          } else {
-            const result = await generateMutation.mutateAsync({
-              id,
-              useLlmNormalization: settings.useLlmNormalization,
-              showFullContent: showFullContent ?? false,
-              showOriginal: showOriginal ?? false,
-            });
-            generated = { narrationText: result.narration, paragraphMap: result.paragraphMap };
-          }
-          const { narrationText: narration, paragraphMap } = withEndOfArticle(generated, following);
-
-          if (isStale()) {
-            releasePrimedAudio();
-            return;
-          }
-
+          const { narrationText: narration, paragraphMap } = withEndOfArticle(
+            htmlToClientNarration(content ?? ""),
+            following
+          );
           paragraphMapRef.current = paragraphMap;
           if (splitNarrationParagraphs(narration).some(isSpeakable)) {
             setNarrationText(narration);
@@ -523,13 +503,8 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
       settings.rate,
       settings.pitch,
       settings.provider,
-      settings.useLlmNormalization,
-      generateMutation,
-      id,
       content,
       following,
-      showFullContent,
-      showOriginal,
       getOrCreatePhononPlayer,
       getOrCreateCloudPlayer,
       prerecordedVoice,
