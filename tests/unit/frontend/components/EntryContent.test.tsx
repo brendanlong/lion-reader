@@ -669,7 +669,7 @@ describe("EntryContent click-to-seek narration", () => {
 
   const lastSpoken = () => (speak.mock.lastCall?.[0] as { text: string }).text;
 
-  async function renderAndStartNarration() {
+  async function renderArticle() {
     const handlers = baseHandlers({
       "entries.get": () => ({
         entry: createEntry({
@@ -678,10 +678,27 @@ describe("EntryContent click-to-seek narration", () => {
       }),
     });
     renderEntryContent(<EntryContent entryId="entry-1" />, handlers);
-    fireEvent.click(await screen.findByRole("button", { name: "Listen" }));
-    await waitFor(() => expect(lastSpoken()).toBe("First"));
+    const listen = await screen.findByRole("button", { name: "Listen" });
+    await waitFor(() => expect(listen).toBeEnabled());
     return within(document.querySelector(".reader-prose") as HTMLElement);
   }
+
+  async function renderAndStartNarration() {
+    const content = await renderArticle();
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(lastSpoken()).toBe("First"));
+    return content;
+  }
+
+  /** The `data-para-id`s the highlight's styles pick out. */
+  const highlighted = () =>
+    Array.from(document.querySelectorAll("[data-para-id]"))
+      .map((el) => el.getAttribute("data-para-id")!)
+      .filter((id) =>
+        Array.from(document.querySelectorAll("style")).some((style) =>
+          style.innerHTML.includes(`"${id}"`)
+        )
+      );
 
   it("marks the entry read with Finished once narration has said all of its text", async () => {
     setMarkReadOn("finished");
@@ -767,6 +784,53 @@ describe("EntryContent click-to-seek narration", () => {
     fireEvent.click(content.getByText("Third"));
 
     await waitFor(() => expect(lastSpoken()).toBe("Third"));
+  });
+
+  it("highlights a paragraph clicked before narration, and Listen starts there", async () => {
+    const content = await renderArticle();
+    const third = content.getByText("Third");
+
+    fireEvent.click(third);
+    expect(highlighted()).toEqual([third.getAttribute("data-para-id")]);
+    expect(speak).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(lastSpoken()).toBe("Third"));
+    expect(speak).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicking the highlighted paragraph again clears it, and Listen starts at the top", async () => {
+    const content = await renderArticle();
+    const third = content.getByText("Third");
+
+    fireEvent.click(third);
+    fireEvent.click(third);
+    expect(highlighted()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(lastSpoken()).toBe("First"));
+  });
+
+  it("doesn't highlight on a link or a multi-click", async () => {
+    const content = await renderArticle();
+
+    fireEvent.click(content.getByText("a link"));
+    fireEvent.click(content.getByText("Third"), { detail: 2 });
+
+    expect(highlighted()).toEqual([]);
+  });
+
+  it("with highlighting turned off, a click before narration means nothing", async () => {
+    localStorage.setItem(
+      "lion-reader-narration-settings",
+      JSON.stringify({ provider: "browser", highlightEnabled: false })
+    );
+    const content = await renderArticle();
+
+    fireEvent.click(content.getByText("Third"));
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+
+    await waitFor(() => expect(lastSpoken()).toBe("First"));
   });
 
   it("does not seek when following a link", async () => {

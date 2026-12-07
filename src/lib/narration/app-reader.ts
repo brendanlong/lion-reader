@@ -7,7 +7,7 @@
  *
  * Talks to the app over its `lionReader` message channel: it sends each
  * article's narration (`{type: "narration"}`) and the paragraph the user
- * tapped (`{type: "seek"}`), and the app calls `lionNarration.highlight`,
+ * tapped (`{type: "tap"}`), and the app calls `lionNarration.highlight`,
  * `lionNarration.selectedParagraph` (for "Listen" on a selection) and
  * `lionNarration.replaceArticle` (to show another article in the same page).
  *
@@ -116,8 +116,8 @@ window.lionNarration = {
   },
 };
 
-// Tapping a paragraph starts narration there (the app ignores it unless this
-// article is being narrated), with the web's rules for what's a seek.
+// The app takes narration to a tapped paragraph, or marks it as where Listen
+// starts while narration is off, with the web's rules for which taps count.
 let hadSelectionAtPointerDown = false;
 document.addEventListener(
   "pointerdown",
@@ -130,6 +130,6 @@ document.addEventListener("click", (event) => {
   const element = seekTargetElement(event, hadSelectionAtPointerDown);
   const paragraph = element === null ? null : narrationParagraphForElement(paragraphMap, element);
   if (paragraph !== null) {
-    window.lionReader?.postMessage(JSON.stringify({ type: "seek", paragraph }));
+    window.lionReader?.postMessage(JSON.stringify({ type: "tap", paragraph }));
   }
 });

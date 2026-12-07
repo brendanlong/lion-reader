@@ -698,7 +698,7 @@
     const element = seekTargetElement(event, hadSelectionAtPointerDown);
     const paragraph = element === null ? null : narrationParagraphForElement(paragraphMap, element);
     if (paragraph !== null) {
-      window.lionReader?.postMessage(JSON.stringify({ type: "seek", paragraph }));
+      window.lionReader?.postMessage(JSON.stringify({ type: "tap", paragraph }));
     }
   });
 })();

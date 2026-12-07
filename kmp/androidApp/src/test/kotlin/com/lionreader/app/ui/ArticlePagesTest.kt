@@ -35,6 +35,36 @@ class ArticlePagesTest {
     }
 
     @Test
+    fun aTapMarksAParagraphAndASecondTapOnItUnmarksIt() {
+        val pages = ArticlePages()
+        pages.extracted("a", listOf("One.", "Two.", "Three."))
+        pages.tapped("a", 1)
+        assertEquals(1, pages.marked("a"))
+        assertNull(pages.marked("b"))
+
+        pages.tapped("a", 2)
+        assertEquals(2, pages.marked("a"))
+        pages.tapped("a", 2)
+        assertNull(pages.marked("a"))
+    }
+
+    @Test
+    fun aMarkLastsWhileItsTextDoesAndNarrationIsOff() {
+        val pages = ArticlePages()
+        pages.extracted("a", listOf("One.", "Two."))
+        pages.tapped("a", 1)
+        pages.extracted("a", listOf("One.", "Two."))
+        assertEquals(1, pages.marked("a"))
+
+        pages.extracted("a", listOf("Zero.", "One.", "Two."))
+        assertNull(pages.marked("a"))
+
+        pages.tapped("a", 1)
+        pages.clearMarks()
+        assertNull(pages.marked("a"))
+    }
+
+    @Test
     fun summarizingStartsOnceAndShowsTheSummary() {
         val pages = ArticlePages()
         assertTrue(pages.startSummarizing("a"))

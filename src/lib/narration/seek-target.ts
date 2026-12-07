@@ -1,6 +1,7 @@
 /**
- * Which element a click on an article asks narration to seek to — shared by the
- * web reader and the native app's reader so taps mean the same thing in both.
+ * Which element a click on an article means for narration (to seek to, or to
+ * mark as where Listen starts) — shared by the web reader and the native app's
+ * reader so taps mean the same thing in both.
  *
  * @module narration/seek-target
  */
@@ -9,7 +10,7 @@
 const NON_SEEK_TARGETS = "a, button, input, select, textarea, summary, label, video, audio, iframe";
 
 /**
- * The narration element index (`data-para-id`) a click seeks to, or null when
+ * The narration element index (`data-para-id`) a click seeks to or marks, or null when
  * the click means something else: following a link or using a control,
  * selecting text (a multi-click), or dismissing a selection. Whether a selection
  * existed has to be captured on `pointerdown` and passed in, because the press

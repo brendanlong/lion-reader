@@ -173,6 +173,8 @@ internal fun EntryScreen(
             supply = graph.narrator::supply,
         )
     }
+    val narrationOn = narration != null
+    LaunchedEffect(narrationOn, articles) { if (narrationOn) articles.clearMarks() }
     val settings by graph.currentSettings.collectAsStateWithLifecycle()
     val entry = window.idAt(pager.targetPage)?.let(articles::entry)
     val coroutines = rememberCoroutineScope()
@@ -234,7 +236,10 @@ internal fun EntryScreen(
                 onClick = {
                     if (narrating) graph.narrator.stop()
                     else if (paragraphs != null)
-                        graph.narrator.narrate(NarratedArticle.of(current, paragraphs))
+                        graph.narrator.narrate(
+                            NarratedArticle.of(current, paragraphs),
+                            fromParagraph = articles.marked(current.id) ?: 0,
+                        )
                 }
             ) {
                 Icon(
@@ -423,22 +428,27 @@ internal fun EntryScreen(
                         onEntry = articles::loaded,
                         narration =
                             ReaderNarration(
-                                paragraph = narration?.takeIf { it.entryId == pageId }?.paragraph,
+                                // The paragraph being narrated or, with narration off, the
+                                // one the reader marked, which was on screen to be tapped.
+                                paragraph =
+                                    if (narration == null) pageId?.let(articles::marked)
+                                    else narration?.takeIf { it.entryId == pageId }?.paragraph,
                                 playing =
                                     narration?.takeIf { it.entryId == pageId }?.playing == true,
-                                autoScroll = settings.narrationAutoScroll,
+                                autoScroll = settings.narrationAutoScroll && narration != null,
                                 onParagraphs = { paragraphs ->
                                     pageId?.let { articles.extracted(it, paragraphs) }
                                 },
                                 onListenFrom = { paragraph ->
                                     pageId?.let { listenFrom(graph, articles, it, paragraph) }
                                 },
-                                // Only while this article is the one being narrated.
-                                onSeek = { paragraph ->
-                                    if (
-                                        pageId != null &&
-                                            graph.narrator.state.value?.entryId == pageId
-                                    ) {
+                                // Narration goes there if it's on this article; while it's
+                                // off, the tap marks where Listen starts.
+                                onTap = { paragraph ->
+                                    val narrated = graph.narrator.state.value
+                                    if (pageId == null) Unit
+                                    else if (narrated == null) articles.tapped(pageId, paragraph)
+                                    else if (narrated.entryId == pageId) {
                                         graph.narrator.seekToParagraph(paragraph)
                                     }
                                 },

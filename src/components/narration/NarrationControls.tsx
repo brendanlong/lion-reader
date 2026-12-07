@@ -18,7 +18,7 @@
  * import { NarrationControls, NarrationEngine } from "@/components/narration";
  *
  * <NarrationEngine id={id} content={content} onChange={setNarration} />
- * <NarrationControls narration={narration} />
+ * <NarrationControls narration={narration} startsAtMark={false} />
  * ```
  */
 
@@ -52,6 +52,8 @@ export interface NarrationControlsProps {
    * `useNarration` would mean a second speech engine for the same article.
    */
   narration: UseNarrationReturn;
+  /** Listen starts at the paragraph the reader marked, not the top. */
+  startsAtMark?: boolean;
 }
 
 /**
@@ -63,7 +65,7 @@ export interface NarrationControlsProps {
  * Renders playback controls for article narration. Only renders
  * if the Web Speech API is supported in the current browser.
  */
-export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
+export function NarrationControlsImpl({ narration, startsAtMark = false }: NarrationControlsProps) {
   const { state, play, pause, skipForward, skipBackward, isSupported, isCheckingVoices } =
     narration;
   const phase = getNarrationPhase(state);
@@ -147,7 +149,11 @@ export function NarrationControlsImpl({ narration }: NarrationControlsProps) {
         disabled={isGenerating || (isCheckingVoices && !shouldPause)}
         aria-label={mainButtonLabel}
         title={entryActionTitle(
-          mainButtonLabel === "Listen" ? "Listen to this article" : mainButtonLabel,
+          mainButtonLabel !== "Listen"
+            ? mainButtonLabel
+            : startsAtMark
+              ? "Listen from the highlighted paragraph"
+              : "Listen to this article",
           { hotkey: SHORTCUTS.playPause.hotkey, enabled: shortcutsEnabled }
         )}
       >

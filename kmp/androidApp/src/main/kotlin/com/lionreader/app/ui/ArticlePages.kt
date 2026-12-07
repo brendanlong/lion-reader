@@ -13,12 +13,14 @@ import com.lionreader.shared.data.EntryDetail
 /**
  * What the article screen knows of each of its pages, changed only through the functions here: the
  * article as its page loaded it (so the bars can follow the page a swipe is heading to), the text
- * its reader extracted to narrate, whether its end is on screen, and its summary's state.
+ * its reader extracted to narrate, the paragraph the reader marked in it, whether its end is on
+ * screen, and its summary's state.
  */
 @Stable
 internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
     private val entries = mutableStateMapOf<String, EntryDetail>()
     private val spoken = mutableStateMapOf<String, List<String>>()
+    private val marks = mutableStateMapOf<String, Int>()
     private var endsShown by mutableStateOf(emptySet<String>())
     /**
      * Summaries the user asked to see; hidden until then, like on the web. Kept across rotation.
@@ -32,6 +34,9 @@ internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
 
     fun paragraphs(id: String): List<String>? = spoken[id]
 
+    /** The paragraph (of [paragraphs]) the reader marked in [id], where Listen starts. */
+    fun marked(id: String): Int? = marks[id]
+
     fun endShown(id: String): Boolean = id in endsShown
 
     /** A page's article, or null when it's gone (and with it, its extracted text). */
@@ -39,6 +44,7 @@ internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
         if (entry == null) {
             entries.remove(id)
             spoken.remove(id)
+            marks.remove(id)
             endsShown -= id
         } else {
             entries[id] = entry
@@ -46,8 +52,20 @@ internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
     }
 
     fun extracted(id: String, paragraphs: List<String>) {
+        // A mark is a place in the text it was made on.
+        if (spoken[id] != paragraphs) marks.remove(id)
         spoken[id] = paragraphs
     }
+
+    /**
+     * A tap on [paragraph] while narration is off: marks it, or unmarks it if it's the marked one.
+     */
+    fun tapped(id: String, paragraph: Int) {
+        if (marks[id] == paragraph) marks.remove(id) else marks[id] = paragraph
+    }
+
+    /** Narration is on: it has its own place, and marks none when it stops. */
+    fun clearMarks() = marks.clear()
 
     fun showsEnd(id: String, shown: Boolean) {
         endsShown = if (shown) endsShown + id else endsShown - id
