@@ -58,6 +58,11 @@ export const SHORTCUTS = {
   markAllRead: { hotkey: "shift+a", description: "Mark all as read", section: "Actions" },
   toggleUnreadOnly: { hotkey: "u", description: "Toggle show/hide read items", section: "Actions" },
   openOriginal: { hotkey: "v", description: "Open original URL in new tab", section: "Actions" },
+  toggleSummary: {
+    hotkey: "shift+s",
+    description: "Summarize the open entry / show or hide its summary",
+    section: "Actions",
+  },
   refresh: { hotkey: "r", description: "Refresh current view", section: "Actions" },
   search: { hotkey: "/", description: "Search entries", section: "Actions" },
   playPause: { hotkey: "p", description: "Toggle play/pause", section: "Narration" },

@@ -12,7 +12,6 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "@/components/ui/icons";
 import { LocalTime } from "@/components/ui/local-time";
 import { SkeletonText } from "@/components/ui/skeleton";
 import { ENTRY_TEXT_STYLE } from "@/lib/appearance/config";
-import { getDomain } from "@/lib/format";
 import { formatDate } from "./EntryContentHelpers";
 import { EntryContentRenderer } from "./EntryContentRenderer";
 
@@ -53,8 +52,6 @@ export interface EntryArticleProps {
   textSizeClass?: string;
   /** Inline style for text appearance */
   textStyle?: CSSProperties;
-  /** Optional domain for footer link (defaults to extracting from url) */
-  footerLinkDomain?: string;
   /** Unsubscribe URL extracted from email newsletter (null for non-email entries) */
   unsubscribeUrl?: string | null;
   /** Whether content is loading (shows skeleton) */
@@ -96,7 +93,6 @@ export function EntryArticle({
   fallbackContent,
   textSizeClass = DEFAULT_TEXT_SIZE_CLASS,
   textStyle,
-  footerLinkDomain,
   unsubscribeUrl,
   isContentLoading,
   contentRef,
@@ -110,8 +106,6 @@ export function EntryArticle({
   onTouchEnd,
   onTouchCancel,
 }: EntryArticleProps) {
-  const displayFooterDomain = footerLinkDomain ?? (url ? getDomain(url) : "original site");
-
   return (
     // At least as tall as the screen, so the action bar stays at its foot even
     // when the article is shorter.
@@ -191,33 +185,17 @@ export function EntryArticle({
         {/* After content slot (CTA buttons, etc.) */}
         {afterContent}
 
-        {/* Footer with original link and unsubscribe link */}
-        {(url || unsubscribeUrl) && (
-          <footer className="border-edge-strong mt-8 border-t pt-6 sm:mt-12 sm:pt-8">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              {url && (
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ui-text-sm text-accent hover:text-accent-hover inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
-                >
-                  <ExternalLinkIcon className="h-4 w-4" />
-                  Read on {displayFooterDomain}
-                </a>
-              )}
-              {unsubscribeUrl && (
-                <a
-                  href={unsubscribeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ui-text-sm text-muted hover:text-body active:text-body inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
-                >
-                  <ExternalLinkIcon className="h-4 w-4" />
-                  Unsubscribe
-                </a>
-              )}
-            </div>
+        {unsubscribeUrl && (
+          <footer className="mt-8 sm:mt-12">
+            <a
+              href={unsubscribeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ui-text-sm text-muted hover:text-body active:text-body inline-flex min-h-[44px] items-center gap-2 font-medium transition-colors"
+            >
+              <ExternalLinkIcon className="h-4 w-4" />
+              Unsubscribe
+            </a>
           </footer>
         )}
       </div>

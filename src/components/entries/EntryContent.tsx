@@ -24,7 +24,6 @@ import { useMarkReadOn } from "@/lib/hooks/useMarkReadOn";
 import { useTrackEntryView } from "@/lib/analytics/useTrackEntryView";
 import { EntryReaderScrollContainer } from "./EntryReaderScrollContainer";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { getDomain } from "@/lib/format";
 import { entrySourceName } from "@/lib/entry-types";
 import { EntryContentBody } from "./EntryContentBody";
 import { EntryContentFallback } from "./EntryContentFallback";
@@ -298,7 +297,6 @@ function EntryContentInner({
         onToggleStar={handleStarToggle}
         showOriginal={showOriginal}
         setShowOriginal={setShowOriginal}
-        footerLinkDomain={entry.feedUrl ? getDomain(entry.feedUrl) : undefined}
         unsubscribeUrl={entry.unsubscribeUrl}
         nextEntryId={nextEntryId}
         previousEntryId={previousEntryId}

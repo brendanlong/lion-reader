@@ -1,6 +1,7 @@
 /**
- * The Star and Read/Unread toggles in the reader's action bar, shared by the
- * reader (EntryContentBody) and its cold-load fallback (EntryContentFallback).
+ * The Star and Read/Unread toggles and the link to the original in the
+ * reader's action bar, shared by the reader (EntryContentBody) and its
+ * cold-load fallback (EntryContentFallback).
  *
  * They're icon-only at every width, like the star and unread dot on list rows,
  * which leaves the bar room to label the actions that have no list
@@ -11,11 +12,18 @@
 
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { StarIcon, StarFilledIcon, CircleIcon, CircleFilledIcon } from "@/components/ui/icons";
+import { Button, buttonClassName } from "@/components/ui/button";
+import {
+  StarIcon,
+  StarFilledIcon,
+  CircleIcon,
+  CircleFilledIcon,
+  ExternalLinkIcon,
+} from "@/components/ui/icons";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
 import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShortcutsProvider";
-import { entryActionTitle } from "./entry-action-bar";
+import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
+import { entryActionTitle, openOriginal } from "./entry-action-bar";
 
 interface StarButtonProps {
   starred: boolean;
@@ -64,5 +72,34 @@ export function ReadToggleButton({ read, onToggle }: ReadToggleButtonProps) {
     >
       {read ? <CircleIcon className="h-4 w-4" /> : <CircleFilledIcon className="h-4 w-4" />}
     </Button>
+  );
+}
+
+/**
+ * A link to the entry's original page. Binds the open entry's half of `v`;
+ * useKeyboardShortcuts handles it in the list.
+ */
+export function OpenOriginalLink({ url }: { url: string }) {
+  const { enabled } = useKeyboardShortcutsContext();
+  useShortcutHotkeys(
+    SHORTCUTS.openOriginal.hotkey,
+    (e) => {
+      e.preventDefault();
+      openOriginal(url);
+    },
+    { enabled },
+    [url]
+  );
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={buttonClassName({ variant: "ghost", size: "sm" })}
+      aria-label="Open original"
+      title={entryActionTitle("Open original", { hotkey: SHORTCUTS.openOriginal.hotkey, enabled })}
+    >
+      <ExternalLinkIcon className="h-4 w-4" />
+    </a>
   );
 }

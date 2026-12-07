@@ -15,6 +15,10 @@ export const ACTION_BAR_CLEARANCE_PX = 112;
  */
 export const ENTRY_ACTION_LABEL_CLASSES = "sr-only @2xl/actions:not-sr-only @2xl/actions:ml-2";
 
+export function openOriginal(url: string): void {
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 /**
  * An action's tooltip: what it does, plus its keyboard shortcut while shortcuts
  * are on (`useKeyboardShortcutsContext().enabled`).

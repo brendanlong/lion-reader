@@ -9,14 +9,14 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Get a short summary of any article in a few seconds, so you can decide what's worth reading in full.",
-  publishedAt: new Date("2026-11-10T02:32:43Z"),
+  publishedAt: new Date("2026-12-07T08:00:00Z"),
   score: 210,
   starred: true,
   summaryHtml: `<p>Pressing <strong>Summarize</strong> on any article shows a short overview of its main points above it within seconds, so you can decide whether to read on. Settings lets you adjust length, style, and AI model; summaries run only when requested, sending just that article to the provider.</p>`,
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-10-03"),
   contentHtml: `
-    <p>A busy morning can leave you with dozens of unread articles. Which ones are worth your time? Press <strong>Summarize</strong> (the sparkles icon) on any article and in a few seconds you get a short overview of its main points, right above the article. Read the summary, then decide whether to read the whole thing &mdash; or move on.</p>
+    <p>A busy morning can leave you with dozens of unread articles. Which ones are worth your time? Press <strong>Summarize</strong> (the sparkles icon, or <a href="/demo/all?entry=keyboard-shortcuts"><kbd>Shift+S</kbd></a>) on any article and in a few seconds you get a short overview of its main points, right above the article. Read the summary, then decide whether to read the whole thing &mdash; or move on.</p>
 
     <p>Try it on any article in this demo. Each one has a summary ready to show you what it looks like.</p>
 
