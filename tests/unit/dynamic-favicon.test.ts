@@ -1,11 +1,13 @@
 /**
- * Unit tests for the list-dependent favicon variants.
+ * Unit tests for the logo variants.
  */
 
 import { describe, it, expect } from "vitest";
 import {
   bookColorMap,
   buildFaviconSvg,
+  EINK_FILLS,
+  EINK_PATH_FILLS,
   faviconUrl,
   faviconVariantForPathname,
   mixHex,
@@ -66,13 +68,14 @@ describe("faviconVariantForPathname", () => {
 });
 
 describe("faviconUrl / parseFaviconFileName", () => {
-  it.each([{ kind: "starred" as const }, { kind: "tag" as const, color: "#8b5cf6" }])(
-    "round-trips %o",
-    (variant) => {
-      const name = faviconUrl(variant).split("/").pop() ?? "";
-      expect(parseFaviconFileName(name)).toEqual(variant);
-    }
-  );
+  it.each([
+    { kind: "starred" as const },
+    { kind: "eink" as const },
+    { kind: "tag" as const, color: "#8b5cf6" },
+  ])("round-trips %o", (variant) => {
+    const name = faviconUrl(variant).split("/").pop() ?? "";
+    expect(parseFaviconFileName(name)).toEqual(variant);
+  });
 
   it("canonicalizes the tag color so one color has one URL", () => {
     const variant = faviconVariantForPathname(`/tag/${TAG_ID}`, tagColored("#8B5CF6"));
@@ -118,6 +121,25 @@ describe("buildFaviconSvg", () => {
     const svg = buildFaviconSvg(LOGO_SVG, { kind: "starred" });
     expect(svg).toMatch(/<polygon [^>]+\/><\/svg>$/);
     expect(svg.replace(/<polygon [^>]+\/>/, "")).toBe(LOGO_SVG);
+  });
+});
+
+describe("buildFaviconSvg eink", () => {
+  it("gives every fill in the logo an e-ink tone", () => {
+    const fills = new Set(LOGO_SVG.match(/fill="#[0-9a-f]{6}"/g)?.map((fill) => fill.slice(6, -1)));
+    expect([...fills].sort()).toEqual(Object.keys(EINK_FILLS).sort());
+  });
+
+  it("restyles parts that exist in the logo", () => {
+    for (const id of Object.keys(EINK_PATH_FILLS)) {
+      expect(LOGO_SVG).toContain(`id="${id}"`);
+    }
+  });
+
+  it("only adds a style block inside the svg", () => {
+    const svg = buildFaviconSvg(LOGO_SVG, { kind: "eink" });
+    expect(svg).toMatch(/^<svg [^>]*><style>[^<]*<\/style>/);
+    expect(svg.replace(/<style>[^<]*<\/style>/, "")).toBe(LOGO_SVG);
   });
 });
 

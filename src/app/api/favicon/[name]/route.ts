@@ -1,5 +1,5 @@
 /**
- * The SVG favicon and its list-dependent variants (see
+ * The SVG favicon and its variants (see
  * `@/lib/favicon/dynamic-favicon`).
  * The only input that reaches the SVG is a color the file-name pattern has
  * already constrained to six hex digits. Caching comes from the public-asset
