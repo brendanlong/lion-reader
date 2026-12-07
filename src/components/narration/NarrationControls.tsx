@@ -18,7 +18,7 @@
  * import { NarrationControls, NarrationEngine } from "@/components/narration";
  *
  * <NarrationEngine id={id} content={content} onChange={setNarration} />
- * <NarrationControls narration={narration} startsAtMark={false} />
+ * <NarrationControls narration={narration} />
  * ```
  */
 
@@ -118,6 +118,10 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
     mainButtonLabel = "Listen";
     mainButtonIcon = <NarrationIcon />;
   }
+  const isListen = mainButtonLabel === "Listen";
+  const listenDescription = startsAtMark
+    ? "Listen from the highlighted paragraph"
+    : "Listen to this article";
 
   return (
     <div
@@ -147,22 +151,16 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
         size="sm"
         onClick={shouldPause ? pause : play}
         disabled={isGenerating || (isCheckingVoices && !shouldPause)}
-        aria-label={mainButtonLabel}
-        title={entryActionTitle(
-          mainButtonLabel !== "Listen"
-            ? mainButtonLabel
-            : startsAtMark
-              ? "Listen from the highlighted paragraph"
-              : "Listen to this article",
-          { hotkey: SHORTCUTS.playPause.hotkey, enabled: shortcutsEnabled }
-        )}
+        aria-label={isListen && startsAtMark ? listenDescription : mainButtonLabel}
+        title={entryActionTitle(isListen ? listenDescription : mainButtonLabel, {
+          hotkey: SHORTCUTS.playPause.hotkey,
+          enabled: shortcutsEnabled,
+        })}
       >
         {mainButtonIcon}
         {/* Once narration starts, the skip buttons and counter join this one, so
             the transport goes icon-only to keep the action bar on one row. */}
-        <span className={mainButtonLabel === "Listen" ? ENTRY_ACTION_LABEL_CLASSES : "sr-only"}>
-          {mainButtonLabel}
-        </span>
+        <span className={isListen ? ENTRY_ACTION_LABEL_CLASSES : "sr-only"}>{mainButtonLabel}</span>
       </Button>
 
       {/* Skip forward button - only show when active */}

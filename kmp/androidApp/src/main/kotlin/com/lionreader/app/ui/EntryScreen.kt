@@ -446,10 +446,11 @@ internal fun EntryScreen(
                                 // off, the tap marks where Listen starts.
                                 onTap = { paragraph ->
                                     val narrated = graph.narrator.state.value
-                                    if (pageId == null) Unit
-                                    else if (narrated == null) articles.tapped(pageId, paragraph)
-                                    else if (narrated.entryId == pageId) {
-                                        graph.narrator.seekToParagraph(paragraph)
+                                    when {
+                                        pageId == null -> {}
+                                        narrated == null -> articles.tapped(pageId, paragraph)
+                                        narrated.entryId == pageId ->
+                                            graph.narrator.seekToParagraph(paragraph)
                                     }
                                 },
                             ),

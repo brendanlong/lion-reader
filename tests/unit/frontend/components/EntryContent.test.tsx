@@ -794,7 +794,7 @@ describe("EntryContent click-to-seek narration", () => {
     expect(highlighted()).toEqual([third.getAttribute("data-para-id")]);
     expect(speak).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Listen from/ }));
     await waitFor(() => expect(lastSpoken()).toBe("Third"));
     expect(speak).toHaveBeenCalledTimes(1);
   });
@@ -811,12 +811,36 @@ describe("EntryContent click-to-seek narration", () => {
     await waitFor(() => expect(lastSpoken()).toBe("First"));
   });
 
-  it("doesn't highlight on a link or a multi-click", async () => {
+  it("a double-click, as to select a word, leaves the highlight as it was", async () => {
     const content = await renderArticle();
+    const first = content.getByText("First");
+    const third = content.getByText("Third");
+    // As a browser sends it: a single click, then the double.
+    const doubleClick = (element: HTMLElement) => {
+      fireEvent.click(element, { detail: 1 });
+      fireEvent.click(element, { detail: 2 });
+    };
 
-    fireEvent.click(content.getByText("a link"));
-    fireEvent.click(content.getByText("Third"), { detail: 2 });
+    doubleClick(third);
+    expect(highlighted()).toEqual([]);
 
+    fireEvent.click(first);
+    doubleClick(third);
+    doubleClick(first);
+    expect(highlighted()).toEqual([first.getAttribute("data-para-id")]);
+  });
+
+  it("the highlight is gone once narration has started from it and stopped", async () => {
+    const content = await renderArticle();
+    fireEvent.click(content.getByText("Third"));
+    fireEvent.click(screen.getByRole("button", { name: /^Listen from/ }));
+    await waitFor(() => expect(lastSpoken()).toBe("Third"));
+
+    // Each utterance ends in turn, through the closing ones, until narration is over.
+    await waitFor(() => {
+      act(() => (speak.mock.lastCall?.[0] as { onend: () => void }).onend());
+      expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+    });
     expect(highlighted()).toEqual([]);
   });
 

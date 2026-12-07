@@ -1,7 +1,7 @@
 /**
  * Narration for the entry reader: the lazily loaded engine, its controls,
- * paragraph highlighting, click-to-seek, click-to-mark and auto-scroll, behind one hook so
- * the reader places the pieces without knowing how narration works.
+ * paragraph highlighting, click-to-seek, click-to-mark and auto-scroll, behind
+ * one hook so the reader places the pieces without knowing how narration works.
  */
 
 "use client";
@@ -144,14 +144,15 @@ export function useEntryNarration({
   // Listen starts from it. Clicks that mean something else — following a link,
   // finishing a text selection — are left alone.
   const playFromElement = narration?.playFromElement;
-  const listenFrom = narration?.listenFrom;
   const isGenerating = getNarrationPhase(narrationState).isGenerating;
   // The mark is an element of this content, and done with once narration is going.
   const [mark, setMark] = useState<{ content: string | null; element: number } | null>(null);
-  if (mark && (isNarrationActive || mark.content !== content)) setMark(null);
-  // Without the highlight a mark couldn't be seen, so there are none.
-  const canMark = isSupported && narrationSettings.highlightEnabled;
-  const markedElement = canMark && !isNarrationActive ? (mark?.element ?? null) : null;
+  // Nor is there one without the highlight, where it couldn't be seen.
+  const canMark = narrationSettings.highlightEnabled;
+  if (mark && (isNarrationActive || mark.content !== content || !canMark)) setMark(null);
+  const markedElement = mark?.element ?? null;
+  // A double-click (to select a word) starts with a single one, whose mark it takes back.
+  const markBeforeClickRef = useRef(mark);
   const highlightedParagraph = getHighlightedParagraph(narrationState) ?? markedElement;
   // The press that dismisses a selection collapses it before `click` fires, so
   // whether one existed has to be captured on the way down.
@@ -168,21 +169,20 @@ export function useEntryNarration({
   const onContentClick = useCallback(
     (event: React.MouseEvent) => {
       // Not while it's starting: that start has its paragraph already.
-      if (!playFromElement || isGenerating || (!isNarrationActive && !canMark)) return;
+      if (!playFromElement || isGenerating) return;
       const element = seekTargetElement(event, hadSelectionAtPointerDownRef.current);
-      if (element === null) return;
-      if (isNarrationActive) playFromElement(element);
-      else setMark((marked) => (marked?.element === element ? null : { content, element }));
+      if (isNarrationActive) {
+        if (element !== null) playFromElement(element);
+      } else if (!isSupported || !canMark) {
+        return;
+      } else if (event.detail === 2) {
+        setMark(markBeforeClickRef.current);
+      } else if (event.detail < 2) {
+        markBeforeClickRef.current = mark;
+        if (element !== null) setMark(mark?.element === element ? null : { content, element });
+      }
     },
-    [isNarrationActive, isGenerating, canMark, content, playFromElement]
-  );
-
-  const controlsNarration = useMemo(
-    () =>
-      narration && listenFrom && markedElement !== null
-        ? { ...narration, play: () => listenFrom(markedElement) }
-        : narration,
-    [narration, listenFrom, markedElement]
+    [isNarrationActive, isGenerating, isSupported, canMark, content, mark, playFromElement]
   );
 
   // Marked in the browser (DOMParser), so server rendering shows `content` as is.
@@ -244,6 +244,7 @@ export function useEntryNarration({
         showOriginal={showOriginal}
         prerecordedVoice={prerecordedVoice}
         following={following}
+        startElement={markedElement}
         onFinished={goOn}
         onNothingToSay={onNothingToSay}
         onChange={setNarrationEngine}
@@ -252,7 +253,7 @@ export function useEntryNarration({
     contentHtml,
     onContentClick,
     controls: showNarration && (
-      <NarrationControls narration={controlsNarration} startsAtMark={markedElement !== null} />
+      <NarrationControls narration={narration} startsAtMark={markedElement !== null} />
     ),
     highlightStyles: showNarration && isSupported && (
       <NarrationHighlightStyles
