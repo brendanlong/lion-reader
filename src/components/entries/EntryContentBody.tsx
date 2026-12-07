@@ -445,6 +445,8 @@ export function EntryContentBody({
         }
         afterContent={afterContent}
       />
+      {/* After the article, so Tab from a selection reaches it. */}
+      {narration.listenFromSelection}
     </>
   );
 }

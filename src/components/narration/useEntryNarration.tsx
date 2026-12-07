@@ -19,6 +19,7 @@ import {
 } from "react";
 import { NarrationControls, NarrationEngine } from "./index";
 import { NarrationHighlightStyles } from "./NarrationHighlightStyles";
+import { ListenFromSelection } from "./ListenFromSelection";
 import {
   DEFAULT_NARRATION_STATE,
   getHighlightedParagraph,
@@ -72,6 +73,8 @@ interface EntryNarration {
   controls: ReactNode;
   /** Goes before the article body. */
   highlightStyles: ReactNode;
+  /** "Listen" by a selection in the article; it positions itself, so mount it anywhere. */
+  listenFromSelection: ReactNode;
   /** Narration has said all of the article's own text: it's on "End of article." or after. */
   narratedToEnd: boolean;
   /** Playing, or about to (buffering). */
@@ -145,6 +148,7 @@ export function useEntryNarration({
   // that mean something else — following a link, finishing a text selection —
   // are left alone.
   const playFromElement = narration?.playFromElement;
+  const listenFrom = narration?.listenFrom;
   // The press that dismisses a selection collapses it before `click` fires, so
   // whether one existed has to be captured on the way down.
   const hadSelectionAtPointerDownRef = useRef(false);
@@ -240,6 +244,12 @@ export function useEntryNarration({
         seekable={isNarrationActive}
       />
     ),
+    // Not while narration is being generated or voices checked, as Listen in the action bar.
+    listenFromSelection: showNarration &&
+      isSupported &&
+      !isCheckingVoices &&
+      !getNarrationPhase(narrationState).isGenerating &&
+      listenFrom && <ListenFromSelection contentRef={contentRef} onListen={listenFrom} />,
     // The closing paragraphs are the only ones with no element (`withEndOfArticle`).
     narratedToEnd: isNarrationActive && narrationState.currentParagraph === -1,
     isPlaying: getNarrationPhase(narrationState).shouldPause,

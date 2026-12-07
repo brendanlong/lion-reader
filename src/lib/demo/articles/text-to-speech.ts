@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Press Listen and Lion Reader reads any article aloud in a natural voice, highlighting along as it goes, and can keep playing with your screen locked.",
-  publishedAt: new Date("2026-11-11T23:02:32Z"),
+  publishedAt: new Date("2026-12-07T21:40:00Z"),
   score: 220,
   starred: true,
   summaryHtml: `<p>Press <strong>Listen</strong> on any article to hear it read aloud with paragraph highlighting, skipping, speed control, lock-screen controls, and automatic continuation to the next article. Voices are Cloud, Downloaded (offline) or Built-in. Optional AI text processing, off by default, expands abbreviations for better narration. Privacy details vary by voice type.</p>`,
@@ -20,7 +20,7 @@ const article: DemoArticle = {
 
     <h3>Follow Along or Put Your Phone Away</h3>
 
-    <p>The current paragraph stays highlighted and in view as narration plays. Tap any paragraph to jump there, skip ahead or back a paragraph at a time, and speed it up or slow it down to suit you. Or put your phone in your pocket and pause and skip from your lock screen, your headphones, or your keyboard&rsquo;s media keys.</p>
+    <p>The current paragraph stays highlighted and in view as narration plays. Tap any paragraph to jump there, or select some text and press <strong>Listen</strong> beside it to start reading from there. Skip ahead or back a paragraph at a time, and speed it up or slow it down to suit you. Or put your phone in your pocket and pause and skip from your lock screen, your headphones, or your keyboard&rsquo;s media keys.</p>
 
     <p>When an article ends, Lion Reader opens the next one in your list and keeps reading, so you can listen through a whole feed hands-free. You can turn this off in Settings if you&rsquo;d rather it stop after each article.</p>
 

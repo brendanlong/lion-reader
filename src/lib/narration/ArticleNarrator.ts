@@ -228,7 +228,7 @@ export class ArticleNarrator {
 
   /**
    * Moves to the given paragraph (clamped to the article's bounds): speaking
-   * it if playing, or staying paused there to start from it on resume.
+   * it if playing, or staying there to start from it on play or resume.
    */
   skipTo(paragraphIndex: number): void {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -239,11 +239,11 @@ export class ArticleNarrator {
       return;
     }
 
-    const paused = this.status === "paused";
+    const playing = this.status === "playing";
     this.cancelForSkip();
 
     this.currentIndex = clamp(paragraphIndex, 0, this.paragraphs.length - 1);
-    if (paused) this.notifyStateChange();
+    if (!playing) this.notifyStateChange();
     else this.speakCurrentParagraph();
   }
 

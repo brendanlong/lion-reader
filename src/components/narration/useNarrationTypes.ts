@@ -89,6 +89,11 @@ export interface UseNarrationReturn {
    * (or the next narrated one after it)
    */
   playFromElement: (elementIndex: number) => void;
+  /**
+   * Narrate from the paragraph for DOM element `para-{elementIndex}`, starting
+   * narration if it isn't going and playing if it's paused
+   */
+  listenFrom: (elementIndex: number) => void;
   /** Stop playback and reset to beginning */
   stop: () => void;
   /** Whether narration is supported in this browser */

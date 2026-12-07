@@ -37,6 +37,7 @@ export function NarrationEngineImpl({ onChange, ...config }: NarrationEngineProp
       skipForward: () => latest.current.skipForward(),
       skipBackward: () => latest.current.skipBackward(),
       playFromElement: (elementIndex: number) => latest.current.playFromElement(elementIndex),
+      listenFrom: (elementIndex: number) => latest.current.listenFrom(elementIndex),
       stop: () => latest.current.stop(),
     }),
     []

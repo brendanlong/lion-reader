@@ -148,6 +148,15 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
   const hasTrackedPlaybackRef = useRef(false);
   // Paragraph mapping for translating narration indices to DOM element indices
   const paragraphMapRef = useRef<ParagraphMapEntry[]>([]);
+  // No map means indices were never translated (see the state callbacks
+  // below), so the element index already is the narration index.
+  const narrationParagraphFor = useCallback(
+    (elementIndex: number): number | null =>
+      paragraphMapRef.current.length === 0
+        ? elementIndex
+        : narrationParagraphForElement(paragraphMapRef.current, elementIndex),
+    []
+  );
 
   const [storedSettings] = useNarrationSettings();
   const asksForCloudVoices = storedSettings.provider === "cloud" && !prerecordedVoice;
@@ -339,167 +348,192 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
   }, [bufferedPlayerCallbacks, prerecordedVoice]);
 
   /**
-   * Start or resume playback.
+   * Start or resume playback, from the paragraph for `fromElement` when given
+   * (moving there first if narration is already going).
    * If narration hasn't been generated yet, generates it first.
    */
-  const play = useCallback(async () => {
-    if (!isSupported || isCheckingVoices) return;
+  const start = useCallback(
+    async (fromElement?: number) => {
+      if (!isSupported || isCheckingVoices) return;
 
-    // pause/stop, and the article/voice/variant reset (including unmount), bump
-    // this token. Every path re-checks it after each await, so narration that
-    // finishes generating after the user moved on is neither stored (it may be
-    // for a variant no longer on screen) nor played — playback would outlive
-    // this entry's controls, and cloud playback is paid.
-    const request = playRequestRef.current;
-    const isStale = () => playRequestRef.current !== request;
-    const trackPlaybackStarted = () => {
-      // Demo plays aren't voice use.
-      if (hasTrackedPlaybackRef.current || prerecordedVoice) return;
-      hasTrackedPlaybackRef.current = true;
-      trackNarrationPlaybackStarted(settings.provider);
-    };
+      // pause/stop, and the article/voice/variant reset (including unmount), bump
+      // this token. Every path re-checks it after each await, so narration that
+      // finishes generating after the user moved on is neither stored (it may be
+      // for a variant no longer on screen) nor played — playback would outlive
+      // this entry's controls, and cloud playback is paid.
+      const request = playRequestRef.current;
+      const isStale = () => playRequestRef.current !== request;
+      const trackPlaybackStarted = () => {
+        // Demo plays aren't voice use.
+        if (hasTrackedPlaybackRef.current || prerecordedVoice) return;
+        hasTrackedPlaybackRef.current = true;
+        trackNarrationPlaybackStarted(settings.provider);
+      };
 
-    // Start the audio element within this user gesture, before any async
-    // narration generation, so the browser grants it while the gesture's
-    // autoplay activation is still valid (issue #410): Phonon and cloud voices
-    // prime their own player's element, browser voices the media session's
-    // silent audio. It's released below if generation fails.
-    const player = usePhonon
-      ? getOrCreatePhononPlayer()
-      : useCloud
-        ? getOrCreateCloudPlayer()
-        : null;
-    // Both primed elements are shared across requests, so each release only
-    // takes effect if no newer play() has primed since.
-    let playerLease: number | null = null;
-    let mediaSessionGeneration: number | null = null;
-    if (player) {
-      if (player.getStatus() === "idle") playerLease = player.prime();
-    } else {
-      mediaSessionGeneration = primeMediaSessionAudio();
-    }
-    const releasePrimedAudio = () => {
+      // Start the audio element within this user gesture, before any async
+      // narration generation, so the browser grants it while the gesture's
+      // autoplay activation is still valid (issue #410): Phonon and cloud voices
+      // prime their own player's element, browser voices the media session's
+      // silent audio. It's released below if generation fails.
+      const player = usePhonon
+        ? getOrCreatePhononPlayer()
+        : useCloud
+          ? getOrCreateCloudPlayer()
+          : null;
+      // Both primed elements are shared across requests, so each release only
+      // takes effect if no newer play() has primed since.
+      let playerLease: number | null = null;
+      let mediaSessionGeneration: number | null = null;
       if (player) {
-        if (playerLease !== null) player.releasePrime(playerLease);
-      } else if (mediaSessionGeneration !== null) {
-        releasePrimedMediaSessionAudio(mediaSessionGeneration);
+        if (player.getStatus() === "idle") playerLease = player.prime();
+      } else {
+        mediaSessionGeneration = primeMediaSessionAudio();
       }
-    };
-
-    // Generates narration text (client-side, or on the server for LLM
-    // normalization), stores it with its paragraph map, then hands it to `start`.
-    const loadNarration = async (start: (narration: string) => Promise<void>) => {
-      // Only the latest load owns the generating flag, so an abandoned one
-      // finishing late can't flip a newer one's spinner off.
-      const load = ++loadRequestRef.current;
-      const isLatestLoad = () => loadRequestRef.current === load;
-      setIsGenerating(true);
-
-      try {
-        let generated: { narrationText: string; paragraphMap: ParagraphMapEntry[] };
-
-        if (!settings.useLlmNormalization && content) {
-          generated = htmlToClientNarration(content);
-        } else {
-          const result = await generateMutation.mutateAsync({
-            id,
-            useLlmNormalization: settings.useLlmNormalization,
-            showFullContent: showFullContent ?? false,
-            showOriginal: showOriginal ?? false,
-          });
-          generated = { narrationText: result.narration, paragraphMap: result.paragraphMap };
+      const releasePrimedAudio = () => {
+        if (player) {
+          if (playerLease !== null) player.releasePrime(playerLease);
+        } else if (mediaSessionGeneration !== null) {
+          releasePrimedMediaSessionAudio(mediaSessionGeneration);
         }
-        const { narrationText: narration, paragraphMap } = withEndOfArticle(generated, following);
+      };
 
+      // Generates narration text (client-side, or on the server for LLM
+      // normalization), stores it with its paragraph map, then hands it to `onLoaded`.
+      const loadNarration = async (onLoaded: (narration: string) => Promise<void>) => {
+        // Only the latest load owns the generating flag, so an abandoned one
+        // finishing late can't flip a newer one's spinner off.
+        const load = ++loadRequestRef.current;
+        const isLatestLoad = () => loadRequestRef.current === load;
+        setIsGenerating(true);
+
+        try {
+          let generated: { narrationText: string; paragraphMap: ParagraphMapEntry[] };
+
+          if (!settings.useLlmNormalization && content) {
+            generated = htmlToClientNarration(content);
+          } else {
+            const result = await generateMutation.mutateAsync({
+              id,
+              useLlmNormalization: settings.useLlmNormalization,
+              showFullContent: showFullContent ?? false,
+              showOriginal: showOriginal ?? false,
+            });
+            generated = { narrationText: result.narration, paragraphMap: result.paragraphMap };
+          }
+          const { narrationText: narration, paragraphMap } = withEndOfArticle(generated, following);
+
+          if (isStale()) {
+            releasePrimedAudio();
+            return;
+          }
+
+          paragraphMapRef.current = paragraphMap;
+          if (splitNarrationParagraphs(narration).some(isSpeakable)) {
+            setNarrationText(narration);
+            await onLoaded(narration);
+          } else {
+            // Nothing to narrate — release the primed media-session audio.
+            releasePrimedAudio();
+            endingsRef.current.onNothingToSay?.();
+          }
+        } catch (error) {
+          console.error("Failed to generate narration:", error);
+          // Release the media-session audio primed within the play() gesture.
+          releasePrimedAudio();
+        } finally {
+          if (isLatestLoad()) setIsGenerating(false);
+        }
+      };
+
+      // Read once narration is loaded, which is what builds the paragraph map.
+      const fromParagraph = () =>
+        fromElement === undefined ? null : narrationParagraphFor(fromElement);
+
+      if (player) {
+        player.setRate(settings.rate);
+        const skipToStart = async () => {
+          const paragraph = fromParagraph();
+          if (paragraph !== null) await player.skipTo(paragraph);
+        };
+        if (player.getStatus() !== "idle") {
+          await skipToStart();
+          await player.play();
+          return;
+        }
+
+        const startPlayer = async (narration: string) => {
+          player.load(splitNarrationParagraphs(narration));
+          await skipToStart();
+          trackPlaybackStarted();
+          await player.play();
+        };
+        if (narrationText) await startPlayer(narrationText);
+        else await loadNarration(startPlayer);
+        return;
+      }
+
+      const narrator = narratorRef.current;
+      if (!narrator) return;
+
+      const skipNarratorToStart = () => {
+        const paragraph = fromParagraph();
+        if (paragraph !== null) narrator.skipTo(paragraph);
+      };
+      if (playerState.status === "paused") {
+        skipNarratorToStart();
+        narrator.resume();
+        return;
+      }
+      if (playerState.status === "playing") {
+        skipNarratorToStart();
+        return;
+      }
+
+      const startBrowser = () => {
+        skipNarratorToStart();
+        const voice = settings.voiceId ? findVoiceByUri(settings.voiceId) : null;
+        narrator.play(voice ?? undefined, settings.rate, settings.pitch);
+        trackPlaybackStarted();
+      };
+      if (narrationText && playerState.totalParagraphs > 0) {
+        startBrowser();
+        return;
+      }
+      await loadNarration(async (narration) => {
+        narrator.loadArticle(narration);
+        await waitForVoices();
         if (isStale()) {
           releasePrimedAudio();
           return;
         }
-
-        paragraphMapRef.current = paragraphMap;
-        if (splitNarrationParagraphs(narration).some(isSpeakable)) {
-          setNarrationText(narration);
-          await start(narration);
-        } else {
-          // Nothing to narrate — release the primed media-session audio.
-          releasePrimedAudio();
-          endingsRef.current.onNothingToSay?.();
-        }
-      } catch (error) {
-        console.error("Failed to generate narration:", error);
-        // Release the media-session audio primed within the play() gesture.
-        releasePrimedAudio();
-      } finally {
-        if (isLatestLoad()) setIsGenerating(false);
-      }
-    };
-
-    if (player) {
-      player.setRate(settings.rate);
-      const playerStatus = player.getStatus();
-      if (playerStatus === "paused") await player.play();
-      if (playerStatus !== "idle") return;
-
-      const start = async (narration: string) => {
-        player.load(splitNarrationParagraphs(narration));
-        trackPlaybackStarted();
-        await player.play();
-      };
-      if (narrationText) await start(narrationText);
-      else await loadNarration(start);
-      return;
-    }
-
-    const narrator = narratorRef.current;
-    if (!narrator) return;
-
-    if (playerState.status === "paused") {
-      narrator.resume();
-      return;
-    }
-    if (playerState.status === "playing") return;
-
-    const startBrowser = () => {
-      const voice = settings.voiceId ? findVoiceByUri(settings.voiceId) : null;
-      narrator.play(voice ?? undefined, settings.rate, settings.pitch);
-      trackPlaybackStarted();
-    };
-    if (narrationText && playerState.totalParagraphs > 0) {
-      startBrowser();
-      return;
-    }
-    await loadNarration(async (narration) => {
-      narrator.loadArticle(narration);
-      await waitForVoices();
-      if (isStale()) {
-        releasePrimedAudio();
-        return;
-      }
-      startBrowser();
-    });
-  }, [
-    isSupported,
-    isCheckingVoices,
-    usePhonon,
-    useCloud,
-    playerState.status,
-    playerState.totalParagraphs,
-    narrationText,
-    settings.voiceId,
-    settings.rate,
-    settings.pitch,
-    settings.provider,
-    settings.useLlmNormalization,
-    generateMutation,
-    id,
-    content,
-    following,
-    showFullContent,
-    showOriginal,
-    getOrCreatePhononPlayer,
-    getOrCreateCloudPlayer,
-    prerecordedVoice,
-  ]);
+        startBrowser();
+      });
+    },
+    [
+      narrationParagraphFor,
+      isSupported,
+      isCheckingVoices,
+      usePhonon,
+      useCloud,
+      playerState.status,
+      playerState.totalParagraphs,
+      narrationText,
+      settings.voiceId,
+      settings.rate,
+      settings.pitch,
+      settings.provider,
+      settings.useLlmNormalization,
+      generateMutation,
+      id,
+      content,
+      following,
+      showFullContent,
+      showOriginal,
+      getOrCreatePhononPlayer,
+      getOrCreateCloudPlayer,
+      prerecordedVoice,
+    ]
+  );
 
   // The active Phonon or cloud player, if either is in use.
   const bufferedPlayer = useCallback(
@@ -529,16 +563,14 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
     else if (!usesBufferedPlayer) narratorRef.current?.skipBackward();
   }, [isSupported, bufferedPlayer, usesBufferedPlayer]);
 
+  const play = useCallback(() => start(), [start]);
+  const listenFrom = useCallback((elementIndex: number) => start(elementIndex), [start]);
+
   const playFromElement = useCallback(
     async (elementIndex: number) => {
       if (!isSupported) return;
 
-      // No map means indices were never translated (see the state callbacks
-      // above), so the element index already is the narration index.
-      const paragraphIndex =
-        paragraphMapRef.current.length === 0
-          ? elementIndex
-          : narrationParagraphForElement(paragraphMapRef.current, elementIndex);
+      const paragraphIndex = narrationParagraphFor(elementIndex);
       if (paragraphIndex === null) return;
 
       const player = bufferedPlayer();
@@ -549,7 +581,7 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
 
       if (!usesBufferedPlayer) narratorRef.current?.skipTo(paragraphIndex);
     },
-    [isSupported, bufferedPlayer, usesBufferedPlayer]
+    [isSupported, bufferedPlayer, usesBufferedPlayer, narrationParagraphFor]
   );
 
   /**
@@ -648,6 +680,7 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
     skipForward,
     skipBackward,
     playFromElement,
+    listenFrom,
     stop,
     isSupported,
     isCheckingVoices,
