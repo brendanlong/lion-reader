@@ -59,8 +59,8 @@ export function ContentVersionButton({
   const descriptions: Partial<Record<ContentVersion, string>> = {
     full: showsError
       ? `Couldn't be fetched (${fullError}). Choose it to try again.`
-      : "Fetched from the article's page, for every article from this source",
-    original: "As it arrived, before cleanup",
+      : "Fetched from the source",
+    original: "Shown without cleaning",
   };
 
   return (
