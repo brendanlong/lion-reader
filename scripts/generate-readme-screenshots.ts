@@ -39,8 +39,13 @@ async function openDemo(
   return page;
 }
 
+// Clicks by position: locator.click() first scrolls the target into view, and
+// for a button in the sticky action bar that scrolls the article away from
+// where a real click would leave it.
 async function clickButton(page: Page, text: string): Promise<void> {
-  await page.locator("button:visible", { hasText: text }).first().click();
+  const box = await page.locator("button:visible", { hasText: text }).first().boundingBox();
+  if (!box) throw new Error(`No visible "${text}" button`);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
 async function save(page: Page, file: string): Promise<void> {
@@ -65,7 +70,8 @@ async function main() {
 
     const narration = await openDemo(browser, "dark", "text-to-speech", desktop);
     await clickButton(narration, "Listen");
-    await narration.locator("button:visible", { hasText: "Pause" }).waitFor();
+    // While the first chunk generates, the button already says Pause but shows a spinner.
+    await narration.locator('button[aria-label="Pause"]:not(:has(.animate-spin))').waitFor();
     await save(narration, "narration.png");
 
     const phoneList = await openDemo(browser, "dark", null, phone);
