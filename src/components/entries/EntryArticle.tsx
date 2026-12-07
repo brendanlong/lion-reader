@@ -170,9 +170,6 @@ export function EntryArticle({
           </div>
         </header>
 
-        {/* Divider */}
-        <hr className="border-edge-strong mb-6 sm:mb-8" />
-
         {/* Before content slot (summary card, narration highlight styles) */}
         {beforeContent}
 
@@ -272,8 +269,6 @@ export function EntryArticleSkeleton({ onBack }: { onBack?: () => void }) {
           </div>
         </div>
       </header>
-
-      <hr className="border-edge-strong mb-6 sm:mb-8" />
 
       <ContentSkeleton />
     </div>
