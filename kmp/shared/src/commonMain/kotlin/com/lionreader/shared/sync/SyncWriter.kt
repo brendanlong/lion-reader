@@ -410,6 +410,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
                 FullContentStatus(
                     shown = entry.showsFullContent,
                     fetched = entry.fullContentFetchedAt != null && entry.fullContentError == null,
+                    error = entry.fullContentError,
                 )
             putBody(entry.id, content, size, text, version, now, fullContent)
         }
@@ -449,6 +450,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
             version,
             fullContent.shown.toLong(),
             fullContent.fetched?.toLong(),
+            fullContent.error,
         )
         driver.indexBody(entryId, searchText)
     }
@@ -547,9 +549,9 @@ internal class SyncWriter(private val driver: SqlDriver) {
  * What a downloaded body says about full content ([FullEntry.showsFullContent]); [fetched] is null
  * when unknown.
  */
-private class FullContentStatus(val shown: Boolean, val fetched: Boolean?) {
+private class FullContentStatus(val shown: Boolean, val fetched: Boolean?, val error: String?) {
     companion object {
-        val UNKNOWN = FullContentStatus(shown = false, fetched = null)
+        val UNKNOWN = FullContentStatus(shown = false, fetched = null, error = null)
     }
 }
 

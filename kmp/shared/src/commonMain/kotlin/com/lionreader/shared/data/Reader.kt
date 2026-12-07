@@ -83,6 +83,8 @@ data class FullContent(
      * for it.
      */
     val needsFetch: Boolean,
+    /** Why the server's last fetch of the article failed. */
+    val error: String?,
 )
 
 /** A downloaded body: [content] empty when there's nothing to show. */
@@ -331,6 +333,7 @@ class Reader(
                                     subscriptionId = f.subscription_id,
                                     enabled = f.fetch_full_content == 1L,
                                     needsFetch = f.full_content_fetched != 1L,
+                                    error = f.full_content_error,
                                 )
                             },
                 )

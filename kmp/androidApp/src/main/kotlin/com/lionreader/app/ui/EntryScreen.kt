@@ -329,17 +329,25 @@ internal fun EntryScreen(
             }
         }
         current.fullContent?.let { fullContent ->
-            FullContentButton(
+            ContentVersionButton(
+                fullContent,
                 fetching = articles.isFetchingFullContent(current.id),
-                enabled = fullContent.enabled,
-            ) {
-                val id = current.id
-                // The body it reads is about to change.
-                if (narration?.entryId == id) graph.narrator.stop()
-                changeFullContent(id, showsFullContent = !fullContent.enabled) {
-                    account.setFullContent(id, fullContent.subscriptionId, !fullContent.enabled)
-                }
-            }
+                onSelect = { full ->
+                    val id = current.id
+                    // The body it reads is about to change.
+                    if (narration?.entryId == id) graph.narrator.stop()
+                    changeFullContent(id, showsFullContent = full) {
+                        account.setFullContent(id, fullContent.subscriptionId, full)
+                    }
+                },
+                onRetry = {
+                    val id = current.id
+                    if (narration?.entryId == id) graph.narrator.stop()
+                    changeFullContent(id, showsFullContent = true) {
+                        account.ensureFullContent(id)
+                    }
+                },
+            )
         }
         IconButton(
             onClick = {
@@ -794,29 +802,6 @@ private fun rememberReaderShell(settings: AppSettings, tokens: AppearanceTokens)
         )
     return remember(settings, tokens, readerColors) {
         readerShell(settings, tokens, readerColors, ASSET_ORIGIN)
-    }
-}
-
-@Composable
-private fun FullContentButton(fetching: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = !fetching) {
-        if (fetching) {
-            CircularProgressIndicator(
-                modifier =
-                    Modifier.size(20.dp).semantics {
-                        contentDescription = "Getting the full article"
-                    },
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Icon(
-                painterResource(
-                    if (enabled) R.drawable.ic_article_filled else R.drawable.ic_article
-                ),
-                contentDescription = if (enabled) "Show feed content" else "Show full article",
-                tint = actionTint(active = enabled),
-            )
-        }
     }
 }
 

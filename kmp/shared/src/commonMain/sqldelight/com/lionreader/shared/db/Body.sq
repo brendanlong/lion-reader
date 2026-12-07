@@ -19,14 +19,16 @@ CREATE TABLE entry_body (
   -- download; null for a body downloaded before the app kept track (14.sqm).
   -- Unless it did, opening the entry with full content on asks the server for
   -- the article (SyncEngine.ensureFullContent).
-  full_content_fetched INTEGER
+  full_content_fetched INTEGER,
+  -- Why the server's last fetch of the article failed, as of the download.
+  full_content_error TEXT
 );
 
 -- Which bodies may be stored is SyncWriter.putBody's to decide.
 put:
 INSERT OR REPLACE INTO entry_body(entry_id, content, size, downloaded_at, body_version,
-  full_content_shown, full_content_fetched)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+  full_content_shown, full_content_fetched, full_content_error)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- The body_version it was downloaded at, and its size.
 stored:
@@ -43,7 +45,8 @@ SELECT size > 0 AS has_content, full_content_shown FROM entry_body WHERE entry_i
 -- The entry's full-content controls: none without a subscription on the
 -- device to turn it on for (Saved has no row).
 fullContent:
-SELECT s.id AS subscription_id, s.fetch_full_content, b.full_content_fetched
+SELECT s.id AS subscription_id, s.fetch_full_content, b.full_content_fetched,
+  b.full_content_error
 FROM entry e
 JOIN subscription s ON s.id = e.subscription_id
 LEFT JOIN entry_body b ON b.entry_id = e.id

@@ -110,7 +110,7 @@ class ShownArticleTest {
     @Test
     fun turningFullContentOnShowsBeforeItsBodyArrives() {
         val (update, shown) = show(entry())
-        val on = FullContent("s", enabled = true, needsFetch = true)
+        val on = FullContent("s", enabled = true, needsFetch = true, error = null)
 
         update(entry(content = "<p>Edited</p>", fullContent = on))
 

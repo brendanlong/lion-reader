@@ -59,7 +59,7 @@ class BodyRankTest {
         assertEquals(items.size, missing.size)
         assertEquals(missing.sorted(), missing)
 
-        for (item in items) db.bodyQueries.put(item.id, "", 0, NOW, 0, 0, null)
+        for (item in items) db.bodyQueries.put(item.id, "", 0, NOW, 0, 0, null, null)
         val stored = db.bodyQueries.ranked(openedSince).executeAsList().map { it.rank() }
         assertEquals(missing, stored.sorted())
     }

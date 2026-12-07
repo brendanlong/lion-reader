@@ -73,13 +73,13 @@ class ArticleStateTest {
         val page =
             launch(Dispatchers.Unconfined) { reader.entry("a").collect { shown += it?.content } }
 
-        db.bodyQueries.put("a", "<p>Body</p>", 11L, 0L, 1L, 0L, null)
+        db.bodyQueries.put("a", "<p>Body</p>", 11L, 0L, 1L, 0L, null, null)
         assertEquals("<p>Body</p>", shown.last())
         val reads = driver.bodyReads
         assertTrue(reads > 0)
         reader.setRead(listOf("a"), true)
         reader.setStarred("a", true)
-        db.bodyQueries.put("a", "<p>Edited</p>", 13L, 0L, 2L, 0L, null)
+        db.bodyQueries.put("a", "<p>Edited</p>", 13L, 0L, 2L, 0L, null, null)
 
         assertEquals(reads, driver.bodyReads)
         assertEquals("<p>Body</p>", shown.last())
@@ -95,10 +95,10 @@ class ArticleStateTest {
                 reader.entry("a").collect { shown += it?.content to it?.showsFullContent }
             }
 
-        db.bodyQueries.put("a", "<p>Feed</p>", 11L, 0L, 1L, 0L, 0L)
-        db.bodyQueries.put("a", "<p>Full</p>", 11L, 0L, 2L, 1L, 1L)
+        db.bodyQueries.put("a", "<p>Feed</p>", 11L, 0L, 1L, 0L, 0L, null)
+        db.bodyQueries.put("a", "<p>Full</p>", 11L, 0L, 2L, 1L, 1L, null)
         assertEquals("<p>Full</p>" to true, shown.last())
-        db.bodyQueries.put("a", "<p>Feed</p>", 11L, 0L, 3L, 0L, 1L)
+        db.bodyQueries.put("a", "<p>Feed</p>", 11L, 0L, 3L, 0L, 1L, null)
         assertEquals("<p>Feed</p>" to false, shown.last())
         page.cancel()
     }

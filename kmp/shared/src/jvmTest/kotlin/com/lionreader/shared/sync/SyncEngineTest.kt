@@ -1068,7 +1068,7 @@ class SyncEngineTest {
     fun turningFullContentOnFetchesTheArticleAndShowsIt() = runTest {
         syncArticle()
         assertEquals(
-            FullContent("sub-1", enabled = false, needsFetch = true),
+            FullContent("sub-1", enabled = false, needsFetch = true, error = null),
             reader.entry("a").first()?.fullContent,
         )
 
@@ -1077,7 +1077,10 @@ class SyncEngineTest {
         val shown = reader.entry("a").first()
         assertEquals("<p>Full a</p>", shown?.content)
         assertTrue(shown?.showsFullContent == true)
-        assertEquals(FullContent("sub-1", enabled = true, needsFetch = false), shown?.fullContent)
+        assertEquals(
+            FullContent("sub-1", enabled = true, needsFetch = false, error = null),
+            shown?.fullContent,
+        )
         assertEquals(listOf("a"), server.articleFetches)
     }
 
@@ -1141,7 +1144,10 @@ class SyncEngineTest {
         assertEquals("HTTP 404", failure.message)
         val shown = reader.entry("a").first()
         assertEquals("<p>Body a</p>", shown?.content)
-        assertEquals(FullContent("sub-1", enabled = true, needsFetch = true), shown?.fullContent)
+        assertEquals(
+            FullContent("sub-1", enabled = true, needsFetch = true, error = "HTTP 404"),
+            shown?.fullContent,
+        )
     }
 
     @Test
