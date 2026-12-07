@@ -65,7 +65,7 @@ export function ContentVersionButton({
   onRetryFull,
 }: ContentVersionButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const descriptionId = useId();
+  const idPrefix = useId();
   if (offered.length < 2) return null;
   const close = () => setIsOpen(false);
   const showsError = Boolean(fullError) && selected === "full" && !isFetchingFull;
@@ -123,7 +123,10 @@ export function ContentVersionButton({
                   <button
                     type="button"
                     aria-current={isSelected}
-                    aria-describedby={description ? `${descriptionId}-${version}` : undefined}
+                    aria-labelledby={`${idPrefix}-${version}-label`}
+                    aria-describedby={
+                      description ? `${idPrefix}-${version}-description` : undefined
+                    }
                     data-autofocus={isSelected ? "" : undefined}
                     onClick={() => {
                       if (!isSelected) onSelect(version);
@@ -135,17 +138,21 @@ export function ContentVersionButton({
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span className="flex-1 font-medium">{versionLabel(version, offered)}</span>
+                    <span className="flex flex-1 flex-col">
+                      <span id={`${idPrefix}-${version}-label`} className="font-medium">
+                        {versionLabel(version, offered)}
+                      </span>
+                      {description && (
+                        <span
+                          id={`${idPrefix}-${version}-description`}
+                          className="ui-text-xs text-muted"
+                        >
+                          {description}
+                        </span>
+                      )}
+                    </span>
                     {isSelected && <CheckIcon className="h-4 w-4 shrink-0" />}
                   </button>
-                  {description && (
-                    <p
-                      id={`${descriptionId}-${version}`}
-                      className="ui-text-xs text-muted -mt-1.5 pr-3 pb-2 pl-10"
-                    >
-                      {description}
-                    </p>
-                  )}
                 </li>
               );
             })}
