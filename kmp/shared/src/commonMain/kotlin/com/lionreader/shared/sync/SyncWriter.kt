@@ -462,10 +462,6 @@ internal class SyncWriter(private val driver: SqlDriver) {
         bodyVersion(entryId)
     }
 
-    /** Whether the body on the device says the server hasn't fetched the article successfully. */
-    fun needsFullContent(entryId: String): Boolean =
-        db.bodyQueries.fullContent(entryId).executeAsOneOrNull()?.full_content_fetched == 0L
-
     /** The entry's body version, or null when it isn't on the device. */
     fun bodyVersion(entryId: String): Long? =
         db.entryQueries.bodyVersion(entryId).executeAsOneOrNull()

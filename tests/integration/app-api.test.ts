@@ -775,6 +775,27 @@ describe("full content", () => {
     expect(row.fetchFullContent).toBe(true);
   });
 
+  // Its URL doesn't resolve: answering with the stored article is the only way to succeed.
+  it("answers an article already fetched with the stored one, with the body the app stores", async () => {
+    const userId = await createUser();
+    const feedId = await createTestFeed();
+    await createTestSubscription(userId, feedId, { fetchFullContent: true });
+    const id = await createTestEntry(feedId, {
+      userIds: [userId],
+      url: "https://unreachable.invalid/article",
+      contentCleaned: "<p>Feed</p>",
+      fullContentCleaned: "<p>Full</p>",
+      fullContentFetchedAt: new Date(),
+    });
+
+    const res = await rest(await appToken(userId), "POST", `/entries/${id}/fetch-full-content`, {});
+
+    expect(await res.json()).toMatchObject({
+      success: true,
+      entry: { content: "<p>Full</p>", showsFullContent: true },
+    });
+  });
+
   // An entry without a URL fails without fetching anything, past the scope gate (a 403).
   it("lets the app fetch an entry's full content", async () => {
     const userId = await createUser();

@@ -132,7 +132,7 @@ describe("plans", () => {
 
     const pageFetchers: [string, (userId: string) => Promise<unknown>][] = [
       [
-        "refetching an entry's full content",
+        "retrying an entry's failed full-content fetch",
         async (userId) => {
           const feedId = await createTestFeed();
           await createTestSubscription(userId, feedId);
@@ -140,6 +140,7 @@ describe("plans", () => {
             userIds: [userId],
             url: "https://example.com/full",
             fullContentFetchedAt: new Date(),
+            fullContentError: "HTTP 500",
           });
           return fetchAndStoreFullContent(db, userId, entryId);
         },

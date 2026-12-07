@@ -1081,6 +1081,20 @@ class SyncEngineTest {
         assertEquals(listOf("a"), server.articleFetches)
     }
 
+    /** The setting, then the article, which comes with the answer: nothing to download after. */
+    @Test
+    fun turningFullContentOnTakesTwoRequests() = runTest {
+        syncArticle()
+        val before = server.requests.size
+
+        engine.setFullContent("a", "sub-1", true)
+
+        assertEquals(
+            listOf("/api/v1/subscriptions/sub-1", "/api/v1/entries/a/fetch-full-content"),
+            server.requests.drop(before).map { it.url.encodedPath },
+        )
+    }
+
     @Test
     fun turningFullContentOffShowsTheFeedsBodyAndFetchesNothing() = runTest {
         syncArticle()

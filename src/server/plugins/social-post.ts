@@ -3,7 +3,7 @@
  * (Bluesky, LinkedIn, Threads).
  */
 
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 
 /**
  * Longest title we synthesize from a post's first line before eliding.

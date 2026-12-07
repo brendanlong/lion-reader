@@ -16,7 +16,7 @@
 import { linkableUrl } from "@/server/http/linkable-url";
 import type { db as dbType } from "@/server/db";
 import { ZipWriter } from "@/server/file/zip-writer";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { type ExportableEntry, listExportableEntries } from "./entry-reads";
 import { exportSubscriptionsOpml } from "./subscriptions";
 

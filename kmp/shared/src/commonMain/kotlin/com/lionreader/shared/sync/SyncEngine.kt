@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.lionreader.shared.api.ApiException
 import com.lionreader.shared.api.ApiFailure
 import com.lionreader.shared.api.COLLECTION_TYPE
+import com.lionreader.shared.api.FullEntry
 import com.lionreader.shared.api.LionReaderApi
 import com.lionreader.shared.api.ListFilter
 import com.lionreader.shared.api.MarkReadRequest
@@ -147,24 +148,27 @@ class SyncEngine(
     }
 
     /**
-     * Downloads the entry's body again, then, if the server still hasn't fetched its article
-     * successfully, has it fetch it and downloads the result. The device's copy can be out of date
-     * (the server fetches new entries' articles in the background), and fetching an article the
-     * server already has counts against the user's quota. Throws on network/server failure, and
-     * [FullContentFetchFailed] when the article couldn't be fetched.
+     * Has the server fetch the entry's article (it answers with the stored one if it has it: the
+     * device's copy of the entry can be out of date), and keeps the body it now shows. Throws on
+     * network/server failure, and [FullContentFetchFailed] when the article couldn't be fetched.
      */
     suspend fun ensureFullContent(entryId: String) {
-        refreshBody(entryId)
-        if (!writer.needsFullContent(entryId)) return
         val result = api.fetchFullContent(entryId)
         // A failure is kept too: the body says so.
-        refreshBody(entryId)
+        val entry = result.entry
+        if (entry != null) storeBody(entry) else refreshBody(entryId)
         if (!result.success) throw FullContentFetchFailed(result.error)
     }
 
     private suspend fun refreshBody(entryId: String) {
         val version = mutex.withLock { writer.outdateBody(entryId) } ?: return
         fetchBodies(mapOf(entryId to version))
+    }
+
+    /** Keeps a body the server answered with, in place of the one on the device. */
+    private suspend fun storeBody(entry: FullEntry) {
+        val version = mutex.withLock { writer.outdateBody(entry.id) } ?: return
+        writer.storeBodies(listOf(entry), emptyList(), mapOf(entry.id to version), now())
     }
 
     // ---- Outbox ----------------------------------------------------------

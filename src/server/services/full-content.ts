@@ -18,7 +18,8 @@ import { acquireArticleContent } from "@/server/plugins";
 import { logger } from "@/lib/logger";
 import { archiveFullContentOriginal, deleteFullContentArchives } from "./full-content-archive";
 import { entryObjectsPrefix } from "./stored-objects";
-import { type FullEntry, getFullEntry } from "./entry-reads";
+import { withShownBody } from "@/lib/entry-content";
+import { getFullEntry, type OfflineEntry } from "./entry-reads";
 import { articleContentFromAcquired, processArticleContent } from "./article-content";
 
 /**
@@ -316,7 +317,8 @@ export async function fetchFullContentForNewEntries(
 
 export interface FetchAndStoreFullContentResult {
   success: boolean;
-  entry?: FullEntry;
+  /** As the native app stores it, with the body it now shows. */
+  entry?: OfflineEntry;
   error?: string;
 }
 
@@ -325,7 +327,8 @@ export interface FetchAndStoreFullContentResult {
  *
  * Verifies the entry is visible to the user, fetches the full article from
  * its URL (via fetchFullContent above), sanitizes and stores the result in
- * the entry's full-content columns.
+ * the entry's full-content columns. An article already fetched successfully
+ * isn't fetched again: the stored one is returned.
  *
  * Note on shared state: full-content columns (including `fullContentError`)
  * live on the shared `entries` row, so one subscriber's fetch — success or
@@ -351,9 +354,16 @@ export async function fetchAndStoreFullContent(
     };
   }
 
+  // The article is fetched once: a client whose copy of the entry is out of
+  // date (the feed worker fetches new entries' articles in the background)
+  // gets the stored one.
+  if (entry.fullContentCleaned && entry.fullContentFetchedAt && !entry.fullContentError) {
+    return { success: true, entry: withShownBody(entry) };
+  }
+
   // An entry's first fetch is the full-content feature at reading pace (the
   // reader asks for it when a full-content subscription's entry opens), and is
-  // bounded by the user's library. Fetching it again is what a quota stops.
+  // bounded by the user's library. Retrying a failed one is what a quota stops.
   if (entry.fullContentFetchedAt) {
     await consumePlanQuota(db, userId, "pageFetches");
   }
@@ -381,11 +391,11 @@ export async function fetchAndStoreFullContent(
     return {
       success: false,
       error: result.error,
-      entry: {
+      entry: withShownBody({
         ...entry,
         fullContentError: result.error ?? "Unknown error",
         fullContentFetchedAt: now,
-      },
+      }),
     };
   }
 
@@ -401,12 +411,12 @@ export async function fetchAndStoreFullContent(
 
   return {
     success: true,
-    entry: {
+    entry: withShownBody({
       ...entry,
       fullContentCleaned,
       fullContentFetchedAt: now,
       fullContentError: null,
-    },
+    }),
   };
 }
 

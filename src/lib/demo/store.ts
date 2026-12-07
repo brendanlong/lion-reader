@@ -20,6 +20,7 @@ import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@/server/trpc/root";
 import { procedureError, type ProcedureHandlers } from "@/lib/trpc/handler-link";
 import { SAVED_ARTICLES_TITLE } from "@/lib/entry-types";
+import { withShownBody } from "@/lib/entry-content";
 import { compareListEntries, entryMatchesList } from "@/lib/local-db/entry-lists";
 import type { TagLists } from "@/lib/events/schemas";
 import {
@@ -666,7 +667,7 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
     "entries.fetchFullContent": (input) => {
       const state = requireEntry(input.id);
       state.fullContentFetchedAt = new Date();
-      return { success: true, entry: toFullEntry(state) };
+      return { success: true, entry: withShownBody(toFullEntry(state)) };
     },
 
     "tags.list": () => ({

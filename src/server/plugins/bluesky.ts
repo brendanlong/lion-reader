@@ -1,6 +1,6 @@
 import type { UrlPlugin, SavedArticleContent } from "./types";
 import { socialPostTitle } from "./social-post";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { ContentTooLargeError, readResponseWithSizeLimit } from "@/server/http/fetch";
 import { fetchWithSsrfProtection } from "@/server/http/ssrf";
 import { safeDecodeURIComponent } from "@/lib/url";

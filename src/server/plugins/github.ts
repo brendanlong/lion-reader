@@ -2,7 +2,7 @@ import type { UrlPlugin, SavedArticleContent } from "./types";
 import { logger } from "@/lib/logger";
 import { readResponseWithSizeLimit } from "@/server/http/fetch";
 import { fetchWithSsrfProtection } from "@/server/http/ssrf";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { githubConfig, usageLimitsConfig } from "@/server/config/env";
 import { processMarkdown } from "@/server/markdown";
 import { absolutizeUrls } from "@/server/feed/content-cleaner";

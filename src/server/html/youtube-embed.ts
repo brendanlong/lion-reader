@@ -10,7 +10,7 @@
  */
 
 import { normalizeEmbed } from "@lion-reader/sanitizer";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { logger } from "@/lib/logger";
 
 /**

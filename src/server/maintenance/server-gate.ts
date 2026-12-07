@@ -15,7 +15,7 @@
 
 import { getMaintenance, type MaintenanceState } from "@/server/services/site-status";
 import { hasAdminCredential } from "@/server/auth/admin-session";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { logger } from "@/lib/logger";
 
 export type GateDecision = "allow" | "block-page" | "block-api";

@@ -85,7 +85,10 @@ class FakeServer {
     /** Entries whose article the server has fetched (asked to, or on its own). */
     val fetchedArticles = mutableSetOf<String>()
 
-    /** Entries the server was asked to fetch the article of, each time. */
+    /**
+     * Entries whose page the server fetched, each time: not one it already has the article of,
+     * which it answers with.
+     */
     val articleFetches = mutableListOf<String>()
 
     /** Runs while a summary request is in flight (before the server answers). */
@@ -437,12 +440,13 @@ class FakeServer {
             }
             path.startsWith("/entries/") && path.endsWith("/fetch-full-content") -> {
                 val id = path.removePrefix("/entries/").removeSuffix("/fetch-full-content")
-                articleFetches += id
+                if (id !in fetchedArticles || id !in articles) articleFetches += id
                 fetchedArticles += id
+                val entry = entries[id]?.let(::served)
                 json(
                     FetchFullContentResult.serializer(),
-                    if (id in articles) FetchFullContentResult(true)
-                    else FetchFullContentResult(false, "HTTP 404"),
+                    if (id in articles) FetchFullContentResult(true, entry = entry)
+                    else FetchFullContentResult(false, "HTTP 404", entry),
                 )
             }
             path == "/tags" -> json(TagList.serializer(), TagList(emptyList()))

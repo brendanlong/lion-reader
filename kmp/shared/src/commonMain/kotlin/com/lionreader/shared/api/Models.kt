@@ -103,7 +103,13 @@ private fun rankingsOf(score: Double?, positions: Map<String, Double>?): Ranking
 
 @Serializable class FetchFullContentRequest
 
-@Serializable data class FetchFullContentResult(val success: Boolean, val error: String? = null)
+/** [entry] is the entry as it now is, with the body it shows; none when it has no URL to fetch. */
+@Serializable
+data class FetchFullContentResult(
+    val success: Boolean,
+    val error: String? = null,
+    val entry: FullEntry? = null,
+)
 
 @Serializable data class GetManyRequest(val ids: List<String>)
 

@@ -1,7 +1,7 @@
 import type { UrlPlugin, SavedArticleContent } from "./types";
 import type { ParsedEntry } from "@/server/feed/types";
 import { createSaxParser } from "@/server/html/sax";
-import { plainTextToHtml } from "@/server/http/html";
+import { plainTextToHtml } from "@/lib/plain-text-html";
 import { fetchHtmlPage } from "@/server/http/fetch";
 import { logger } from "@/lib/logger";
 import {

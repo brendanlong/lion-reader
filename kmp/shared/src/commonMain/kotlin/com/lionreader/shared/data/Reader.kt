@@ -79,8 +79,8 @@ data class FullContent(
     val enabled: Boolean,
     /**
      * The body on the device doesn't say the server's last fetch of the article succeeded (it may
-     * be out of date, or from before the app kept track): opening it with [enabled] checks, and
-     * fetches if not.
+     * be out of date, or from before the app kept track): opening it with [enabled] asks the server
+     * for it.
      */
     val needsFetch: Boolean,
 )

@@ -17,8 +17,8 @@ CREATE TABLE entry_body (
   full_content_shown INTEGER NOT NULL DEFAULT 0,
   -- Whether the server's last fetch of the article succeeded, as of the
   -- download; null for a body downloaded before the app kept track (14.sqm).
-  -- Unless it did, opening the entry with full content on checks again
-  -- (SyncEngine.ensureFullContent).
+  -- Unless it did, opening the entry with full content on asks the server for
+  -- the article (SyncEngine.ensureFullContent).
   full_content_fetched INTEGER
 );
 
