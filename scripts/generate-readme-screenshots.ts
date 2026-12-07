@@ -43,7 +43,7 @@ async function openDemo(
 // for a button in the sticky action bar that scrolls the article away from
 // where a real click would leave it.
 async function clickButton(page: Page, text: string): Promise<void> {
-  const box = await page.locator("button:visible", { hasText: text }).first().boundingBox();
+  const box = await page.locator("button:visible:enabled", { hasText: text }).first().boundingBox();
   if (!box) throw new Error(`No visible "${text}" button`);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
