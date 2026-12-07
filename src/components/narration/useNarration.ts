@@ -199,8 +199,6 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
   // Phonon and cloud voices drive their own player; browser voices use ArticleNarrator.
   const usesBufferedPlayer = usePhonon || useCloud;
 
-  // tRPC mutation for generating narration
-
   // The players outlive renders, so they read the current voice settings here.
   const voiceSettings = {
     model: settings.cloudModelId,

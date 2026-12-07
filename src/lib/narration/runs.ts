@@ -122,6 +122,8 @@ interface WalkContext {
 
 /**
  * The paragraphs an element's content narrates as, in speech order.
+ *
+ * @testonly
  */
 export function narrationRuns(root: Element): NarrationRun[] {
   const targets = new Map<Element, number>();

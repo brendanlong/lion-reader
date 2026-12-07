@@ -125,10 +125,6 @@ function isTarget(tagName: string): boolean {
  * It can only number what it is given, so a server-side walk (the demo's
  * recordings) must also parse the HTML into the browser's *tree*; that is
  * `./parse-html`'s job (issue #1453).
- *
- * Changing what this numbers — or what `./runs` says — invalidates every cached
- * paragraph map, so it comes with a `NARRATION_FORMAT_VERSION` bump
- * (`./constants`).
  */
 export function narrationTargets(root: Element): Element[] {
   const targets: Element[] = [];

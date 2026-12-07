@@ -87,6 +87,37 @@ describe("narrationRuns", () => {
   });
 
   describe("blockquote handling", () => {
+    // Each case: the paragraphs, and the element each highlights (blockquote 0).
+    it.each([
+      [
+        "an attribution after the quote it follows",
+        "<blockquote><p>Quote text</p><footer>— Author</footer></blockquote>",
+        [
+          { o: 1, text: "Quote text" },
+          { o: 2, text: "— Author" },
+        ],
+      ],
+      [
+        "the block after a quote",
+        "<blockquote><p>q</p></blockquote><p>after</p>",
+        [
+          { o: 1, text: "q" },
+          { o: 2, text: "after" },
+        ],
+      ],
+      [
+        "a quoted figure around a table, then its caption",
+        "<blockquote><figure><table><tr><td>Cell A</td></tr></table>" +
+          "<figcaption>Data</figcaption></figure></blockquote>",
+        [
+          { o: 2, text: "Cell A" },
+          { o: 3, text: "Data" },
+        ],
+      ],
+    ])("reads %s as its own paragraph", (_name, html, runs) => {
+      expect(narrationOf(html)).toEqual(runs);
+    });
+
     it("keeps a multi-paragraph quote's paragraphs apart", () => {
       // One paragraph each, so the player speaks two instead of "ab" — and each
       // highlights the <p> being read rather than the whole quote.
@@ -199,6 +230,16 @@ describe("narrationRuns", () => {
       const result = narrationOf(html);
 
       expect(narrated(result)).toEqual(["Footnote text"]);
+    });
+  });
+
+  describe("list handling", () => {
+    it("keeps a multi-paragraph item's paragraphs separate", () => {
+      // ul 0, li 1, then each <p>.
+      expect(narrationOf("<ul><li><p>a</p><p>b</p></li></ul>")).toEqual([
+        { o: 2, text: "a" },
+        { o: 3, text: "b" },
+      ]);
     });
   });
 

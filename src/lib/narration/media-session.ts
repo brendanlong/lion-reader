@@ -188,8 +188,8 @@ let primeGeneration = 0;
  * Starts the silent audio loop immediately.
  *
  * Call this synchronously from within the user gesture that begins narration, so
- * the browser grants the media session before any async work (e.g. LLM narration
- * generation) consumes the gesture's autoplay activation — otherwise the later
+ * the browser grants the media session before any async work (e.g. waiting for the
+ * browser's voices) consumes the gesture's autoplay activation — otherwise the later
  * `startSilentAudio()` from {@link updateMediaSessionPlaybackState} can be
  * rejected by autoplay policy and the OS controls never appear. Safe to call
  * before metadata is set; {@link updateMediaSessionPlaybackState} keeps it going

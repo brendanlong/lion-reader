@@ -24,7 +24,8 @@ import * as schema from "../../src/server/db/schema";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { sanitizeEntryHtml } from "../../src/server/html/sanitize";
 import { parseBodyAsBrowser } from "../../src/lib/narration/parse-html";
-import { narrationRuns } from "../../src/lib/narration/runs";
+import { directNarration } from "../../src/lib/narration/runs";
+import { splitNarrationParagraphs } from "../../src/lib/narration/paragraph-map";
 
 /**
  * The shapes at issue: a bare wrapper, a definition list, a wrapped image, and
@@ -94,11 +95,14 @@ test("narrates and highlights the shapes that used to be skipped", async ({ page
 
   // What the server's walk says to narrate, and which element each paragraph
   // points at, each of which must exist in the rendered page.
-  const runs = narrationRuns(parseBodyAsBrowser(sanitizeEntryHtml(CONTENT) ?? ""));
-  const paragraphs = runs.map((run) => run.text);
+  const { narrationText, paragraphMap } = directNarration(
+    parseBodyAsBrowser(sanitizeEntryHtml(CONTENT) ?? "")
+  );
+  const paragraphs = splitNarrationParagraphs(narrationText);
+  expect(paragraphMap).toHaveLength(paragraphs.length);
   const highlighted = await Promise.all(
-    runs.map(async (run) => {
-      const target = page.locator(`[data-para-id="para-${run.o}"]`);
+    paragraphMap.map(async (entry) => {
+      const target = page.locator(`[data-para-id="para-${entry.o}"]`);
       await expect(target).toHaveCount(1);
       return (await target.evaluate((el) => el.tagName.toLowerCase())) as string;
     })

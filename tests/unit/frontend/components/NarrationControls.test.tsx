@@ -484,3 +484,28 @@ describe("cloud voice availability", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Listen" })).toBeEnabled());
   });
 });
+
+describe("a play the user moved on from", () => {
+  it("doesn't start speaking once the browser's voices load after the entry closed", async () => {
+    // No voices yet, so play waits for them.
+    const listeners = new Set<() => void>();
+    const voices = speech.getVoices();
+    speech.getVoices.mockReturnValue([]);
+    vi.stubGlobal("speechSynthesis", {
+      ...speech,
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    });
+    const { unmount } = renderHarness(SKEWED_HTML);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(listeners.size).toBeGreaterThan(0));
+
+    unmount();
+    speech.getVoices.mockReturnValue(voices);
+    await act(async () => {
+      for (const listener of [...listeners]) listener();
+    });
+
+    expect(speech.speak).not.toHaveBeenCalled();
+  });
+});
