@@ -6,7 +6,8 @@ const EINK_LOGO_URL = faviconUrl({ kind: "eink" });
 /**
  * The lion logo beside the "Lion Reader" wordmark. It's the same SVG as the tab
  * icon, so the browser already has it cached. The e-paper theme swaps in the
- * black-and-gray logo; both images are lazy, so the hidden one isn't fetched.
+ * black-and-gray logo. Both images are lazy, so browsers with lazy loading
+ * don't fetch the hidden one.
  */
 export function BrandLogo({ size }: { size: number }) {
   return (

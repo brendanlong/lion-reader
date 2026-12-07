@@ -1,5 +1,5 @@
 /**
- * Unit tests for the list-dependent favicon variants.
+ * Unit tests for the logo variants.
  */
 
 import { describe, it, expect } from "vitest";
