@@ -30,7 +30,11 @@ import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShort
 import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
 import { EntryArticle } from "./EntryArticle";
-import { ENTRY_ACTION_LABEL_CLASSES, entryActionTitle } from "./entry-action-bar";
+import {
+  ENTRY_ACTION_LABEL_CLASSES,
+  ENTRY_ACTION_ON_CLASSES,
+  entryActionTitle,
+} from "./entry-action-bar";
 import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import type { PrerecordedVoice } from "@/lib/narration/prerecorded-speech";
 
@@ -365,7 +369,7 @@ export function EntryContentBody({
             {/* Summarize button */}
             {canSummarize && (
               <Button
-                variant={summaryOn ? "primary" : "ghost"}
+                variant="ghost"
                 size="sm"
                 onClick={handleSummarize}
                 disabled={isSummarizing}
@@ -381,8 +385,13 @@ export function EntryContentBody({
                   </>
                 ) : summary ? (
                   <>
-                    <SparklesIcon className="h-4 w-4" filled={showSummary} />
-                    <span className={ENTRY_ACTION_LABEL_CLASSES}>
+                    <SparklesIcon
+                      className={`h-4 w-4 ${summaryOn ? ENTRY_ACTION_ON_CLASSES : ""}`}
+                      filled={summaryOn}
+                    />
+                    <span
+                      className={`${ENTRY_ACTION_LABEL_CLASSES} ${summaryOn ? ENTRY_ACTION_ON_CLASSES : ""}`}
+                    >
                       {showSummary ? "Hide Summary" : "Show Summary"}
                     </span>
                   </>

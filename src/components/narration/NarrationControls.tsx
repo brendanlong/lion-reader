@@ -29,6 +29,7 @@ import { SHORTCUTS } from "@/components/keyboard/shortcuts";
 import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShortcutsProvider";
 import {
   ENTRY_ACTION_LABEL_CLASSES,
+  ENTRY_ACTION_ON_CLASSES,
   entryActionTitle,
 } from "@/components/entries/entry-action-bar";
 import {
@@ -104,6 +105,7 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
     playPauseLabel = "Resume";
     playPauseIcon = <PlayIcon className="h-5 w-5" />;
   }
+  const onClasses = isOn ? ENTRY_ACTION_ON_CLASSES : "";
   const listenDescription = startsAtMark
     ? "Listen from the highlighted paragraph"
     : "Listen to this article";
@@ -112,7 +114,7 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
     <>
       {/* Stays where it is while narration is on, to turn it off again. */}
       <Button
-        variant={isOn ? "primary" : "ghost"}
+        variant="ghost"
         size="sm"
         onClick={isOn ? stop : play}
         disabled={isCheckingVoices && !isOn}
@@ -127,8 +129,8 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
               })
         }
       >
-        <NarrationIcon />
-        <span className={ENTRY_ACTION_LABEL_CLASSES}>Listen</span>
+        <NarrationIcon className={`h-4 w-4 ${onClasses}`} filled={isOn} />
+        <span className={`${ENTRY_ACTION_LABEL_CLASSES} ${onClasses}`}>Listen</span>
       </Button>
 
       {/* Icon-only, and on phones a row of its own, to keep the action bar's first row as it was. */}

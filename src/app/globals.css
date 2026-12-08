@@ -357,7 +357,8 @@
      summary card, the selected sidebar row.
    - "Filled" means black-on-white or white-on-black: primary/active/"on"
      controls are a black fill; everything else is a white box with a black
-     outline. There is no gray fill in between.
+     outline. There is no gray fill in between. An icon button's state is its
+     icon, filled or outlined (the reader's action bar).
    - The few places that genuinely need a gray (progress/toggle tracks,
      skeletons, the read-entry hairline, the narration highlight) snap to the
      --epaper-gray-* ramp below instead of picking an arbitrary zinc step.
