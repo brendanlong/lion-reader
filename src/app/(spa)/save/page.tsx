@@ -225,14 +225,17 @@ function SaveContent() {
   // Keep showing a spinner rather than flashing the error card.
   const isFeedRedirect = activeMutation.error?.message === "URL_IS_FEED";
 
-  // Check if error is an auth error (session expired, revoked, etc.)
-  const isAuthError = activeMutation.error?.data?.code === "UNAUTHORIZED";
-
   // Check if error is a Google Docs permission error
   const errorMessage = activeMutation.error?.message || "";
   const needsDocsPermission = errorMessage === "NEEDS_DOCS_PERMISSION";
   const needsGoogleSignin = errorMessage === "NEEDS_GOOGLE_SIGNIN";
   const needsGoogleReauth = errorMessage === "NEEDS_GOOGLE_REAUTH";
+
+  // Check if error is an auth error (session expired, revoked, etc.). The
+  // Google sign-in and reauth errors are UNAUTHORIZED too, but are about the
+  // Google account, not our session.
+  const isAuthError =
+    activeMutation.error?.data?.code === "UNAUTHORIZED" && !needsGoogleSignin && !needsGoogleReauth;
 
   // Handle sign in - redirects to login (a stale httpOnly session cookie is inert
   // and is overwritten on the next login)

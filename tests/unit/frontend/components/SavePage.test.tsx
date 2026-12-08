@@ -15,8 +15,9 @@ import SavePage from "@/app/(spa)/save/page";
 import { renderWithTrpc, type ProcedureHandlers } from "../../../utils/component-test-helpers";
 import { createCounts } from "../../../utils/cache-test-helpers";
 
+const search = vi.hoisted(() => ({ params: "type=file&shared=true" }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("type=file&shared=true"),
+  useSearchParams: () => new URLSearchParams(search.params),
 }));
 
 /**
@@ -131,5 +132,34 @@ describe("SavePage shared files", () => {
       expect(redirect).toBe("/save?type=file");
       expect(deleteRecord).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("SavePage Google Docs", () => {
+  beforeEach(() => {
+    search.params = `url=${encodeURIComponent("https://docs.google.com/document/d/x/edit")}`;
+  });
+  afterEach(() => {
+    search.params = "type=file&shared=true";
+  });
+
+  // Both come back UNAUTHORIZED, which must not read as our session expiring:
+  // the browser extension sends a signed-in user here for exactly these.
+  it.each([
+    ["NEEDS_GOOGLE_SIGNIN", "Sign in with Google"],
+    ["NEEDS_GOOGLE_REAUTH", "Reconnect Google"],
+  ])("offers the Google step for %s, not a sign-in", async (code, button) => {
+    renderWithTrpc(<SavePage />, {
+      handlers: {
+        "saved.save": () => {
+          const error = new TRPCClientError<never>(code);
+          Object.assign(error, { data: { code: "UNAUTHORIZED", httpStatus: 401 } });
+          throw error;
+        },
+      },
+    });
+
+    expect(await screen.findByRole("button", { name: button })).toBeInTheDocument();
+    expect(screen.queryByText(/Your session has expired/)).not.toBeInTheDocument();
   });
 });
