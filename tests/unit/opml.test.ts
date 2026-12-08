@@ -103,12 +103,12 @@ describe("parseOpmlAsync", () => {
       expect(feeds[0]).toEqual({
         title: "Tech Blog",
         xmlUrl: "https://tech.example.com/feed",
-        category: ["Technology"],
+        folder: "Technology",
       });
       expect(feeds[1]).toEqual({
         title: "Dev News",
         xmlUrl: "https://dev.example.com/feed",
-        category: ["Technology"],
+        folder: "Technology",
       });
       expect(feeds[2]).toEqual({
         title: "Uncategorized",
@@ -116,7 +116,7 @@ describe("parseOpmlAsync", () => {
       });
     });
 
-    it("parses deeply nested folders", async () => {
+    it("uses the outermost of nested folders", async () => {
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
         <opml version="2.0">
           <head><title>Feeds</title></head>
@@ -134,7 +134,7 @@ describe("parseOpmlAsync", () => {
       const feeds = await parseOpmlAsync(xml);
 
       expect(feeds).toHaveLength(1);
-      expect(feeds[0].category).toEqual(["Technology", "Programming", "JavaScript"]);
+      expect(feeds[0].folder).toBe("Technology");
     });
 
     it("handles multiple folders at the same level", async () => {
@@ -154,8 +154,8 @@ describe("parseOpmlAsync", () => {
       const feeds = await parseOpmlAsync(xml);
 
       expect(feeds).toHaveLength(2);
-      expect(feeds[0].category).toEqual(["News"]);
-      expect(feeds[1].category).toEqual(["Sports"]);
+      expect(feeds[0].folder).toBe("News");
+      expect(feeds[1].folder).toBe("Sports");
     });
 
     it("handles category attribute on feed outline", async () => {
@@ -169,7 +169,7 @@ describe("parseOpmlAsync", () => {
 
       const feeds = await parseOpmlAsync(xml);
 
-      expect(feeds[0].category).toEqual(["Tech"]);
+      expect(feeds[0].folder).toBe("Tech");
     });
 
     it("handles slash-separated category paths in attribute", async () => {
@@ -183,7 +183,7 @@ describe("parseOpmlAsync", () => {
 
       const feeds = await parseOpmlAsync(xml);
 
-      expect(feeds[0].category).toEqual(["Tech", "Programming"]);
+      expect(feeds[0].folder).toBe("Tech");
     });
 
     it("prefers folder nesting over category attribute", async () => {
@@ -199,7 +199,7 @@ describe("parseOpmlAsync", () => {
 
       const feeds = await parseOpmlAsync(xml);
 
-      expect(feeds[0].category).toEqual(["Folder"]);
+      expect(feeds[0].folder).toBe("Folder");
     });
   });
 
@@ -384,15 +384,15 @@ describe("generateOpml", () => {
       expect(parsed).toHaveLength(4);
 
       // 1 at top level (no category)
-      const uncategorized = parsed.filter((f) => !f.category);
+      const uncategorized = parsed.filter((f) => !f.folder);
       expect(uncategorized).toHaveLength(1);
 
       // 3 in folders
-      const categorized = parsed.filter((f) => f.category);
+      const categorized = parsed.filter((f) => f.folder);
       expect(categorized).toHaveLength(3);
 
       // Verify categories
-      const categories = categorized.map((f) => f.category![0]).sort();
+      const categories = categorized.map((f) => f.folder).sort();
       expect(categories).toEqual(["Tag1", "Tag2", "Tag3"]);
     });
 
@@ -493,9 +493,9 @@ describe("generateOpml", () => {
       expect(parsed[0].xmlUrl).toBe("https://blog1.example.com/feed");
       expect(parsed[0].htmlUrl).toBe("https://blog1.example.com");
       expect(parsed[1].title).toBe("Blog Two");
-      expect(parsed[1].category).toBeUndefined();
+      expect(parsed[1].folder).toBeUndefined();
       expect(parsed[2].title).toBe("Blog Two");
-      expect(parsed[2].category).toEqual(["Tech"]);
+      expect(parsed[2].folder).toBe("Tech");
     });
 
     it("preserves tag folder structure in round-trip", async () => {
@@ -513,9 +513,9 @@ describe("generateOpml", () => {
       expect(parsed).toHaveLength(7);
 
       // Check category assignments
-      const categoryA = parsed.filter((f) => f.category?.includes("Category A"));
-      const categoryB = parsed.filter((f) => f.category?.includes("Category B"));
-      const uncategorized = parsed.filter((f) => !f.category);
+      const categoryA = parsed.filter((f) => f.folder === "Category A");
+      const categoryB = parsed.filter((f) => f.folder === "Category B");
+      const uncategorized = parsed.filter((f) => !f.folder);
 
       expect(categoryA).toHaveLength(2);
       expect(categoryB).toHaveLength(1);

@@ -280,13 +280,11 @@ describe("parsers stay linear in their input", () => {
       "nested folders",
       (n: number) => opml('<outline text="c">'.repeat(n) + '<outline xmlUrl="https://e.com/f"/>'),
     ],
+    [
+      "feeds in nested folders (#2441)",
+      (n: number) => opml('<outline text="c"><outline xmlUrl="https://e.com/f"/>'.repeat(n)),
+    ],
   ])("parseOpmlAsync on %s", async (_, shape) => {
     await expectLinear(parseOpmlAsync, shape);
-  });
-
-  it.skip("parseOpmlAsync on feeds in nested folders (#2441)", async () => {
-    await expectLinear(parseOpmlAsync, (n) =>
-      opml('<outline text="c"><outline xmlUrl="https://e.com/f"/>'.repeat(n))
-    );
   });
 });

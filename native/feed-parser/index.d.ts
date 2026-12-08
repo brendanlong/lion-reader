@@ -61,7 +61,7 @@ export interface RawOpmlFeed {
   xmlUrl: string;
   title?: string;
   htmlUrl?: string;
-  category?: string[];
+  folder?: string;
 }
 
 export interface RawOpmlResult {

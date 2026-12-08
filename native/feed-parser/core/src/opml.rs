@@ -7,7 +7,10 @@ use crate::xml::{js_trim, run_sax, Attrs, SaxHandler};
 
 struct OpmlHandler {
     result: OpmlResult,
-    category_stack: Vec<String>,
+    /// The outermost folder enclosing the current outline. Only the first
+    /// level becomes a tag, so deeper folders aren't tracked: copying the full
+    /// path into every feed made parsing quadratic in nesting depth (#2441).
+    top_folder: Option<String>,
     in_body: bool,
     outline_depth: i64,
 }
@@ -42,37 +45,24 @@ impl SaxHandler for OpmlHandler {
             let category_attr = attrs.get_nonempty("category");
 
             if let Some(xml_url) = xml_url {
-                let category = if !self.category_stack.is_empty() {
-                    Some(self.category_stack.clone())
-                } else if let Some(category_attr) = category_attr {
-                    if category_attr.contains('/') {
-                        Some(
-                            category_attr
-                                .split('/')
-                                .map(|c| js_trim(c).to_string())
-                                .collect(),
-                        )
-                    } else if category_attr.contains(',') {
-                        Some(vec![js_trim(
-                            category_attr.split(',').next().unwrap_or_default(),
-                        )
-                        .to_string()])
-                    } else {
-                        Some(vec![js_trim(category_attr).to_string()])
-                    }
-                } else {
-                    None
-                };
+                let folder = self.top_folder.clone().or_else(|| {
+                    category_attr.map(|category| {
+                        let separator = if category.contains('/') { '/' } else { ',' };
+                        js_trim(category.split(separator).next().unwrap_or_default()).to_string()
+                    })
+                });
 
                 self.result.feeds.push(OpmlFeed {
                     xml_url: xml_url.to_string(),
                     title: text.map(str::to_string),
                     html_url: html_url.map(str::to_string),
-                    category,
+                    folder,
                 });
             } else if let (Some(text), None) = (text, outline_type) {
                 // A folder: an outline with a label but no feed URL and no type.
-                self.category_stack.push(text.to_string());
+                if self.top_folder.is_none() {
+                    self.top_folder = Some(text.to_string());
+                }
             }
         }
     }
@@ -86,8 +76,8 @@ impl SaxHandler for OpmlHandler {
 
         if tag == "outline" && self.in_body {
             self.outline_depth -= 1;
-            while self.category_stack.len() as i64 > self.outline_depth {
-                self.category_stack.pop();
+            if self.outline_depth == 0 {
+                self.top_folder = None;
             }
         }
     }
@@ -98,7 +88,7 @@ impl SaxHandler for OpmlHandler {
 pub fn parse_opml(content: &str) -> Result<OpmlResult, String> {
     let mut handler = OpmlHandler {
         result: OpmlResult::default(),
-        category_stack: Vec::new(),
+        top_folder: None,
         in_body: false,
         outline_depth: 0,
     };
@@ -128,15 +118,9 @@ mod tests {
         let result = parse_opml(xml).unwrap();
         assert!(result.has_opml && result.has_body);
         assert_eq!(result.feeds.len(), 3);
-        assert_eq!(
-            result.feeds[0].category.as_deref(),
-            Some(&["Tech".to_string(), "Programming".to_string()][..])
-        );
-        assert_eq!(
-            result.feeds[1].category.as_deref(),
-            Some(&["Tech".to_string()][..])
-        );
-        assert_eq!(result.feeds[2].category, None);
+        assert_eq!(result.feeds[0].folder.as_deref(), Some("Tech"));
+        assert_eq!(result.feeds[1].folder.as_deref(), Some("Tech"));
+        assert_eq!(result.feeds[2].folder, None);
         assert_eq!(result.feeds[2].xml_url, "https://solo.com/feed");
         assert_eq!(
             result.feeds[2].html_url.as_deref(),

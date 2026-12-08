@@ -59,7 +59,9 @@ pub struct OpmlFeed {
     pub xml_url: String,
     pub title: Option<String>,
     pub html_url: Option<String>,
-    pub category: Option<Vec<String>>,
+    /// The outermost enclosing folder, else the first level of the
+    /// `category` attribute.
+    pub folder: Option<String>,
 }
 
 /// Result of OPML parsing. Structural validation (the old "missing opml
