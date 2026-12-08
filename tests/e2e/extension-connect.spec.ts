@@ -53,7 +53,7 @@ test("loading the extension pages changes nothing; Connect mints a save-only tok
   expect(await db.select().from(entries).where(eq(entries.ownerUserId, user.id))).toHaveLength(0);
 });
 
-test("sends a signed-out user to log in and back to connect", async ({ page }) => {
+test("sends a signed-out user to log in, returning to connect", async ({ page }) => {
   const state = crypto.randomUUID();
   await page.goto(`/extension/connect?state=${state}`);
 

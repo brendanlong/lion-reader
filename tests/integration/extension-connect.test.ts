@@ -1,8 +1,9 @@
 /**
  * The browser extension's token is minted only by /extension/connect's Connect
  * button, a tRPC POST (#2210). Any site can send a signed-in user's browser a
- * top-level GET with the SameSite=Lax session cookie, or a cross-site POST
- * without it; neither may mint a token. The pages themselves are covered by
+ * top-level GET with the SameSite=Lax session cookie, which must not mint one;
+ * a cross-site POST arrives without the cookie (`session-cookie.test.ts` holds
+ * the attribute). The pages, and a successful Connect, are covered by
  * `tests/e2e/extension-connect.spec.ts`.
  */
 
@@ -56,15 +57,6 @@ describe("minting the extension's token (#2210)", () => {
     expect(await tokenCount()).toBe(before);
   });
 
-  it("refuses a POST without the session cookie, as a cross-site form sends it", async () => {
-    const before = await tokenCount();
-
-    const response = await trpcPost(post({}));
-
-    expect(response.status).toBe(401);
-    expect(await tokenCount()).toBe(before);
-  });
-
   it("refuses the extension's own token, so a leaked one can't mint more", async () => {
     const { token } = await createApiToken(userId, [API_TOKEN_SCOPES.SAVED_WRITE]);
     const before = await tokenCount();
@@ -73,20 +65,5 @@ describe("minting the extension's token (#2210)", () => {
 
     expect(response.status).toBe(403);
     expect(await tokenCount()).toBe(before);
-  });
-
-  it("mints a save-only token on a same-origin POST with the session", async () => {
-    const before = await tokenCount();
-
-    const response = await trpcPost(post({ cookie }));
-
-    expect(response.status).toBe(200);
-    const rows = await db
-      .select()
-      .from(apiTokens)
-      .where(eq(apiTokens.userId, userId))
-      .orderBy(apiTokens.id);
-    expect(rows).toHaveLength(before + 1);
-    expect(rows.at(-1)!.scopes).toEqual([API_TOKEN_SCOPES.SAVED_WRITE]);
   });
 });

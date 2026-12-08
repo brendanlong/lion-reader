@@ -249,9 +249,9 @@ fetches user-influenced URLs and must never be usable to reach internal services
   otherwise a link with an attacker's token, or a server-URL change, would send
   the user's saves to someone else.
 - **The extension's token is minted only by the Connect button on
-  `/extension/connect`** (a tRPC mutation: a POST, which no other site can send
-  with the `SameSite=Lax` session cookie), **never on loading a page**: any site
-  can link a signed-in user to one, cookie included (#2210).
+  `/extension/connect`** (a tRPC mutation: a POST, which no cross-site page can
+  send with the `SameSite=Lax` session cookie), **never on loading a page**: any
+  site can link a signed-in user to one, cookie included (#2210).
 
 ## 9. Webhooks & admin
 

@@ -71,24 +71,20 @@ export function ExtensionConnectClient({ state, email }: Props) {
           {createToken.error.message || "Failed to connect the extension"}
         </Alert>
       )}
-      <div className="mt-4 flex gap-2">
-        <Button variant="secondary" className="flex-1" onClick={() => window.close()}>
-          Cancel
-        </Button>
-        <Button
-          variant="primary"
-          className="flex-1"
-          disabled={busy}
-          onClick={() =>
-            createToken.mutate({
-              name: EXTENSION_TOKEN_NAME,
-              scopes: [...EXTENSION_TOKEN_SCOPES],
-            })
-          }
-        >
-          {busy ? "Connecting..." : "Connect"}
-        </Button>
-      </div>
+      <Button
+        variant="primary"
+        className="mt-4 w-full"
+        disabled={busy}
+        onClick={() =>
+          createToken.mutate({
+            name: EXTENSION_TOKEN_NAME,
+            scopes: [...EXTENSION_TOKEN_SCOPES],
+          })
+        }
+      >
+        {busy ? "Connecting..." : "Connect"}
+      </Button>
+      <p className="ui-text-xs text-faint mt-3">Not now? Just close this tab.</p>
     </ConnectCard>
   );
 }
