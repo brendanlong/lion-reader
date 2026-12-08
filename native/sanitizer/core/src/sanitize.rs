@@ -52,7 +52,7 @@ use crate::idrefs::{
 };
 use crate::limits::MAX_DOM_DEPTH;
 use crate::mathjax::convert_container;
-use crate::nesting::{is_formatting, reconstructs_before};
+use crate::nesting::{is_formatting, is_html_whitespace, reconstructs_before};
 use crate::urls::{is_external_link, is_image_url_allowed, split_srcset};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -105,16 +105,20 @@ pub(crate) struct State {
     /// The browser's "list of active formatting elements", less the ones still
     /// open: formatting elements closed implicitly, to reopen before the next
     /// text or inline element (`None` is a cell/caption marker).
-    pub pending_formatting: Vec<Option<(LocalName, Box<str>)>>,
-    /// Bytes reconstruction may still write (start and end tags), at most the
-    /// input length. With the implied table elements and end tags, which cost
-    /// a constant per input token, output stays within ~4× the input.
+    pub pending_formatting: Vec<Option<PendingFormatting>>,
+    /// Bytes reconstruction may still write (start and end tags), a few times
+    /// the input. With the implied table elements and end tags, which cost a
+    /// constant per input token, output stays within ~8× the input.
     pub reconstruct_budget: usize,
     /// Elements open inside the dropped region on top of the stack (capped at
     /// [`MAX_DOM_DEPTH`]), so only an end tag that matches none of them can
     /// end the region. `dropped_counts` makes the lookup O(1).
     pub dropped_open: Vec<LocalName>,
     pub dropped_counts: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
+    /// The same for elements unwrapped inside an SVG `<title>`/`<desc>`,
+    /// whose end tags would otherwise close the SVG around them.
+    pub unwrapped_open: Vec<LocalName>,
+    pub unwrapped_counts: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
     /// The frame an end tag named, while `pop_through` pops down to it.
     pub explicit_close: Option<usize>,
     /// A `<table>` whose start tag waits for its first table part, and the
@@ -177,10 +181,12 @@ pub fn sanitize(html: &str, warnings: &mut Vec<String>) -> String {
             input_after_pre: false,
             output_pre_fresh: false,
             pending_formatting: Vec::new(),
-            reconstruct_budget: html.len(),
+            reconstruct_budget: 4 * html.len() + 4096,
             explicit_close: None,
             dropped_open: Vec::new(),
             dropped_counts: HashMap::default(),
+            unwrapped_open: Vec::new(),
+            unwrapped_counts: HashMap::default(),
             deferred_table: None,
             closing_explicitly: false,
             mathjax: None,
@@ -379,10 +385,23 @@ impl State {
             let foreign_content = top.ns != Ns::Html
                 && !(top.ns == Ns::Svg && is_svg_html_integration_point(&top.name))
                 && top.name != *"annotation-xml";
-            if foreign_content && is_breakout(&tag) {
+            // Start tags that end the dropped element and are then processed
+            // as usual: a breakout from foreign content, and what implicitly
+            // closes a select or an option.
+            let ends_region = if foreign_content {
+                is_breakout(&tag)
+            } else {
+                match (&*top.name, &*tag.name) {
+                    ("select", "input" | "keygen" | "textarea") => true,
+                    ("option", "option" | "optgroup") | ("optgroup", "optgroup") => {
+                        self.dropped_open.is_empty()
+                    }
+                    _ => false,
+                }
+            };
+            if ends_region {
                 let index = self.stack.len() - 1;
                 self.pop_through(index);
-                // Fall through: the breakout pops the rest of the foreign content.
             } else {
                 if top.name == *"select" && tag.name == *"select" {
                     // A `<select>` inside a select is parsed as `</select>`.
@@ -498,6 +517,11 @@ impl State {
         };
         let void = ns == Ns::Html && is_void(&name);
         let self_closing = void || (ns != Ns::Html && tag.self_closing);
+        if text_only && !self_closing && self.unwrapped_open.len() < MAX_DOM_DEPTH {
+            // Unwrapped, but its end tag mustn't close what we did write.
+            *self.unwrapped_counts.entry(name.clone()).or_default() += 1;
+            self.unwrapped_open.push(name.clone());
+        }
         if !allowed || text_only || (!self_closing && self.stack.len() >= MAX_DOM_DEPTH) {
             return TokenSinkResult::Continue;
         }
@@ -576,11 +600,20 @@ impl State {
             }
             self.pop_through(index);
         }
+        if self.unwrapped_counts.get(name).is_some_and(|&n| n > 0) {
+            while let Some(open) = self.unwrapped_open.pop() {
+                if let Some(n) = self.unwrapped_counts.get_mut(&open) {
+                    *n -= 1;
+                }
+                if open == *name {
+                    return;
+                }
+            }
+        }
         if matches!(&**name, "p" | "br") && matches!(self.context(None), Context::Foreign(_)) {
             // In foreign content these end tags break out to HTML.
             self.pop_foreign();
         }
-        self.forget_formatting(name);
         if name == "table" && self.close_deferred_table() {
             return;
         }
@@ -600,6 +633,8 @@ impl State {
             self.pop_through(target);
             self.closing_explicitly = false;
             self.explicit_close = None;
+        } else if is_formatting(name) {
+            self.forget_formatting(name);
         } else if name == "br" && matches!(self.context(Some("br")), Context::Html) {
             // `</br>` is parsed as `<br>`.
             if self.place_html_start(name) {
@@ -699,7 +734,12 @@ impl State {
         if !self.place_text(text) {
             return;
         }
-        self.reconstruct_formatting();
+        // Not for whitespace alone: reopening there only moves where an open
+        // block nests (`<li><b>a</li> <li>b</b>` keeps the second `<li>` out
+        // of the `<b>`, as the adoption agency later would).
+        if !is_html_whitespace(text) {
+            self.reconstruct_formatting();
+        }
         if std::mem::take(&mut self.output_pre_fresh) && text.starts_with('\n') {
             self.out.push('\n');
         }
@@ -740,6 +780,10 @@ impl State {
                 self.dropped_open.clear();
                 self.dropped_counts.clear();
             } else {
+                if frame.ns == Ns::Svg && is_svg_html_integration_point(&frame.name) {
+                    self.unwrapped_open.clear();
+                    self.unwrapped_counts.clear();
+                }
                 self.emit_end(frame.ns, &frame.name);
             }
             let explicit = self.explicit_close == Some(self.stack.len());
@@ -793,6 +837,14 @@ impl State {
         });
         self.out.push('>');
     }
+}
+
+/// A formatting element closed implicitly, to reopen (`nesting.rs`).
+pub(crate) struct PendingFormatting {
+    /// Its depth on the stack when open; outer ones reopen first.
+    pub depth: usize,
+    pub name: LocalName,
+    pub start_tag: Box<str>,
 }
 
 /// A collected tag, re-serialized for the MathJax converter to parse.
@@ -2249,6 +2301,44 @@ mod tests {
         assert_eq!(
             sanitize("<ruby><li><rt>x</rt></ruby>"),
             "<ruby><li></li><rt>x</rt></ruby>"
+        );
+    }
+
+    #[test]
+    fn formatting_reopens_as_it_was_open() {
+        // A link around a block stays around it.
+        assert_eq!(
+            sanitize("<a href=/x><h2>Title</h2></a>"),
+            "<a href=\"/x\"><h2>Title</h2></a>"
+        );
+        // Outermost first, so attributes inherit as they did.
+        assert_eq!(
+            sanitize("<p><b lang=en><i lang=fr>a</p><p>b</i> c</b>"),
+            "<p><b lang=\"en\"><i lang=\"fr\">a</i></b></p><p><b lang=\"en\"><i lang=\"fr\">b</i> c</b></p>"
+        );
+        // Two of the same stay two.
+        assert_eq!(
+            sanitize("<p><b><b>a</p><p>b</b> c</b>"),
+            "<p><b><b>a</b></b></p><p><b><b>b</b> c</b></p>"
+        );
+    }
+
+    #[test]
+    fn what_ends_a_select_or_option_ends_its_dropped_region() {
+        for input in [
+            "<select><option>one</option><textarea></textarea><p>after</p>",
+            "<select><option>one</option><input><p>after</p>",
+            "<div><option>a<option>b</option><p>after</p></div>",
+        ] {
+            assert!(sanitize(input).contains("<p>after</p>"), "{input}");
+        }
+    }
+
+    #[test]
+    fn markup_unwrapped_in_an_svg_desc_cannot_close_the_svg() {
+        assert_eq!(
+            sanitize("<svg><desc><svg></svg></desc><rect width=10 /></svg>"),
+            "<svg><desc></desc><rect width=\"10\"></rect></svg>"
         );
     }
 

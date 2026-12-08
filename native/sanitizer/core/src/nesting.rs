@@ -13,7 +13,7 @@
 use html5ever::LocalName;
 
 use crate::limits::MAX_DOM_DEPTH;
-use crate::sanitize::{Frame, Ns, ScopeCache, State};
+use crate::sanitize::{Frame, Ns, PendingFormatting, ScopeCache, State};
 
 fn is_heading(name: &str) -> bool {
     matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
@@ -205,7 +205,7 @@ pub(crate) fn reconstructs_before(name: &str) -> bool {
     !(closes_p(name) || is_table_part(name) || name == "table")
 }
 
-fn is_html_whitespace(text: &str) -> bool {
+pub(crate) fn is_html_whitespace(text: &str) -> bool {
     text.bytes()
         .all(|b| matches!(b, b'\t' | b'\n' | b'\x0c' | b'\r' | b' '))
 }
@@ -428,18 +428,6 @@ impl State {
             }
             break;
         }
-        if !reconstructs_before(name) && !is_table_part(name) && name != "table" {
-            // Blocks (but not tables, which browsers nest) never go inside a formatting element: close it here and
-            // reopen it inside, which is what the adoption agency builds once
-            // its end tag arrives (`<b><li>x</b>` is `<b></b><li><b>x</b>`).
-            while let Some(top) = self.stack.last() {
-                if top.ns != Ns::Html || top.start_tag.is_none() {
-                    break;
-                }
-                let index = self.stack.len() - 1;
-                self.pop_through(index);
-            }
-        }
         if name == "li" {
             if let Some(li) = self.top_cache().li {
                 self.pop_through(li);
@@ -561,22 +549,45 @@ impl State {
             return;
         }
         if let (Some(start_tag), false) = (frame.start_tag, explicit) {
-            self.forget_formatting(&frame.name);
-            self.pending_formatting.push(Some((frame.name, start_tag)));
+            // The Noah's Ark rule: at most three identical entries.
+            let segment = self.segment_start();
+            let identical: Vec<usize> = (segment..self.pending_formatting.len())
+                .filter(|&i| {
+                    matches!(&self.pending_formatting[i],
+                        Some(e) if e.name == frame.name && e.start_tag == start_tag)
+                })
+                .collect();
+            if identical.len() >= 3 {
+                self.pending_formatting.remove(identical[0]);
+            }
+            let depth = self.stack.len();
+            self.pending_formatting.push(Some(PendingFormatting {
+                depth,
+                name: frame.name,
+                start_tag,
+            }));
         }
+    }
+
+    /// Where the entries after the last marker start.
+    fn segment_start(&self) -> usize {
+        self.pending_formatting
+            .iter()
+            .rposition(Option::is_none)
+            .map_or(0, |marker| marker + 1)
     }
 
     pub(crate) fn note_marker(&mut self) {
         self.pending_formatting.push(None);
     }
 
-    /// Drop the entry for `name` after the last marker (its end tag arrived).
-    /// One entry per name: nesting the same formatting twice looks the same.
+    /// Drop the last entry for `name` after the last marker: its end tag
+    /// arrived while no element of that name was open.
     pub(crate) fn forget_formatting(&mut self, name: &LocalName) {
         for i in (0..self.pending_formatting.len()).rev() {
             match &self.pending_formatting[i] {
                 None => return,
-                Some((n, _)) if n == name => {
+                Some(entry) if entry.name == *name => {
                     self.pending_formatting.remove(i);
                     return;
                 }
@@ -599,21 +610,24 @@ impl State {
         {
             return;
         }
-        let start = self
-            .pending_formatting
-            .iter()
-            .rposition(Option::is_none)
-            .map_or(0, |marker| marker + 1);
-        for entry in self
+        let start = self.segment_start();
+        let mut entries: Vec<PendingFormatting> = self
             .pending_formatting
             .split_off(start)
             .into_iter()
             .flatten()
+            .collect();
+        // Outermost first, as they were open.
+        entries.sort_by_key(|e| e.depth);
+        for PendingFormatting {
+            name, start_tag, ..
+        } in entries
         {
-            let (name, start_tag) = entry;
             // Charged for the end tag it will also cost.
             let cost = 2 * start_tag.len();
             if cost > self.reconstruct_budget || self.stack.len() >= MAX_DOM_DEPTH {
+                // Out of budget for good: stop tracking, so nothing rescans.
+                self.reconstruct_budget = 0;
                 continue;
             }
             self.reconstruct_budget -= cost;
