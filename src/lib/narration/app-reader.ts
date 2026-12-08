@@ -6,11 +6,12 @@
  * `htmlToClientNarration` does on the web.
  *
  * Talks to the app over its `lionReader` message channel: it sends each
- * article's narration (`{type: "narration"}`), the paragraph the user
- * tapped (`{type: "tap"}`) and the first one on screen, where Listen starts
- * with none marked (`{type: "visible"}`, as that changes), and the app calls `lionNarration.highlight`,
- * `lionNarration.selectedParagraph` (for "Listen" on a selection) and
- * `lionNarration.replaceArticle` (to show another article in the same page).
+ * article's narration (`{type: "narration"}`), the paragraph the user tapped
+ * (`{type: "tap"}`) and, as it changes, the first one on screen, where Listen
+ * starts with none marked (`{type: "visible"}`). The app calls
+ * `lionNarration.highlight`, `lionNarration.selectedParagraph` (for "Listen" on
+ * a selection) and `lionNarration.replaceArticle` (to show another article in
+ * the same page).
  *
  * @module narration/app-reader
  */

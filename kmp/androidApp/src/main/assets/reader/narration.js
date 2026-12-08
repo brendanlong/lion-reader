@@ -562,15 +562,31 @@
     );
   }
   function firstVisibleElement(root, top, bottom) {
-    let across;
-    for (const element of root.querySelectorAll("[data-para-id]")) {
-      const box = element.getBoundingClientRect();
-      if (box.width === 0 && box.height === 0) continue;
-      if (box.top >= bottom) break;
-      if (box.top >= top) return narrationElementIndex(element);
-      if (box.bottom > top) across = element;
+    const elements = root.querySelectorAll("[data-para-id]");
+    const rendered = (element) => element.getClientRects().length > 0;
+    const renderedFrom = (index) => {
+      while (index < elements.length && !rendered(elements[index])) index++;
+      return index;
+    };
+    let low = 0;
+    let high = elements.length;
+    while (low < high) {
+      const middle = low + high >> 1;
+      const index = renderedFrom(middle);
+      if (index === elements.length || elements[index].getBoundingClientRect().top >= top) {
+        high = middle;
+      } else {
+        low = index + 1;
+      }
     }
-    return narrationElementIndex(across);
+    const first = renderedFrom(low);
+    if (first < elements.length && elements[first].getBoundingClientRect().top < bottom) {
+      return narrationElementIndex(elements[first]);
+    }
+    let before = low - 1;
+    while (before >= 0 && !rendered(elements[before])) before--;
+    const across = elements[before];
+    return across && across.getBoundingClientRect().bottom > top ? narrationElementIndex(across) : null;
   }
 
   // src/lib/narration/app-reader.ts

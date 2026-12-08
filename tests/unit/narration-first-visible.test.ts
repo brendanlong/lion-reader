@@ -6,23 +6,38 @@ import { firstVisibleElement } from "@/lib/narration/seek-target";
 function layOut(boxes: ([number, number] | null)[]): HTMLElement {
   const root = document.createElement("div");
   root.innerHTML = boxes.map((_, i) => `<p data-para-id="para-${i}"></p>`).join("");
+  const boxOf = (el: Element) => boxes[Number(el.getAttribute("data-para-id")?.slice(5))];
   const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
     this: Element
   ) {
-    const box = boxes[Number(this.getAttribute("data-para-id")?.slice("para-".length))];
-    return (
-      box
-        ? { top: box[0], bottom: box[1], width: 600, height: box[1] - box[0] }
-        : { top: 0, bottom: 0, width: 0, height: 0 }
-    ) as DOMRect;
+    const box = boxOf(this) ?? [0, 0];
+    return { top: box[0], bottom: box[1] } as DOMRect;
   });
-  onTestFinished(() => rect.mockRestore());
+  const rects = vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (
+    this: Element
+  ) {
+    return (boxOf(this) ? [this.getBoundingClientRect()] : []) as unknown as DOMRectList;
+  });
+  onTestFinished(() => {
+    rect.mockRestore();
+    rects.mockRestore();
+  });
   return root;
 }
 
 describe("firstVisibleElement", () => {
-  it("skips elements that aren't rendered", () => {
+  it("skips elements that aren't rendered, but not an image yet to load", () => {
     expect(firstVisibleElement(layOut([null, [50, 80]]), 0, 500)).toBe(1);
+    expect(
+      firstVisibleElement(
+        layOut([
+          [20, 20],
+          [50, 80],
+        ]),
+        0,
+        500
+      )
+    ).toBe(0);
   });
 
   it("is the element filling the screen when none starts on it", () => {

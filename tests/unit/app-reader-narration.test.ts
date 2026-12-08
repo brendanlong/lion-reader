@@ -141,9 +141,17 @@ describe("the app reader's narration", () => {
     ) {
       const index = Number(this.getAttribute("data-para-id")?.slice("para-".length));
       const top = 350 + index * 100 - scrollY;
-      return { top, bottom: top + 100, width: 600, height: 100 } as DOMRect;
+      return { top, bottom: top + 100 } as DOMRect;
     });
-    onTestFinished(() => rect.mockRestore());
+    const rects = vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (
+      this: Element
+    ) {
+      return [this.getBoundingClientRect()] as unknown as DOMRectList;
+    });
+    onTestFinished(() => {
+      rect.mockRestore();
+      rects.mockRestore();
+    });
     const scrollTo = (y: number) => {
       scrollY = y;
       document.dispatchEvent(new Event("scroll"));
@@ -171,10 +179,11 @@ describe("the app reader's narration", () => {
     window.lionNarration?.replaceArticle('<header class="lr-header"><h1>Next</h1></header>' + next);
 
     const nextWeb = withEndOfArticle(htmlToClientNarration(next));
-    expect(messages[before]).toEqual({
-      type: "narration",
-      paragraphs: splitNarrationParagraphs(nextWeb.narrationText),
-    });
+    expect(messages.slice(before)).toEqual([
+      { type: "narration", paragraphs: splitNarrationParagraphs(nextWeb.narrationText) },
+      // jsdom lays nothing out, so nothing is on screen.
+      { type: "visible", paragraph: null },
+    ]);
     const article = document.body.cloneNode(true) as HTMLElement;
     article.querySelector(".lr-header")?.remove();
     expect(article.innerHTML).toBe(processHtmlForHighlighting(next));

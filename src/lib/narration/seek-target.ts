@@ -66,18 +66,38 @@ export function selectionStartElement(
  * nothing marked: the first numbered element in `root` whose top is on screen,
  * between `top` and `bottom` (viewport coordinates), or, with none starting
  * there (one long element fills the screen), the one across `top`. Null when
- * no element is on screen.
+ * no element is on screen, and Listen starts at the top.
  */
 export function firstVisibleElement(root: ParentNode, top: number, bottom: number): number | null {
-  let across: Element | undefined;
-  for (const element of root.querySelectorAll("[data-para-id]")) {
-    const box = element.getBoundingClientRect();
-    // Not rendered (hidden, or an image yet to load).
-    if (box.width === 0 && box.height === 0) continue;
-    // In document order, so everything after this is below the screen too.
-    if (box.top >= bottom) break;
-    if (box.top >= top) return narrationElementIndex(element);
-    if (box.bottom > top) across = element;
+  const elements = root.querySelectorAll("[data-para-id]");
+  // Not rendered. (An image yet to load is, where it will show.)
+  const rendered = (element: Element) => element.getClientRects().length > 0;
+  const renderedFrom = (index: number) => {
+    while (index < elements.length && !rendered(elements[index])) index++;
+    return index;
+  };
+  // Elements are in document order, so their tops only grow: a binary search
+  // for the first rendered one starting at or below `top` measures a handful of
+  // them, not every one above the screen (this runs as the app's page scrolls).
+  let low = 0;
+  let high = elements.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const index = renderedFrom(middle);
+    if (index === elements.length || elements[index].getBoundingClientRect().top >= top) {
+      high = middle;
+    } else {
+      low = index + 1;
+    }
   }
-  return narrationElementIndex(across);
+  const first = renderedFrom(low);
+  if (first < elements.length && elements[first].getBoundingClientRect().top < bottom) {
+    return narrationElementIndex(elements[first]);
+  }
+  let before = low - 1;
+  while (before >= 0 && !rendered(elements[before])) before--;
+  const across = elements[before];
+  return across && across.getBoundingClientRect().bottom > top
+    ? narrationElementIndex(across)
+    : null;
 }
