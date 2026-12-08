@@ -6,12 +6,17 @@
  */
 
 import { captureException, captureRouterTransitionStart, init } from "@sentry/nextjs";
+import type { BrowserOptions } from "@sentry/nextjs";
 import { SENTRY_DATA_COLLECTION } from "./data-collection";
 
 export { captureException, captureRouterTransitionStart };
 
 export function initSentry(dsn: string): void {
-  init({
+  init(clientSentryOptions(dsn));
+}
+
+export function clientSentryOptions(dsn: string): BrowserOptions {
+  return {
     dsn,
 
     // Adjust this value in production, or use tracesSampler for greater control
@@ -58,5 +63,5 @@ export function initSentry(dsn: string): void {
       // React hydration mismatches (usually benign)
       "Minified React error",
     ],
-  });
+  };
 }
