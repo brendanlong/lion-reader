@@ -5,19 +5,29 @@
  * - `index.html` — open in a browser to browse the export.
  * - `articles/<id>.html` — one standalone page per exported entry (see
  *   `listExportableEntries` for which), with the body the entry view shows.
+ * - `images/<entryId>/<name>` — the user's stored objects those pages show
+ *   (#2205), which deleting the account deletes from storage: the pages
+ *   reference them by relative URL. Read through the storage client, never
+ *   fetched by URL, and only the user's own: any other image stays a link,
+ *   as does one storage can't read or under a public URL base since changed.
  * - `entries.json` — the same entries' metadata, for scripts.
  * - `bookmarks.html` — a Netscape bookmark file of saved and starred links,
  *   which browsers and bookmark managers (Raindrop.io, linkding, Linkwarden) import.
  * - `subscriptions.opml` — the subscription list.
  *
- * Streamed one page of entries at a time so a large library never sits in memory.
+ * Streamed one page of entries at a time, each image right after the first
+ * page showing it, so a large library never sits in memory.
  */
 
 import { linkableUrl } from "@/server/http/linkable-url";
 import type { db as dbType } from "@/server/db";
 import { ZipWriter } from "@/server/file/zip-writer";
 import { escapeHtml } from "@/lib/plain-text-html";
+import { logger } from "@/lib/logger";
+import { createSaxParser } from "@/server/html/sax";
+import { getObject, isStorageAvailable } from "@/server/storage/s3";
 import { type ExportableEntry, listExportableEntries } from "./entry-reads";
+import { userObjectsPublicUrl, userStoredObjectKey } from "./stored-objects";
 import { exportSubscriptionsOpml } from "./subscriptions";
 
 /** @testonly */
@@ -75,7 +85,7 @@ ${body}
 `;
 }
 
-function renderArticle(entry: ExportableEntry): string {
+function renderArticle(entry: ExportableEntry, bodyHtml: string | null): string {
   const source = entry.siteName ?? entry.feedTitle;
   const url = linkableUrl(entry.url);
   const date = (entry.publishedAt ?? entry.fetchedAt).toISOString().slice(0, 10);
@@ -92,7 +102,7 @@ function renderArticle(entry: ExportableEntry): string {
     `<article>
 <h1>${escapeHtml(displayTitle(entry))}</h1>
 <p class="meta">${meta.join(" · ")}</p>
-${entry.contentHtml ?? ""}
+${bodyHtml ?? ""}
 </article>`
   );
 }
@@ -185,6 +195,118 @@ ${bookmarkFolder("Starred", starred, exportedAt)}
 `;
 }
 
+/** Where stored objects go in the zip, by their path under the user's prefix. */
+const OBJECTS_DIR = "images/";
+
+/** Attributes whose whole value is one URL. */
+const URL_ATTRIBUTES = new Set(["src", "href", "poster"]);
+
+/** A start tag referencing at least one of the user's stored objects. */
+interface StoredObjectTag {
+  /** Offsets of its `<` and `>` in the HTML. */
+  start: number;
+  end: number;
+  name: string;
+  attributes: Record<string, string>;
+}
+
+/** An `srcset`'s parts, alternating between candidate URLs and separators. */
+function splitSrcset(srcset: string): string[] {
+  return srcset.split(/([\s,]+)/);
+}
+
+/** The value's URLs mapped through `map`, or null if `attribute` holds none. */
+function mapAttributeUrls(
+  attribute: string,
+  value: string,
+  map: (url: string) => string
+): string | null {
+  const name = attribute.toLowerCase();
+  if (URL_ATTRIBUTES.has(name)) return map(value);
+  if (name === "srcset") return splitSrcset(value).map(map).join("");
+  return null;
+}
+
+/**
+ * The start tags in `html` referencing one of the user's stored objects, and
+ * the objects' keys. Sanitized HTML is the input, so attribute values are
+ * already the URLs a browser would load.
+ */
+function findStoredObjectTags(
+  html: string,
+  userId: string
+): { tags: StoredObjectTag[]; keys: Map<string, string> } {
+  const tags: StoredObjectTag[] = [];
+  const keys = new Map<string, string>();
+  const match = (url: string): boolean => {
+    const object = userStoredObjectKey(userId, url);
+    if (object !== null) keys.set(object.key, object.path);
+    return object !== null;
+  };
+  const parser = createSaxParser(
+    {
+      onopentag(name, attributes) {
+        let matched = false;
+        for (const [attribute, value] of Object.entries(attributes)) {
+          mapAttributeUrls(attribute, value, (url) => {
+            matched = match(url) || matched;
+            return url;
+          });
+        }
+        if (matched)
+          tags.push({ start: parser.startIndex, end: parser.endIndex, name, attributes });
+      },
+    },
+    // Names as written, so a re-serialized tag differs only in its URLs.
+    { lowerCaseTags: false, lowerCaseAttributeNames: false }
+  );
+  parser.end(html);
+  return { tags, keys };
+}
+
+/**
+ * Re-serializes each tag with the URLs `relativeUrl` maps (null leaves a URL
+ * as is), splicing it over the original.
+ */
+function rewriteStoredObjectTags(
+  html: string,
+  tags: StoredObjectTag[],
+  relativeUrl: (url: string) => string | null
+): string {
+  const mapUrl = (url: string): string => relativeUrl(url) ?? url;
+  const parts: string[] = [];
+  let offset = 0;
+  for (const tag of tags) {
+    const attributes = Object.entries(tag.attributes).map(([attribute, value]) => {
+      const rewritten = mapAttributeUrls(attribute, value, mapUrl) ?? value;
+      return ` ${attribute}="${escapeHtml(rewritten)}"`;
+    });
+    // A self-closing slash nests foreign (SVG) content, so keep it.
+    const close = html[tag.end - 1] === "/" ? " />" : ">";
+    parts.push(html.slice(offset, tag.start), `<${tag.name}${attributes.join("")}${close}`);
+    offset = tag.end + 1;
+  }
+  parts.push(html.slice(offset));
+  return parts.join("");
+}
+
+/**
+ * A stored object's bytes, or null if storage lacks it or fails to read it:
+ * its page then keeps the object's URL, since one bad read mustn't cost the
+ * user the whole export they may be leaving with.
+ */
+async function readStoredObject(key: string): Promise<Uint8Array | null> {
+  try {
+    return await getObject(key);
+  } catch (error) {
+    logger.warn("Couldn't read a stored object for an export", {
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 export async function* streamLibraryExport(
   db: typeof dbType,
   userId: string,
@@ -192,6 +314,10 @@ export async function* streamLibraryExport(
 ): AsyncGenerator<Uint8Array> {
   const zip = new ZipWriter();
   const exported: ExportedEntryMetadata[] = [];
+  // Without the storage client there's nothing to copy, so URLs stay as they are.
+  const objectsUrl = isStorageAvailable() ? userObjectsPublicUrl(userId) : null;
+  /** Each stored object's path in the zip once added; null if it couldn't be read. */
+  const copiedObjects = new Map<string, string | null>();
 
   let afterId: string | null = null;
   do {
@@ -199,7 +325,29 @@ export async function* streamLibraryExport(
     for (const entry of page.entries) {
       const metadata = toMetadata(entry);
       exported.push(metadata);
-      yield await zip.addFile(metadata.file, renderArticle(entry), entry.fetchedAt);
+
+      let body = entry.contentHtml;
+      if (body !== null && objectsUrl !== null && body.includes(objectsUrl)) {
+        const { tags, keys } = findStoredObjectTags(body, userId);
+        for (const [key, path] of keys) {
+          if (copiedObjects.has(key)) continue;
+          const object = await readStoredObject(key);
+          if (object === null) {
+            copiedObjects.set(key, null);
+            continue;
+          }
+          const file = `${OBJECTS_DIR}${path}`;
+          copiedObjects.set(key, file);
+          yield await zip.addFile(file, object, entry.fetchedAt);
+        }
+        body = rewriteStoredObjectTags(body, tags, (url) => {
+          const object = userStoredObjectKey(userId, url);
+          const file = object === null ? null : copiedObjects.get(object.key);
+          // Articles are one directory down from the zip's root.
+          return file ? `../${file}` : null;
+        });
+      }
+      yield await zip.addFile(metadata.file, renderArticle(entry, body), entry.fetchedAt);
     }
     afterId = page.nextAfterId;
   } while (afterId !== null);
