@@ -11,37 +11,20 @@ import * as Sentry from "@sentry/nextjs";
 import type { ErrorEvent } from "@sentry/nextjs";
 import { SENTRY_DATA_COLLECTION } from "@/lib/sentry/data-collection";
 
-// Query params whose values are credentials/PII and must never reach Sentry.
-// Some clients pass these in the URL even on a POST — notably FeedMe sends the
-// Google Reader `Passwd` (and `Email`) on the ClientLogin URL — so any captured
-// request data would otherwise carry a plaintext password. Matched
-// case-insensitively to cover `Passwd` (Google Reader), `password`/`client_secret`
-// (OAuth) and `token` (emailed verification and reset links).
-const SENSITIVE_QUERY_PARAMS = ["passwd", "password", "email", "client_secret", "token"];
+// The Google Reader auth token, which some clients pass as `T` in the URL.
+// Matched case-sensitively, so it can't go in `urlQueryParams.deny` (a
+// case-insensitive substring match): the lowercase `t` param carries
+// non-secret tag names (disable-tag) and feed titles (subscription/edit) that
+// should stay visible for debugging.
+const GOOGLE_READER_TOKEN_PARAM = /((?:^|[?&])T=)[^&#]*/g;
 
-// The Google Reader write/session token is passed as `T` in the URL by some
-// clients — worth redacting. Matched CASE-SENSITIVELY (uppercase only) so it
-// does not also clobber the lowercase `t=` param, which this API uses for
-// non-secret tag names (disable-tag) and feed titles (subscription/edit); those
-// stay visible in Sentry for debugging.
-const SENSITIVE_TOKEN_PARAM = "T";
-
-/**
- * Redacts sensitive values from an event's captured request URL and query
- * string, in place. Preserves the parameter name so the shape is still visible.
- */
-export function redactSensitiveRequestParams(event: ErrorEvent): void {
+/** Redacts the Google Reader `T` token from an event's captured request URL and query string, in place. */
+function redactGoogleReaderToken(event: ErrorEvent): void {
   const request = event.request;
   if (!request) return;
 
-  // Boundary `(?:^|[?&])` requires the name to start the param, so `email` does
-  // not match `…&someemail=` and `T` does not match `&nt=`/`&xt=`/etc.
-  const ciPattern = new RegExp(`((?:^|[?&])(?:${SENSITIVE_QUERY_PARAMS.join("|")})=)[^&#]*`, "gi");
-  const tokenPattern = new RegExp(`((?:^|[?&])${SENSITIVE_TOKEN_PARAM}=)[^&#]*`, "g");
-
   const redact = (value: string): string =>
-    value.replace(ciPattern, "$1[REDACTED]").replace(tokenPattern, "$1[REDACTED]");
-
+    value.replace(GOOGLE_READER_TOKEN_PARAM, "$1[Filtered]");
   if (typeof request.url === "string") {
     request.url = redact(request.url);
   }
@@ -116,9 +99,7 @@ export function serverSentryOptions(dsn: string): SentryOptions {
         }
       }
 
-      // Strip credentials some clients pass in the URL (e.g. FeedMe's Google
-      // Reader `Passwd`) so plaintext passwords never reach Sentry.
-      redactSensitiveRequestParams(event);
+      redactGoogleReaderToken(event);
 
       return event;
     },

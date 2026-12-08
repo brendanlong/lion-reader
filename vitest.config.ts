@@ -12,6 +12,9 @@ export default defineConfig({
     pool: "threads",
     // Setup file for test matchers (jest-dom for jsdom tests)
     setupFiles: ["./tests/setup.ts"],
+    // Inlined so Vite, not Node, resolves the SDK's extensionless `next/*`
+    // imports when tests/unit/frontend/sentry-client.test.ts loads its browser build.
+    server: { deps: { inline: [/@sentry\//] } },
     // Note: Frontend tests use @vitest-environment jsdom comment at the top of files
     // to specify jsdom environment. This keeps backend tests in node environment.
     projects: [
