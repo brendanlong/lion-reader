@@ -36,6 +36,10 @@ export function describeSessionClient(session: {
     return { label: "Google Reader app", detail: userAgent, isMobile };
   }
 
+  if (!browser && !platform) {
+    return { label: "Unknown app", detail: userAgent, isMobile };
+  }
+
   return {
     label: `${browser ?? "Unknown browser"} on ${platform ?? "unknown device"}`,
     detail: browser && platform ? null : userAgent,

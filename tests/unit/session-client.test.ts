@@ -33,7 +33,7 @@ describe("describeSessionClient", () => {
   it("shows the raw user agent when it can't name the client", () => {
     const client = describeSessionClient({ userAgent: "curl/8.11.0", isGoogleReaderApp: false });
     expect(client.detail).toBe("curl/8.11.0");
-    expect(client.label).toContain("Unknown browser");
+    expect(client.label).toBe("Unknown app");
   });
 
   it("shows the raw user agent when only the platform is recognized", () => {
@@ -47,7 +47,7 @@ describe("describeSessionClient", () => {
 
   it("handles a session with no user agent", () => {
     expect(describeSessionClient({ userAgent: null, isGoogleReaderApp: false })).toEqual({
-      label: "Unknown browser on unknown device",
+      label: "Unknown app",
       detail: null,
       isMobile: false,
     });
