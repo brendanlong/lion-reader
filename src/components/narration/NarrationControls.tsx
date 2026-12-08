@@ -153,7 +153,7 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
             variant="ghost"
             size="sm"
             onClick={shouldPause ? pause : play}
-            disabled={isGenerating}
+            disabled={isGenerating || (isCheckingVoices && !shouldPause)}
             aria-label={playPauseLabel}
             title={entryActionTitle(playPauseLabel, {
               hotkey: SHORTCUTS.playPause.hotkey,

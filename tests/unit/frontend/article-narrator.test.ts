@@ -30,6 +30,8 @@ let spoken: FakeUtterance[];
 let cancelledPendingEnd: FakeUtterance[];
 /** Whether `cancel()` delivers the cancelled utterance's `end` before returning. */
 let deliverEndsOnCancel: boolean;
+/** Real engines stay paused across `cancel()`, speaking nothing until resumed. */
+let enginePaused: boolean;
 
 function speaking(): FakeUtterance | undefined {
   return spoken[spoken.length - 1];
@@ -58,6 +60,7 @@ beforeEach(() => {
   spoken = [];
   cancelledPendingEnd = [];
   deliverEndsOnCancel = false;
+  enginePaused = false;
   vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
   vi.stubGlobal("speechSynthesis", {
     speak: (utterance: FakeUtterance) => spoken.push(utterance),
@@ -66,8 +69,12 @@ beforeEach(() => {
       if (current && !cancelledPendingEnd.includes(current)) cancelledPendingEnd.push(current);
       if (deliverEndsOnCancel) deliverStaleEnds();
     },
-    pause: () => {},
-    resume: () => {},
+    pause: () => {
+      enginePaused = true;
+    },
+    resume: () => {
+      enginePaused = false;
+    },
   });
 });
 
@@ -181,6 +188,18 @@ describe("ArticleNarrator", () => {
     speaking()?.onerror?.({ error: "synthesis-failed" });
 
     expect(narrator.getState().status).toBe("idle");
+  });
+
+  it("leaves the engine able to speak after a stop made while paused", () => {
+    useBrowser(CHROME);
+    const narrator = startedNarrator();
+
+    narrator.pause();
+    narrator.stop();
+    narrator.play();
+
+    expect(enginePaused).toBe(false);
+    expect(narrator.getState()).toMatchObject({ status: "playing", currentParagraph: 0 });
   });
 
   it("resumes a skip made while paused from the new paragraph, ignoring the old end", () => {
