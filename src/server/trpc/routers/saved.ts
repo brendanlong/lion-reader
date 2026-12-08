@@ -44,7 +44,6 @@ import {
 import { usageLimitsConfig } from "@/server/config/env";
 import { UPLOAD_FILE_LIMITS } from "@/lib/upload-limits";
 import { newEntryListItemSchema, unreadCountsSchema } from "@/lib/events/schemas";
-import { getBulkEntryRelatedCounts, type BulkUnreadCounts } from "@/server/services/counts";
 import * as savedService from "@/server/services/saved";
 
 // Saved-article management is part of the MCP tool surface, which the app shares.
@@ -65,15 +64,6 @@ function assertMayChangeCollections(
       message: "Adding to collections requires the 'mcp' or 'reader:full-access' scope",
     });
   }
-}
-
-/** The counts of the lists a saved article is in: the global ones and its collections. */
-function savedArticleCounts(
-  db: Parameters<typeof getBulkEntryRelatedCounts>[0],
-  userId: string,
-  articleId: string
-): Promise<BulkUnreadCounts> {
-  return getBulkEntryRelatedCounts(db, userId, [{ id: articleId, subscriptionId: null }]);
 }
 
 // ============================================================================
@@ -142,7 +132,7 @@ export const savedRouter = createTRPCRouter({
       const userId = ctx.session.user.id;
       assertMayChangeCollections(ctx, input.collectionIds);
 
-      const article = await savedService.saveArticle(ctx.db, userId, {
+      const { counts, ...article } = await savedService.saveArticle(ctx.db, userId, {
         ...input,
         // The web UI and the extension walk the user through Google sign-in /
         // consent, so they want the machine-readable NEEDS_* codes they match to
@@ -150,7 +140,7 @@ export const savedRouter = createTRPCRouter({
         userAuth: ctx.authType === "app_token" ? "non-interactive" : "interactive",
       });
 
-      return { article, counts: await savedArticleCounts(ctx.db, userId, article.id) };
+      return { article, counts };
     }),
 
   /**
@@ -228,15 +218,7 @@ export const savedRouter = createTRPCRouter({
         counts: unreadCountsSchema,
       })
     )
-    .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
-      const { article, listItem } = await savedService.uploadFile(ctx.db, userId, input);
-      return {
-        article,
-        listItem,
-        counts: await savedArticleCounts(ctx.db, userId, article.id),
-      };
-    }),
+    .mutation(({ ctx, input }) => savedService.uploadFile(ctx.db, ctx.session.user.id, input)),
 
   /**
    * The largest file, in bytes, `saved.uploadFile` (`maxFileBytes`) and

@@ -622,7 +622,8 @@ function buildTools(): Tool[] {
       },
       args: saveArticleArgs,
       handler: async (db, user, params) => {
-        return savedService.saveArticle(db, user.id, {
+        // Agents don't keep list counts (delete_saved_article drops them too).
+        const { counts, ...article } = await savedService.saveArticle(db, user.id, {
           url: params.url,
           title: params.title,
           author: params.author,
@@ -636,6 +637,7 @@ function buildTools(): Tool[] {
           // can't run the interactive consent flow).
           userAuth: "non-interactive",
         });
+        return article;
       },
     }),
 

@@ -120,6 +120,15 @@ export interface SaveArticleResult extends SavedArticle {
   outcome: SaveArticleOutcome;
 }
 
+/**
+ * The unread counts of the lists the article is in after a save or upload
+ * (the global ones and its collections), as {@link deleteSavedArticle} returns
+ * those of the lists it left.
+ */
+interface SavedArticleCounts {
+  counts: BulkUnreadCounts;
+}
+
 export interface UploadArticleParams extends CollectionsParam {
   /** Article content in Markdown format */
   content: string;
@@ -529,10 +538,19 @@ export async function saveArticle(
   db: typeof dbType,
   userId: string,
   params: SaveArticleParams
-): Promise<SaveArticleResult> {
-  return withCollections(db, userId, params.collectionIds, () =>
+): Promise<SaveArticleResult & SavedArticleCounts> {
+  const saved = await withCollections(db, userId, params.collectionIds, () =>
     saveArticleContent(db, userId, params)
   );
+  return { ...saved, counts: await savedArticleCounts(db, userId, saved.id) };
+}
+
+function savedArticleCounts(
+  db: typeof dbType,
+  userId: string,
+  articleId: string
+): Promise<BulkUnreadCounts> {
+  return getBulkEntryRelatedCounts(db, userId, [{ id: articleId, subscriptionId: null }]);
 }
 
 /**
@@ -1030,7 +1048,7 @@ export async function uploadFile(
   db: typeof dbType,
   userId: string,
   params: UploadFileParams
-): Promise<InsertedSavedArticle> {
+): Promise<InsertedSavedArticle & SavedArticleCounts> {
   const { filename } = params;
   const fileType = detectFileType(filename);
   if (!fileType) {
@@ -1065,13 +1083,13 @@ export async function uploadFile(
     );
     return insertUploadedArticle(db, userId, fields, guid, entryId);
   });
-  if (!params.collectionIds?.length) return uploaded;
+  const counts = await savedArticleCounts(db, userId, uploaded.article.id);
+  if (!params.collectionIds?.length) return { ...uploaded, counts };
   // Filed into its collections after the insert, so read the list item again:
   // the client stores the response's over what the collections' events wrote,
   // so it must name them and be as fresh as filing it.
-  return (
-    (await selectInsertedSavedArticle(db, userId, eq(entries.id, uploaded.article.id))) ?? uploaded
-  );
+  const refiled = await selectInsertedSavedArticle(db, userId, eq(entries.id, uploaded.article.id));
+  return { ...(refiled ?? uploaded), counts };
 }
 
 /**
