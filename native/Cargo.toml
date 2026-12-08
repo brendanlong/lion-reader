@@ -37,15 +37,16 @@ lto = "thin"
 [profile.dev.package."*"]
 opt-level = 3
 
-# html5ever 0.40.1 plus two fixes for quadratic time, until they're released
-# upstream: a set-based duplicate-attribute check on long tags, and escaping
-# that doesn't rescan for markup characters after every `&`. The sanitizer's
+# html5ever 0.40.1 plus three fixes for quadratic time, until they're released
+# upstream: a set-based duplicate-attribute check on long tags, escaping that
+# doesn't rescan for markup characters after every `&`, and a Noah's Ark
+# comparison that checks attribute counts before sorting copies. The sanitizer's
 # SVG/MathJax passes and Readability (via dom_query) both parse with it.
 # Its workspace siblings come from the same commit so there is one copy of
 # their types (tendril there also carries upstream's unreleased post-0.5.1
-# commits). Drop this once upstream releases both fixes (#2455).
+# commits). Drop this once upstream releases the fixes (#2455).
 [patch.crates-io]
-html5ever = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
-markup5ever = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
-tendril = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
-web_atoms = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
+html5ever = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
+markup5ever = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
+tendril = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
+web_atoms = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }

@@ -36,15 +36,19 @@ pub const MAX_DOM_DEPTH: usize = 512;
 /// to compile if the two `html5ever`s ever resolve to different versions.
 const _: fn(dom_smoothie::dom_query::LocalName) -> html5ever::LocalName = |name| name;
 
-/// Tree-builder calls allowed per input byte. Real pages measured 0.03–0.4
+/// Tree-builder calls allowed per input byte, where a created element also
+/// pays for its attributes. Real pages measured 0.03–0.4
 /// (Wikipedia, the HTML spec, MDN, BBC, GitHub, LessWrong) and sloppy markup
 /// such as unclosed `<p>`s, table soup and misnested formatting 2–3.5; the
 /// hostile shapes above take hundreds to thousands.
 const OPS_PER_BYTE: u64 = 32;
 
-/// Calls allowed regardless of size, so small documents never trip the
-/// per-byte budget on a burst of fixed overhead.
-const OPS_FLOOR: u64 = 1 << 17;
+/// Calls allowed regardless of size. Every block start tag walks the stack of
+/// open elements, so a short page nested near [`MAX_DOM_DEPTH`] costs about
+/// `MAX_DOM_DEPTH²/2` calls; the floor covers that, so the depth limit and not
+/// the budget decides such pages. (On a large page, tag density and depth
+/// trade off: thousands of tiny blocks 200 deep exceed the per-byte budget.)
+const OPS_FLOOR: u64 = (MAX_DOM_DEPTH * MAX_DOM_DEPTH) as u64;
 
 /// Input fed to the tree builder between checks. A chunk is all the work
 /// that can happen past either limit before the check notices: at most a
@@ -110,8 +114,13 @@ impl TreeSink for DepthSink {
         })
     }
 
-    fn create_element(&self, name: QualName, _: Vec<Attribute>, flags: ElementFlags) -> usize {
-        self.tick();
+    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> usize {
+        // A recreated formatting element copies its attributes, so charge for
+        // them: otherwise a few attribute-heavy ones, recreated for every
+        // block, multiply the document's size within the call budget.
+        let attr_bytes: usize = attrs.iter().map(|a| a.value.len()).sum();
+        self.ops
+            .set(self.ops.get() + 1 + attrs.len() as u64 + (attr_bytes / 8) as u64);
         let id = self.add(Some(name));
         if flags.template {
             // The template's contents fragment, which `get_template_contents`

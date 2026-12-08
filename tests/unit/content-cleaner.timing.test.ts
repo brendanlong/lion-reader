@@ -14,10 +14,33 @@ describe("cleanContent", () => {
     ["nested tables", "<table><tr><td>".repeat(60_000) + "x"],
     ["adoption-agency nesting", "<b><i><div></b>".repeat(60_000) + "x"],
     ["stray end tags under a deep stack", "<span>".repeat(505) + "</x>".repeat(200_000)],
+    [
+      "a formatting element with many attributes, then many more of its name",
+      "<b " +
+        Array.from({ length: 10_000 }, (_, i) => `a${i}=1`).join(" ") +
+        ">" +
+        "<b></b>".repeat(50_000),
+    ],
   ])("rejects %s quickly", (_, bomb) => {
     const start = performance.now();
     expect(cleanContent(bomb)).toBeNull();
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("doesn't multiply attribute-heavy formatting elements across blocks", () => {
+    const open = Array.from({ length: 40 }, (_, i) => `<b id=${i} title="${"x".repeat(500)}">`);
+    const html = open.join("") + "</div><div>x".repeat(25_000);
+    const start = performance.now();
+    const result = cleanContent(html);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(result?.content.length ?? 0).toBeLessThan(html.length * 4);
+  });
+
+  it("extracts a short page nested just under the depth limit", () => {
+    const paragraphs =
+      "<p>A sentence long enough to count as article text, with a comma, here.</p>";
+    const html = "<div>".repeat(500) + paragraphs.repeat(50) + "</div>".repeat(500);
+    expect(cleanContent(html)).not.toBeNull();
   });
 
   it("still extracts sloppy but ordinary markup of the same size", () => {
