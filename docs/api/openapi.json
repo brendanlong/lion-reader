@@ -3043,6 +3043,9 @@
                           "id": {
                             "type": "string"
                           },
+                          "isGoogleReaderApp": {
+                            "type": "boolean"
+                          },
                           "userAgent": {
                             "type": [
                               "string",
@@ -3070,6 +3073,7 @@
                         },
                         "required": [
                           "id",
+                          "isGoogleReaderApp",
                           "userAgent",
                           "ipAddress",
                           "createdAt",

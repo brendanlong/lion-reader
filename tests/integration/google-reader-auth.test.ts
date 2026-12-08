@@ -20,7 +20,8 @@ import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { createSession, validateSession } from "../../src/server/auth/session";
 import { clientLogin, requireAuth } from "../../src/server/google-reader/auth";
 import { OAUTH_SCOPES } from "../../src/server/oauth/utils";
-import { createTestUser } from "./helpers";
+import { createCaller } from "../../src/server/trpc/root";
+import { createAuthContext, createTestUser } from "./helpers";
 
 const createdUserIds: string[] = [];
 const PASSWORD = "correct-horse-battery-staple";
@@ -76,6 +77,25 @@ describe("Google Reader ClientLogin mints a reader-scoped session", () => {
     // Opt-in validation returns it, scoped.
     const scoped = await validateSession(login.auth, { allowScoped: true });
     expect(scoped?.session.scopes).toEqual([OAUTH_SCOPES.READER_FULL_ACCESS]);
+  });
+
+  it("is listed as a Google Reader app among the user's sessions", async () => {
+    const user = await createUser();
+    const login = await clientLogin(user.email, PASSWORD, "ReadYou/0.16.2(47)");
+    if (!login) throw new Error("unreachable");
+    await createSession(db, { userId: user.id, userAgent: "Mozilla/5.0 Firefox/140.0" });
+
+    const caller = createCaller(await createAuthContext(user.id));
+    const { sessions: listed } = await caller.users["me.sessions"]();
+    expect(
+      listed.map(({ userAgent, isGoogleReaderApp }) => ({ userAgent, isGoogleReaderApp }))
+    ).toEqual(
+      expect.arrayContaining([
+        { userAgent: "ReadYou/0.16.2(47)", isGoogleReaderApp: true },
+        { userAgent: "Mozilla/5.0 Firefox/140.0", isGoogleReaderApp: false },
+      ])
+    );
+    expect(listed).toHaveLength(2);
   });
 
   it("returns null for a wrong password", async () => {

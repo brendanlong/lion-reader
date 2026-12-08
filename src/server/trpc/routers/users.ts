@@ -18,6 +18,7 @@ import { errors } from "@/server/errors";
 import { sessions, users, oauthAccounts, type User } from "@/server/db/schema";
 import { revokeUserSession, revokeOtherUserSessionsOrReport } from "@/server/auth/session";
 import { clearSessionCookie } from "@/server/auth/session-cookie";
+import { OAUTH_SCOPES } from "@/server/oauth/utils";
 import { hashPassword, passwordSchema, verifyUserPassword } from "@/server/auth/password";
 import { isEncryptionConfigured } from "@/lib/encryption";
 import { USER_KEY_PROVIDERS, type UserKeyProvider } from "@/lib/ai/providers";
@@ -43,6 +44,8 @@ import { replaceUserPassword } from "@/server/services/account-credentials";
  */
 const sessionOutputSchema = z.object({
   id: z.string(),
+  /** A Google Reader API app signed in through ClientLogin, rather than a browser. */
+  isGoogleReaderApp: z.boolean(),
   userAgent: z.string().nullable(),
   ipAddress: z.string().nullable(),
   createdAt: z.date(),
@@ -130,6 +133,7 @@ export const usersRouter = createTRPCRouter({
       const activeSessions = await ctx.db
         .select({
           id: sessions.id,
+          scopes: sessions.scopes,
           userAgent: sessions.userAgent,
           ipAddress: sessions.ipAddress,
           createdAt: sessions.createdAt,
@@ -147,8 +151,9 @@ export const usersRouter = createTRPCRouter({
         .orderBy(desc(sessions.lastActiveAt));
 
       return {
-        sessions: activeSessions.map((session) => ({
+        sessions: activeSessions.map(({ scopes, ...session }) => ({
           ...session,
+          isGoogleReaderApp: scopes?.includes(OAUTH_SCOPES.READER_FULL_ACCESS) ?? false,
           isCurrent: session.id === currentSessionId,
         })),
       };
