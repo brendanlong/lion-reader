@@ -2,15 +2,20 @@
  * The account export zip (#1785), read back with an independent zip reader.
  */
 
+import { posix } from "node:path";
 import JSZip from "jszip";
 import { eq } from "drizzle-orm";
-import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, beforeAll, afterAll } from "vitest";
 import { db } from "../../src/server/db";
 import { users, feeds, entries, subscriptions, userEntries } from "../../src/server/db/schema";
 import { createSession } from "../../src/server/auth/session";
 import { RATE_LIMIT_CONFIGS } from "../../src/server/rate-limit";
 import { GET } from "../../src/app/api/v1/export/route";
 import { EXPORT_PAGE_SIZE, streamLibraryExport } from "../../src/server/services/library-export";
+import { entryObjectsPrefix, storeEntryImage } from "../../src/server/services/stored-objects";
+import { createSaxParser } from "../../src/server/html/sax";
+import { generateUuidv7 } from "../../src/lib/uuidv7";
+import { useFakeS3, type FakeS3 } from "../utils/fake-s3";
 import {
   createTestEmailSubscription,
   createTestEntry,
@@ -30,6 +35,30 @@ async function readText(zip: JSZip, path: string): Promise<string> {
   const file = zip.file(path);
   if (!file) throw new Error(`${path} missing from export`);
   return file.async("string");
+}
+
+/** Every URL a page loads an image from: `src`s and `srcset` candidates. */
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function imageUrls(html: string): string[] {
+  const urls: string[] = [];
+  createSaxParser({
+    onopentag(name, attributes) {
+      if (name !== "img") return;
+      if (attributes.src) urls.push(attributes.src);
+      for (const candidate of attributes.srcset?.split(",") ?? []) {
+        urls.push(candidate.trim().split(/\s+/)[0]);
+      }
+    },
+  }).end(html);
+  return urls;
+}
+
+/** The bytes of the zip file `url` on `page` points to, or null if it points outside the zip. */
+async function resolveInZip(zip: JSZip, page: string, url: string): Promise<Buffer | null> {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("/")) return null;
+  const file = zip.file(posix.join(posix.dirname(page), url));
+  return file ? Buffer.from(await file.async("uint8array")) : null;
 }
 
 interface ExportedEntry {
@@ -202,6 +231,104 @@ describe("streamLibraryExport", () => {
       expect(page).toContain("feed excerpt");
       expect(page).not.toContain("whole article");
     }
+  });
+});
+
+describe("streamLibraryExport with stored images (#2205)", () => {
+  let s3: FakeS3;
+
+  beforeAll(async () => {
+    s3 = await useFakeS3();
+  });
+
+  afterAll(async () => {
+    await s3.close();
+    await db.delete(userEntries);
+    await db.delete(entries);
+    await db.delete(users);
+  });
+
+  function image(bytes: string): Buffer {
+    return Buffer.concat([PNG_SIGNATURE, Buffer.from(bytes)]);
+  }
+
+  async function storeImage(userId: string, entryId: string, data: Buffer): Promise<string> {
+    const url = await storeEntryImage(entryObjectsPrefix(userId, entryId), data);
+    if (url === null) throw new Error("Not a stored image type");
+    return url;
+  }
+
+  async function savedEntry(userId: string, id: string, contentCleaned: string): Promise<void> {
+    await createTestEntry(userId, { id, type: "saved", contentCleaned, userIds: [userId] });
+  }
+
+  it("copies the user's stored images into the zip, once each, and points the pages at them", async () => {
+    const userId = await createTestUser();
+    const otherUserId = await createTestUser();
+    const firstId = generateUuidv7();
+    const secondId = generateUuidv7();
+    const otherUsersEntryId = generateUuidv7();
+
+    const photo = image("photo bytes");
+    const large = image("large photo bytes");
+    const photoUrl = await storeImage(userId, firstId, photo);
+    const largeUrl = await storeImage(userId, firstId, large);
+    const otherUsersUrl = await storeImage(otherUserId, otherUsersEntryId, image("someone else's"));
+    const externalUrl = "https://cdn.example/remote.png";
+
+    await savedEntry(
+      userId,
+      firstId,
+      `<p>first</p><img src="${photoUrl}" srcset="${photoUrl} 1x, ${largeUrl} 2x" alt="a photo">` +
+        `<img src="${otherUsersUrl}"><img src="${externalUrl}">`
+    );
+    // The same image in a second entry.
+    await savedEntry(userId, secondId, `<p>second</p><img src="${photoUrl}">`);
+    await savedEntry(otherUserId, otherUsersEntryId, `<img src="${otherUsersUrl}">`);
+
+    const zip = await readExport(userId);
+
+    const stored = [photo, large];
+    for (const id of [firstId, secondId]) {
+      const page = `articles/${id}.html`;
+      const html = await readText(zip, page);
+      for (const url of imageUrls(html)) {
+        const inZip = await resolveInZip(zip, page, url);
+        if (url === otherUsersUrl || url === externalUrl) {
+          expect(inZip).toBeNull();
+        } else {
+          expect(inZip, url).not.toBeNull();
+          expect(stored.some((data) => data.equals(inZip!))).toBe(true);
+        }
+      }
+      expect(html).not.toContain(photoUrl);
+      expect(html).not.toContain(largeUrl);
+    }
+    const firstPage = await readText(zip, `articles/${firstId}.html`);
+    expect(imageUrls(firstPage)).toHaveLength(5);
+    expect(imageUrls(firstPage)).toEqual(expect.arrayContaining([otherUsersUrl, externalUrl]));
+    expect(firstPage).toContain('alt="a photo"');
+
+    // One copy of each of the user's images, and nothing of anyone else's.
+    const copies = await Promise.all(
+      Object.values(zip.files)
+        .filter((file) => !file.dir && !/\.(html|json|opml)$/.test(file.name))
+        .map(async (file) => Buffer.from(await file.async("uint8array")))
+    );
+    expect(copies).toHaveLength(stored.length);
+    for (const data of stored) expect(copies.some((copy) => copy.equals(data))).toBe(true);
+  });
+
+  it("leaves the URL of an image storage no longer has", async () => {
+    const userId = await createTestUser();
+    const id = generateUuidv7();
+    const url = await storeImage(userId, id, image("gone"));
+    s3.objects.clear();
+    await savedEntry(userId, id, `<img src="${url}">`);
+
+    const zip = await readExport(userId);
+
+    expect(imageUrls(await readText(zip, `articles/${id}.html`))).toEqual([url]);
   });
 });
 

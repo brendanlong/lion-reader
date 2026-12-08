@@ -202,6 +202,27 @@ export async function putArchiveObject(
   await putObject("archive", key, data, contentType);
 }
 
+/**
+ * Reads `key` from the public bucket through the signed client (not its
+ * public URL), or null if it doesn't exist; throws if storage isn't
+ * configured or refuses.
+ */
+export async function getObject(
+  key: string
+): Promise<{ data: Uint8Array; contentType: string | null } | null> {
+  const { client, bucket } = requireBucket("public");
+  const response = await client.fetch(getObjectRequestUrl(bucket, key), {
+    method: "GET",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (response.status === 404) return null;
+  await ensureOk(response, "GET");
+  return {
+    data: new Uint8Array(await response.arrayBuffer()),
+    contentType: response.headers.get("Content-Type"),
+  };
+}
+
 /** Deletes `key`; deleting a missing key succeeds. */
 async function deleteObject(which: BucketName, key: string): Promise<void> {
   const { client, bucket } = requireBucket(which);

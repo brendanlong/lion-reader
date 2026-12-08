@@ -31,6 +31,33 @@ export function entryObjectsPrefix(userId: string, entryId: string): string {
 }
 
 /**
+ * What follows a user's prefix in a key we store: `<entryId>/<sha256><.ext>`.
+ * Strict, so a key matched from a URL can't climb out of the prefix.
+ */
+const STORED_OBJECT_PATH = /^[0-9a-f-]{36}\/[0-9a-f]{64}(?:\.[a-z0-9]{1,8})?$/;
+
+/** The public URL every one of the user's stored objects' URLs starts with. */
+export function userObjectsPublicUrl(userId: string): string | null {
+  return getPublicObjectUrl(userObjectsPrefix(userId));
+}
+
+/**
+ * The key of the user's stored object that `url` is the public URL of, with
+ * its path under {@link userObjectsPrefix}, or null if `url` is anything else
+ * (including another user's object) or storage has no public URL.
+ */
+export function userStoredObjectKey(
+  userId: string,
+  url: string
+): { key: string; path: string } | null {
+  const prefix = userObjectsPrefix(userId);
+  const base = userObjectsPublicUrl(userId);
+  if (base === null || !url.startsWith(base)) return null;
+  const path = url.slice(base.length);
+  return STORED_OBJECT_PATH.test(path) ? { key: `${prefix}${path}`, path } : null;
+}
+
+/**
  * Stores an image under an entry's objects prefix, returning its public URL,
  * or null if its bytes aren't a raster image we store, whatever its source
  * said it was. Its name and content type come from the bytes
