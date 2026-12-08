@@ -72,8 +72,6 @@ pub(crate) struct Frame {
     pub name: LocalName,
     pub ns: Ns,
     pub dropped: bool,
-    /// Same-name start tags seen inside a dropped region, so its end is found.
-    pub drop_nesting: u32,
     /// Cached tree-builder lookups (indices into the stack), each computed from
     /// the parent when the frame is pushed so every query is O(1).
     pub cache: ScopeCache,
@@ -113,8 +111,15 @@ pub(crate) struct State {
     /// open: formatting elements closed implicitly, to reopen before the next
     /// text or inline element (`None` is a cell/caption marker).
     pub pending_formatting: Vec<Option<(LocalName, Box<str>)>>,
-    /// Bytes reconstruction may still write; bounds output growth to O(input).
+    /// Bytes reconstruction may still write (start and end tags), at most the
+    /// input length. With the implied table elements and end tags, which cost
+    /// a constant per input token, output stays within ~4× the input.
     pub reconstruct_budget: usize,
+    /// Elements open inside the dropped region on top of the stack (capped at
+    /// [`MAX_DOM_DEPTH`]), so only an end tag that matches none of them can
+    /// end the region. `dropped_counts` makes the lookup O(1).
+    pub dropped_open: Vec<LocalName>,
+    pub dropped_counts: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
     /// The frame an end tag named, while `pop_through` pops down to it.
     pub explicit_close: Option<usize>,
 }
@@ -155,6 +160,8 @@ pub fn sanitize_streaming(html: &str, nesting: Nesting) -> String {
             pending_formatting: Vec::new(),
             reconstruct_budget: html.len(),
             explicit_close: None,
+            dropped_open: Vec::new(),
+            dropped_counts: HashMap::default(),
         }),
     };
     let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
@@ -254,7 +261,10 @@ fn is_svg_html_integration_point(name: &str) -> bool {
 }
 
 static MATHML_TAGS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    let start = ALLOWED_TAGS.iter().position(|t| *t == "math").unwrap_or(0);
+    let start = ALLOWED_TAGS
+        .iter()
+        .position(|t| *t == "math")
+        .expect("ALLOWED_TAGS lists MathML from `math` on");
     ALLOWED_TAGS[start..].iter().copied().collect()
 });
 static HTML_TAGS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
@@ -336,8 +346,20 @@ impl State {
                 self.pop_through(index);
                 // Fall through: the breakout pops the rest of the foreign content.
             } else {
-                if tag.name == top.name && !(foreign_content && tag.self_closing) {
-                    top.drop_nesting += 1;
+                if top.name == *"select" && tag.name == *"select" {
+                    // A `<select>` inside a select is parsed as `</select>`.
+                    let index = self.stack.len() - 1;
+                    self.pop_through(index);
+                    return TokenSinkResult::Continue;
+                }
+                let opens = if foreign_content {
+                    !tag.self_closing
+                } else {
+                    !is_void(&tag.name)
+                };
+                if opens && self.dropped_open.len() < MAX_DOM_DEPTH {
+                    *self.dropped_counts.entry(tag.name.clone()).or_default() += 1;
+                    self.dropped_open.push(tag.name.clone());
                 }
                 if !foreign_content {
                     if let Some(kind) = raw_text_kind(&tag.name) {
@@ -473,13 +495,19 @@ impl State {
     fn end_tag(&mut self, name: &LocalName) {
         if self.top_dropped() {
             let index = self.stack.len() - 1;
-            let top = &mut self.stack[index];
-            if top.name == *name {
-                if top.drop_nesting == 0 {
-                    self.pop_through(index);
-                } else {
-                    top.drop_nesting -= 1;
+            if self.dropped_counts.get(name).is_some_and(|&n| n > 0) {
+                while let Some(open) = self.dropped_open.pop() {
+                    if let Some(n) = self.dropped_counts.get_mut(&open) {
+                        *n -= 1;
+                    }
+                    if open == *name {
+                        break;
+                    }
                 }
+                return;
+            }
+            if self.stack[index].name == *name {
+                self.pop_through(index);
                 return;
             }
             // An end tag for an element we emitted closes the dropped region
@@ -539,7 +567,6 @@ impl State {
             name,
             ns,
             dropped,
-            drop_nesting: 0,
             cache,
             start_tag: None,
         });
@@ -553,7 +580,10 @@ impl State {
             if let Some(list) = self.positions.get_mut(&(frame.ns, frame.name.clone())) {
                 list.pop();
             }
-            if !frame.dropped {
+            if frame.dropped {
+                self.dropped_open.clear();
+                self.dropped_counts.clear();
+            } else {
                 self.emit_end(frame.ns, &frame.name);
             }
             let explicit = self.explicit_close == Some(self.stack.len());
@@ -656,8 +686,14 @@ static ALWAYS_ALLOWED: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 
+/// `data-*`/`aria-*` admit any name the tokenizer produces; keep only plain
+/// ones, so the only `<`, `"` or `'` in the output are in our own syntax.
 fn html_attr_allowed(tag: &str, name: &str) -> bool {
-    ALWAYS_ALLOWED.contains(name) || attr_allowed(tag, name)
+    ALWAYS_ALLOWED.contains(name)
+        || (attr_allowed(tag, name)
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')))
 }
 
 fn html_attrs<'a>(tag: &str, attrs: &'a [Attribute]) -> Vec<OutAttr<'a>> {
@@ -962,6 +998,44 @@ mod tests {
         // An SVG `<a name>` that a browser puts in HTML would clobber `window`.
         let out = sanitize_streaming(r#"<svg><a name="x">y</a></svg>"#, Nesting::Browser);
         assert!(out.contains(r#"name="uc-x""#), "{out}");
+    }
+
+    #[test]
+    fn a_dropped_region_ends_only_at_its_own_end_tag() {
+        // draw.io exports: HTML labels in a dropped foreignObject, then SVG.
+        let out = sanitize_streaming(
+            "<div><svg><switch><foreignObject><div><div>A</div></div></foreignObject>\
+             <text>A</text></switch><rect width=\"1\"/></svg><p>after</p></div>",
+            Nesting::Browser,
+        );
+        assert_eq!(
+            out,
+            "<div><svg><switch><text>A</text></switch><rect width=\"1\"></rect></svg>\
+             <p>after</p></div>"
+        );
+        assert_eq!(
+            sanitize_streaming(
+                "<svg><g transform=\"scale(2)\"><foo><g></g></foo><circle r=\"5\"/></g></svg>",
+                Nesting::Browser
+            ),
+            "<svg><g transform=\"scale(2)\"><circle r=\"5\"></circle></g></svg>"
+        );
+        // An unclosed option still ends with the element around it.
+        assert_eq!(
+            sanitize_streaming("<div><option>a<option>b</div>c", Nesting::Browser),
+            "<div></div>c"
+        );
+        // A second `<select>` is parsed as `</select>`.
+        assert_eq!(
+            sanitize_streaming("<select><select><p>after</p>", Nesting::Browser),
+            "<p>after</p>"
+        );
+    }
+
+    #[test]
+    fn data_attribute_names_are_plain() {
+        let out = sanitize_streaming(r#"<p data-a<img="x" data-ok="y">t</p>"#, Nesting::Browser);
+        assert_eq!(out, r#"<p data-ok="y">t</p>"#);
     }
 
     #[test]

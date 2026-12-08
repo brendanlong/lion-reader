@@ -539,10 +539,12 @@ impl State {
             .flatten()
         {
             let (name, start_tag) = entry;
-            if start_tag.len() > self.reconstruct_budget || self.stack.len() >= MAX_DOM_DEPTH {
+            // Charged for the end tag it will also cost.
+            let cost = 2 * start_tag.len();
+            if cost > self.reconstruct_budget || self.stack.len() >= MAX_DOM_DEPTH {
                 continue;
             }
-            self.reconstruct_budget -= start_tag.len();
+            self.reconstruct_budget -= cost;
             self.out.push_str(&start_tag);
             self.output_pre_fresh = false;
             self.push(name, Ns::Html, false);
