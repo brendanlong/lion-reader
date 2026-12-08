@@ -25,7 +25,7 @@ class ContentVersionButtonTest {
             ContentVersionButton(
                 showsFullContent,
                 fullContent,
-                fetching = false,
+                fetchingFull = null,
                 onSelect = { picked += if (it) "full" else "feed" },
                 onRetry = { picked += "retry" },
             )
@@ -82,5 +82,19 @@ class ContentVersionButtonTest {
         composeRule.onNodeWithText("Full content").performClick()
 
         assertEquals(listOf("retry"), picked)
+    }
+
+    /** E.g. turned on elsewhere while this visit shows the feed's: choosing it keeps it. */
+    @Test
+    fun pickingTheVersionShowingSetsASettingThatDisagrees() {
+        show(
+            FullContent("s", enabled = true, needsFetch = false, error = null),
+            showsFullContent = false,
+        )
+
+        composeRule.onNodeWithContentDescription("Article version: Feed content").performClick()
+        composeRule.onNodeWithText("Feed content").performClick()
+
+        assertEquals(listOf("feed"), picked)
     }
 }

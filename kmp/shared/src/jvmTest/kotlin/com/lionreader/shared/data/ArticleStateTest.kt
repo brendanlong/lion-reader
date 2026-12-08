@@ -102,4 +102,12 @@ class ArticleStateTest {
         assertEquals("<p>Feed</p>" to false, shown.last())
         page.cancel()
     }
+
+    @Test
+    fun aBodyThatDoesntSayWhichVersionItIsIsNotKnownToBeEither() = runBlocking {
+        db.entryQueries.insertIgnore("a", "web", 0L, 0L, 0L, 0L)
+        db.bodyQueries.put("a", "<p>Old</p>", 10L, 0L, 1L, 0L, null, null)
+
+        assertEquals(null, reader.entry("a").first()?.showsFullContent)
+    }
 }

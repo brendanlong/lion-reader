@@ -40,7 +40,8 @@ SELECT content FROM entry_body WHERE entry_id = ?;
 -- Which body is stored, without reading it (Reader.entry reads it when this
 -- changes).
 variant:
-SELECT size > 0 AS has_content, full_content_shown FROM entry_body WHERE entry_id = ?;
+SELECT size > 0 AS has_content, full_content_shown, full_content_fetched IS NULL AS unknown
+FROM entry_body WHERE entry_id = ?;
 
 -- The entry's full-content controls: none without a subscription on the
 -- device to turn it on for (Saved has no row).
