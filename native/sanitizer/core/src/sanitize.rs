@@ -426,15 +426,7 @@ fn handle_iframe(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Sen
         el.remove();
         return Ok(());
     }
-    let to_remove: Vec<String> = el
-        .attributes()
-        .iter()
-        .map(|a| a.name())
-        .filter(|n| !matches!(n.as_str(), "width" | "height" | "title"))
-        .collect();
-    for name in to_remove {
-        el.remove_attribute(&name);
-    }
+    el.retain_attributes(|a| matches!(a.name().as_str(), "width" | "height" | "title"));
     el.set_attribute("src", &embed.src)?;
     el.set_attribute("sandbox", embed.sandbox)?;
     el.set_attribute("allow", embed.allow)?;
@@ -545,10 +537,7 @@ fn handle_input(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Send
         return Ok(());
     }
     let checked = el.has_attribute("checked");
-    let to_remove: Vec<String> = el.attributes().iter().map(|a| a.name()).collect();
-    for name in to_remove {
-        el.remove_attribute(&name);
-    }
+    el.retain_attributes(|_| false);
     el.set_attribute("type", "checkbox")?;
     if checked {
         el.set_attribute("checked", "")?;
@@ -786,8 +775,12 @@ fn handle_element(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Se
     }
     let opens_externally =
         first_href_external == Some(true) && !to_remove.iter().any(|n| n == "href");
-    for name in to_remove {
-        el.remove_attribute(&name);
+    // One pass however many go: `remove_attribute` walks the whole list per
+    // call, which made a tag with 100k attributes take most of a minute.
+    if !to_remove.is_empty() {
+        to_remove.sort_unstable();
+        to_remove.dedup();
+        el.retain_attributes(|a| to_remove.binary_search(&a.name()).is_err());
     }
     if let Some(value) = first_class {
         match filter_classes(&value) {
@@ -1351,6 +1344,25 @@ mod tests {
         for srcset in ["a,".repeat(100_000), format!("a{}a,b", " ".repeat(50_000))] {
             let started = std::time::Instant::now();
             sanitize(&format!(r#"<img srcset="{srcset}">"#));
+            let elapsed = started.elapsed();
+            assert!(elapsed.as_secs() < 3, "took {elapsed:?}");
+        }
+    }
+
+    #[test]
+    fn stripping_many_attributes_stays_linear() {
+        // Removing them one `remove_attribute` at a time took ~50 s per tag
+        // here. Linear is well under a second unoptimized; loose for CI.
+        let attrs: String = (0..100_000).map(|i| format!(" a{i}=1")).collect();
+        for tag in [
+            format!("<p{attrs}>x</p>"),
+            format!("<img src=x{attrs}>"),
+            format!("<input type=checkbox{attrs}>"),
+            format!(r#"<iframe src="https://www.youtube.com/embed/abc123"{attrs}></iframe>"#),
+        ] {
+            let started = std::time::Instant::now();
+            let out = sanitize(&tag);
+            assert!(!out.contains("a1="), "{}", &out[..out.len().min(200)]);
             let elapsed = started.elapsed();
             assert!(elapsed.as_secs() < 3, "took {elapsed:?}");
         }
