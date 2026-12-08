@@ -401,8 +401,9 @@ function textFailovers(first: TextCall, keys: AiProviderKeys): TextCall[] {
  *
  * @throws Error if the provider is not configured, the model isn't allowed
  *   on the server's key, or the provider can't do what's asked
- * @throws TextGenerationError if the provider call fails (the first host's,
- *   when every host failed)
+ * @throws TextGenerationError if the provider call fails: the first busy
+ *   host's if any was busy, so the caller can try again later; otherwise the
+ *   first host's
  */
 export async function generateChatCompletion(
   ref: ModelRef,
@@ -421,6 +422,7 @@ export async function generateChatCompletion(
   }
   const calls = [first, ...textFailovers(first, keys)];
   let firstError: TextGenerationError | null = null;
+  let busyError: TextGenerationError | null = null;
   for (const [index, call] of calls.entries()) {
     if (!call.onUserKey && !charged) {
       try {
@@ -449,6 +451,7 @@ export async function generateChatCompletion(
         call.onUserKey,
         cause
       );
+      if (error.failure === "busy") busyError ??= error;
       if (index === 0) {
         firstError = error;
       } else if (error.failure !== "busy") {
@@ -459,7 +462,7 @@ export async function generateChatCompletion(
       }
     }
   }
-  throw firstError;
+  throw busyError ?? firstError;
 }
 
 /**

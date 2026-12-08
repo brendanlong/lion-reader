@@ -615,13 +615,21 @@ describe("generateChatCompletion", () => {
         expect(asked().map(([provider]) => provider)).not.toContain("anthropic");
       });
 
-      it("throws the first host's error when every host fails", async () => {
+      it("throws the first host's error when every host fails without being busy", async () => {
         cerebrasFailure = 402;
-        anthropicFailure = 503;
+        anthropicFailure = 500;
         await expect(
           generateChatCompletion(model, { cerebras: "user-c", plan: null }, "summaries", options)
         ).rejects.toMatchObject({ failure: "rejected", provider: "cerebras", usedUserKey: true });
         expect(asked().at(-1)?.[0]).toBe("anthropic");
+      });
+
+      it("throws busy, to be tried again, when a host that failed was busy (#2207)", async () => {
+        cerebrasFailure = 402;
+        anthropicFailure = 503;
+        await expect(
+          generateChatCompletion(model, { cerebras: "user-c", plan: null }, "summaries", options)
+        ).rejects.toMatchObject({ failure: "busy", provider: "anthropic" });
       });
     });
   });
