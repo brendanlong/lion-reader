@@ -9,6 +9,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { sanitizeEntryHtmlStreaming } from "@lion-reader/sanitizer";
 import { sanitizeEntryHtml, sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
 
 // ---------------------------------------------------------------------------
@@ -65,6 +66,13 @@ const corpus: Record<string, string> = {
   // rewrites every id, and rewriting an attribute makes lol_html re-serialize
   // that start tag, so the pair isolates what id density costs.
   mediumNoIds: makeArticle(150, false),
+  svgHeavy: Array.from(
+    { length: 150 },
+    (_, i) =>
+      makeParagraph(i) +
+      `<svg viewBox="0 0 100 100"><defs><linearGradient id="g${i}"><stop offset="0" stop-color="red"/></linearGradient></defs>` +
+      `<g fill="url(#g${i})"><rect x="1" y="2" width="30" height="40"/><path d="M0 0L10 10Z"/><text x="5">label ${i}</text></g></svg>`
+  ).join("\n"),
 };
 
 // ---------------------------------------------------------------------------
@@ -101,6 +109,7 @@ const ITERS: Record<string, number> = {
   large: 40,
   mathHeavy: 200,
   mediumNoIds: 300,
+  svgHeavy: 200,
 };
 
 console.log("=== Sizes ===");
@@ -111,6 +120,13 @@ for (const [name, html] of Object.entries(corpus)) {
 console.log("\n=== Full pipeline: sanitizeEntryHtml (sync) ===");
 for (const [name, html] of Object.entries(corpus)) {
   bench(`sanitizeEntryHtml[${name}]`, () => sanitizeEntryHtml(html), ITERS[name]);
+}
+
+console.log("\n=== SPIKE: streaming pass (sync), interleaved with the current pass ===");
+for (const [name, html] of Object.entries(corpus)) {
+  bench(`current[${name}]`, () => sanitizeEntryHtml(html), ITERS[name]);
+  bench(`streaming[${name}]`, () => sanitizeEntryHtmlStreaming(html), ITERS[name]);
+  bench(`streaming-minimal[${name}]`, () => sanitizeEntryHtmlStreaming(html, false), ITERS[name]);
 }
 
 console.log("\n=== Full pipeline: sanitizeEntryHtmlAsync (libuv pool) ===");

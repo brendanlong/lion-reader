@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { sanitizeEntryHtml } from "@lion-reader/sanitizer";
+import { sanitizeEntryHtml, sanitizeEntryHtmlStreaming } from "@lion-reader/sanitizer";
 
 import { absolutizeUrls, cleanContent, extractBaseHref } from "@/server/feed/content-cleaner";
 import { discoverFeeds } from "@/server/feed/discovery";
@@ -232,6 +232,9 @@ const opml = (body: string) => `<opml version="2.0"><body>${body}</body></opml>`
 
 const HTML_PARSERS: Record<string, Parser> = {
   sanitizeEntryHtml: (s) => sanitizeEntryHtml(s),
+  // SPIKE: the streaming pass, both nesting modes.
+  sanitizeEntryHtmlStreaming: (s) => sanitizeEntryHtmlStreaming(s),
+  sanitizeEntryHtmlStreamingMinimal: (s) => sanitizeEntryHtmlStreaming(s, false),
   stripHtml: (s) => stripHtml(s),
   htmlToPlainText: (s) => htmlToPlainText(s),
   generateSummary: (s) => generateSummary(s),

@@ -4,6 +4,7 @@
     ".": {
       "entry": [
         "scripts/fixup-standalone.mjs",
+        "scripts/spike-sanitizer-fidelity.mts",
         "service-worker/index.ts",
         "src/lib/narration/app-reader.ts",
         "terraform/backup-health/index.ts"
