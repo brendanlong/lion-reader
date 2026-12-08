@@ -606,7 +606,8 @@ describe("sanitizeEntryHtml", () => {
  * Fatal sanitizer failures must degrade to "no content", not to an exception.
  *
  * lol_html refuses to rewrite a text-content start tag (`<style>`, `<title>`,
- * `<xmp>`, `<iframe>`, `<noembed>`) that appears while a `<select>` is open —
+ * `<xmp>`, `<iframe>`, `<noembed>`) that appears while a `<select>` is open, or
+ * anywhere after a `<frameset>` —
  * a streaming rewriter genuinely cannot tell whether a tree builder would keep
  * or ignore it, and guessing is the `<select><xmp><script>` mXSS gadget. It
  * therefore errors, and the native module surfaces that as a thrown JS error.
@@ -623,6 +624,12 @@ describe("sanitizer failure handling", () => {
     ["<xmp> after an open <select>", "<select><xmp>x"],
     ["<title> after an open <select>", "<select><title>t</title>"],
     ["<iframe> after an open <select>", "<select><iframe>x"],
+    // Accepted (#2457): lol_html can't rule out a frameset document either.
+    ["<style> after a <frameset>", "<frameset><style>x</style>"],
+    [
+      "an embed after a closed <frameset>",
+      '<p>a</p><frameset></frameset><iframe src="https://www.youtube.com/embed/abc123"></iframe>',
+    ],
   ] as const;
 
   /**

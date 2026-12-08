@@ -61,6 +61,10 @@ function logWarnings(warnings: string[]): void {
  * tag (`<style>`, `<title>`, `<xmp>`, `<iframe>`, `<noembed>`) while a
  * `<select>` is open is genuinely ambiguous to a streaming rewriter, so it
  * refuses to guess rather than risk the `<select><xmp><script>` mXSS gadget.
+ * The same guard refuses one anywhere after a `<frameset>` start tag, open or
+ * closed, even an allow-listed embed. A browser ignores that `<frameset>` in
+ * our fragment context, but lol_html can't know the context, and we accept the
+ * blank entry rather than edit bytes before tokenization (#2457).
  * That guard is load-bearing — do not disable it to make this case "work".
  * The other known trigger is a body over the crate's `MAX_INPUT_BYTES`.
  *
