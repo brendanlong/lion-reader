@@ -1,73 +1,7 @@
 import type { NextConfig } from "next";
-import withPWA from "@ducanh2912/next-pwa";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { SENTRY_TUNNEL_ROUTE } from "./src/lib/sentry/tunnel-route";
 import { PROXY_BODY_LIMIT_BYTES } from "./src/lib/upload-limits";
-
-// PWA configuration - wraps the Next.js config to add the service worker.
-//
-// Precaching is deliberately DISABLED (see `exclude` / `publicExcludes` below).
-// The service worker earns its keep only for the Share Target API (service-worker/index.ts
-// handles POSTs to /api/share) and PWA installability — NOT for offline, which
-// doesn't work anyway: navigations aren't intercepted and no HTML/data is cached,
-// so a precached JS/asset shell is unreachable offline. Precaching every
-// _next/static chunk and public asset therefore bought us only downsides: it
-// duplicates the browser's own HTTP cache, forces a service-worker round-trip for
-// assets the browser could serve from memory (precached images were the source
-// of an image-paint flash), and — with skipWaiting +
-// clientsClaim — lets a freshly-activated worker serve newer precached chunks to
-// a tab still running older HTML. Letting everything fall through to the browser's
-// native HTTP cache is simpler and faster; our static assets are already immutable
-// + content-hashed (or CDN-served with long cache-control headers).
-const withPWAConfig = withPWA({
-  dest: "public",
-  // Disable PWA in development for faster builds
-  disable: process.env.NODE_ENV === "development",
-  // Registers /sw.js from the main bundle (next-pwa's default; it bundles
-  // workbox-window either way, so `register: false` would save nothing).
-  register: true,
-  // Custom worker source for share target handling
-  customWorkerSrc: "service-worker",
-  // Don't cache or intercept the start URL ("/"): navigations are deliberately
-  // never SW-intercepted (streaming SSR), and with no other caching an offline
-  // start page is unreachable anyway. Both
-  // flags are needed — `dynamicStartUrl` (default true) is what registers the
-  // NetworkFirst "start-url" route in the generated SW (and the cache-put in
-  // the registration script); `cacheStartUrl` would otherwise add "/" to the
-  // precache manifest via additionalManifestEntries, which bypasses the
-  // webpack-asset `exclude` filter below.
-  cacheStartUrl: false,
-  dynamicStartUrl: false,
-  // Precache nothing from the public/ folder (icons, emoji, manifest, ...).
-  // globby builds the public precache list as ["**/*", ...publicExcludes]; a
-  // "!**/*" negation empties it. See workboxOptions.exclude for _next/static.
-  publicExcludes: ["!**/*"],
-  workboxOptions: {
-    // Skip waiting to activate new service workers immediately
-    skipWaiting: true,
-    clientsClaim: true,
-    // Precache nothing from the webpack build either: exclude every emitted
-    // asset from the precache manifest so `precacheAndRoute` gets an empty list.
-    // The custom worker still registers a fetch handler, so installability and
-    // the Share Target handler are unaffected.
-    exclude: [/.*/],
-    // No runtime caching (specifying runtimeCaching also suppresses next-pwa's
-    // large default list). The SW exists solely for the Share Target handler
-    // (service-worker/index.ts) and PWA installability:
-    // - Fonts are self-hosted by next/font at build time, so the Google Fonts
-    //   routes previously listed here could never match a request.
-    // - Images are deliberately not SW-cached: serving a remounted <img> via
-    //   respondWith is always async, forfeiting the browser's synchronous
-    //   memory/image-cache paint. (The alt-text flash this was blamed for was
-    //   ultimately a Cache-Control bug — a `max-age=0` on images forced a
-    //   network revalidation on every <img> remount — but SW-serving images
-    //   would reintroduce the same async remount by another path.)
-    // Everything falls through to the browser's HTTP cache + our headers() below.
-    // Workbox's GenerateSW rejects a config with neither precache entries nor
-    // runtime routes, so register one route that can never match.
-    runtimeCaching: [{ urlPattern: () => false, handler: "NetworkOnly" }],
-  },
-});
 
 // Security response headers applied to every route (defense-in-depth). Entry
 // bodies render via `dangerouslySetInnerHTML`, so the server-side sanitizer is
@@ -280,15 +214,12 @@ const sentryWebpackPluginOptions = {
   },
 };
 
-// Wrap with PWA first, then Sentry if configured
-const pwaConfig = withPWAConfig(nextConfig);
-
 // Only wrap with Sentry if a DSN is configured. On Fly, SENTRY_DSN is a
 // runtime secret absent from the build, so the build arg for the client DSN is
 // what turns on the wrapper (and with it the `/monitoring` tunnel the CSP relies on).
 const exportedConfig =
   process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN
-    ? withSentryConfig(pwaConfig, sentryWebpackPluginOptions)
-    : pwaConfig;
+    ? withSentryConfig(nextConfig, sentryWebpackPluginOptions)
+    : nextConfig;
 
 export default exportedConfig;

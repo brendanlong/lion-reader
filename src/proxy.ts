@@ -225,10 +225,8 @@ export async function proxy(request: NextRequest) {
   }
 
   // The service worker script deliberately gets NO CSP. A service worker's
-  // fetches are governed by the CSP served on the worker script itself, and
-  // the runtime-caching config in next.config.ts fetches cross-origin entry
-  // images (and Google Fonts) from *inside* the worker — the app policy's
-  // `connect-src` would silently break that caching. Pages control what the
+  // own fetches are governed by the CSP served on the worker script itself,
+  // not the page's, so the page policy doesn't fit it. Pages control what the
   // SW can be asked to fetch via their own CSP.
   if (request.nextUrl.pathname === "/sw.js") {
     return NextResponse.next();

@@ -17,9 +17,8 @@
  *
  * Everything document-level that both layouts share lives here — fonts,
  * metadata/viewport, the blocking theme/appearance scripts, the analytics
- * page-view tracker — so the two can't drift. (next-pwa registers the service
- * worker from the main bundle; see next.config.ts.) Only
- * the nonce plumbing differs.
+ * page-view tracker, the service worker registration — so the two can't
+ * drift. Only the nonce plumbing differs.
  *
  * Navigating between the two groups is a full page load (multiple root
  * layouts), which is fine: public↔app transitions are login/logout flows.
@@ -28,6 +27,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Merriweather, Literata, Inter, Source_Sans_3 } from "next/font/google";
 import { PageViewTracker } from "@/components/analytics/PageViewTracker";
+import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration";
 import { defaultOpenGraph } from "@/lib/metadata";
 import { DEFAULT_FAVICON_URL } from "@/lib/favicon/dynamic-favicon";
 import { appUrl } from "@/server/config/env";
@@ -198,6 +198,7 @@ export function RootDocument({ children, nonce }: RootDocumentProps) {
       </head>
       <body className="antialiased">
         <PageViewTracker />
+        <ServiceWorkerRegistration />
         <ThemeProvider nonce={nonce}>{children}</ThemeProvider>
       </body>
     </html>

@@ -268,10 +268,8 @@ const eslintConfig = defineConfig([
     "terraform/build/**",
     // phonon-tts runtime, copied from node_modules
     "public/phonon/**",
-    // Generated PWA service worker (next-pwa output from `pnpm build`)
+    // Service worker bundle (scripts/build-service-worker.mjs output)
     "public/sw.js",
-    "public/workbox-*.js",
-    "public/worker-*.js",
     // Kotlin Multiplatform app (Gradle build output)
     "kmp/**",
   ]),
