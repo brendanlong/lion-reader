@@ -25,7 +25,7 @@ export async function getApiCredentials() {
 
 /**
  * How long a sign-in started by the extension may take before its callback is
- * rejected; long enough to log in and grant Google Docs access.
+ * rejected; long enough to log in.
  */
 const AUTH_STATE_TTL_MS = 30 * 60 * 1000;
 
@@ -36,11 +36,13 @@ const AUTH_STATE_TTL_MS = 30 * 60 * 1000;
 const AUTH_STATE_KEY_PREFIX = "authState:";
 
 /**
- * URL of the web page on `serverUrl` that saves `url` and hands the extension
- * a new token. Records a one-time state the callback must echo, so a link to
- * the callback page with someone else's token can't sign the extension in.
+ * URL of the page on `serverUrl` where the user connects the extension, which
+ * hands it a new token. Records a one-time state the callback must echo, so a
+ * link to the callback page with someone else's token can't sign the
+ * extension in, along with `pendingSave` (`{ url, title, tabId }`), the save
+ * to make once it has the token. The page never sees what's being saved.
  */
-export async function createWebAuthUrl(serverUrl, url, title) {
+export async function createConnectUrl(serverUrl, pendingSave) {
   const now = Date.now();
   const session = await chrome.storage.session.get(null);
   const expired = Object.keys(session).filter(
@@ -53,28 +55,26 @@ export async function createWebAuthUrl(serverUrl, url, title) {
     [AUTH_STATE_KEY_PREFIX + state]: {
       origin: new URL(serverUrl).origin,
       expiresAt: now + AUTH_STATE_TTL_MS,
+      pendingSave,
     },
   });
 
-  let authUrl = `${serverUrl}/extension/save?url=${encodeURIComponent(url)}`;
-  if (title) {
-    authUrl += `&title=${encodeURIComponent(title)}`;
-  }
-  return `${authUrl}&state=${encodeURIComponent(state)}`;
+  return `${serverUrl}/extension/connect?state=${encodeURIComponent(state)}`;
 }
 
 /**
- * Consume the pending sign-in `state`, returning whether it was started by
- * this extension for `origin` and hasn't expired.
+ * Consume the pending sign-in `state`. Returns its pending save (see
+ * `createConnectUrl`) if this extension started it for `origin` and it hasn't
+ * expired, or null if the callback must be ignored.
  */
 export async function consumeAuthState(state, origin) {
   const key = AUTH_STATE_KEY_PREFIX + state;
   const { [key]: entry } = await chrome.storage.session.get(key);
   if (!entry) {
-    return false;
+    return null;
   }
   await chrome.storage.session.remove(key);
-  return entry.origin === origin && entry.expiresAt > Date.now();
+  return entry.origin === origin && entry.expiresAt > Date.now() ? entry.pendingSave : null;
 }
 
 /**

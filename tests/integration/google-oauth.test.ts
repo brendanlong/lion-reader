@@ -299,7 +299,7 @@ describe("Google OAuth", () => {
   });
 
   describe("return path (#2029)", () => {
-    const returnPath = "/extension/save?url=https%3A%2F%2Fexample.com%2Fa";
+    const returnPath = "/save?url=https%3A%2F%2Fexample.com%2Fa";
 
     it("returns a signed-in user to it", async () => {
       const { createGoogleAuthUrl } = await import("../../src/server/auth/oauth/google");
@@ -385,19 +385,18 @@ describe("Google OAuth", () => {
       expect(response.headers.get("set-cookie") ?? "").toMatch(/(^|[ ,])session=/);
     });
 
-    it("lets extension-save through without one, since its page can't set it", async () => {
+    it("rejects a Docs-access callback from a browser that didn't start the flow (#2210)", async () => {
       const { createGoogleAuthUrl } = await import("../../src/server/auth/oauth/google");
 
       const userId = await createTestUser();
       await createTestOAuthLink(userId, "google", { providerAccountId: mockGoogleUserInfo.sub });
-      const returnUrl = "/extension/save?url=https%3A%2F%2Fdocs.google.com%2Fd%2F1";
-      const { state } = await createGoogleAuthUrl({
-        docsAccess: { userId, mode: "extension-save", returnUrl },
-      });
+      const { state } = await createGoogleAuthUrl({ docsAccess: { userId, mode: "save" } });
+      lastTokenRequest = null;
 
       const response = await callback(state, { withStateCookie: false });
 
-      expect(locationOf(response)).toBe(returnUrl);
+      expect(locationOf(response)).toBe("/login?error=invalid_state");
+      expect(lastTokenRequest).toBeNull();
     });
   });
 

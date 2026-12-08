@@ -2,7 +2,7 @@
  * Popup script for Lion Reader browser extension.
  *
  * Handles saving the current page to Lion Reader using API tokens.
- * If no token exists, opens the web auth flow to get one.
+ * If no token exists, opens the connect page to get one.
  */
 
 import { saveOrSignIn } from "./api.js";
@@ -74,9 +74,9 @@ async function save() {
     currentTitle = tab.title || null;
     loadingUrlEl.textContent = currentUrl;
 
-    const result = await saveOrSignIn(currentUrl, currentTitle);
+    const result = await saveOrSignIn(currentUrl, currentTitle, tab.id);
     if (!result) {
-      // Handed off to the options page or the web auth flow
+      // Handed off to the options, connect or /save page
       window.close();
       return;
     }

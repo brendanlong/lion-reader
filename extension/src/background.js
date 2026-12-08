@@ -2,7 +2,7 @@
  * Background service worker for Lion Reader browser extension.
  *
  * Handles:
- * - Detecting callback URL after web auth flow
+ * - Detecting the callback URL after the connect page, then retrying the save
  * - Storing API tokens
  * - Context menu creation and clicks
  * - Keyboard shortcut commands
@@ -20,15 +20,21 @@ async function setApiToken(token, origin) {
 }
 
 /**
- * Set the tab's badge, clearing it after `clearAfterMs` if given.
+ * Set the tab's badge, clearing it after `clearAfterMs` if given. Never
+ * throws: a save retried after connecting may outlive its tab.
  */
 async function setBadge(tabId, text, color, clearAfterMs) {
-  await chrome.action.setBadgeText({ text, tabId });
-  await chrome.action.setBadgeBackgroundColor({ color, tabId });
+  try {
+    await chrome.action.setBadgeText({ text, tabId });
+    if (text) {
+      await chrome.action.setBadgeBackgroundColor({ color, tabId });
+    }
+  } catch (err) {
+    console.log("Could not set badge:", err.message);
+    return;
+  }
   if (clearAfterMs) {
-    setTimeout(async () => {
-      await chrome.action.setBadgeText({ text: "", tabId });
-    }, clearAfterMs);
+    setTimeout(() => setBadge(tabId, ""), clearAfterMs);
   }
 }
 
@@ -39,10 +45,10 @@ async function saveWithBadge(tabId, url, title, failureLog) {
   await setBadge(tabId, "...", "#71717a");
 
   try {
-    if (await saveOrSignIn(url, title)) {
+    if (await saveOrSignIn(url, title, tabId)) {
       await setBadge(tabId, "\u2713", "#16a34a", 2000);
     } else {
-      await chrome.action.setBadgeText({ text: "", tabId });
+      await setBadge(tabId, "");
     }
   } catch (err) {
     console.error(failureLog, err);
@@ -96,7 +102,8 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// Listen for navigation to the callback URL to extract and store the token
+// Listen for navigation to the callback URL to store the token, then make the
+// save that sent the user to connect
 chrome.webNavigation.onCompleted.addListener(
   async (details) => {
     try {
@@ -104,21 +111,33 @@ chrome.webNavigation.onCompleted.addListener(
       const token = url.searchParams.get("token");
       const status = url.searchParams.get("status");
       const state = url.searchParams.get("state");
-
-      if (status === "success" && token && state && (await consumeAuthState(state, url.origin))) {
-        await setApiToken(token, url.origin);
-        console.log("API token stored successfully");
-
-        // Close the tab after a short delay to let the user see the success message
-        setTimeout(async () => {
-          try {
-            await chrome.tabs.remove(details.tabId);
-          } catch (err) {
-            // Tab might already be closed
-            console.log("Could not close tab:", err.message);
-          }
-        }, 1500);
+      if (status !== "success" || !token || !state) {
+        return;
       }
+      const pendingSave = await consumeAuthState(state, url.origin);
+      if (!pendingSave) {
+        return;
+      }
+
+      await setApiToken(token, url.origin);
+      console.log("API token stored successfully");
+
+      // Close the tab after a short delay to let the user see the success message
+      setTimeout(async () => {
+        try {
+          await chrome.tabs.remove(details.tabId);
+        } catch (err) {
+          // Tab might already be closed
+          console.log("Could not close tab:", err.message);
+        }
+      }, 1500);
+
+      await saveWithBadge(
+        pendingSave.tabId,
+        pendingSave.url,
+        pendingSave.title,
+        "Save after connecting failed:"
+      );
     } catch (err) {
       console.error("Error processing callback:", err);
     }

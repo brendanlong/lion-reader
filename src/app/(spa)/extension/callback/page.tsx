@@ -1,53 +1,26 @@
 /**
  * Extension Callback Page
  *
- * This page is the target for extension redirects after saving.
- * The extension's webNavigation listener detects this URL and:
- * 1. Extracts the token from the URL
- * 2. Stores it for future API calls
- * 3. Closes the tab
+ * Where /extension/connect sends the new token. The extension's webNavigation
+ * listener picks the token up from this URL (accepting it only with a `state`
+ * it issued), saves the page that started the sign-in, and closes the tab.
+ * The page itself only says so.
  *
- * URL format: /extension/callback?status=success&token=...&title=...&state=...
- *            /extension/callback?status=error&error=...
+ * URL format: /extension/callback?status=success&token=...&state=...
  */
 
-interface PageProps {
-  searchParams: Promise<{
-    status?: string;
-    token?: string;
-    title?: string;
-    error?: string;
-  }>;
-}
-
-export default async function ExtensionCallbackPage({ searchParams }: PageProps) {
-  const params = await searchParams;
-  const { status, title, error } = params;
-
-  const isSuccess = status === "success";
-
+export default function ExtensionCallbackPage() {
   return (
     <div className="bg-canvas flex min-h-screen items-center justify-center">
       <div className="max-w-md p-8 text-center">
-        {isSuccess ? (
-          <>
-            <div className="text-success mb-4 text-5xl">✓</div>
-            <h1 className="ui-text-xl text-body mb-2 font-semibold">Article Saved!</h1>
-            {title && <p className="text-muted mb-4">{title}</p>}
-            <p className="ui-text-sm text-faint">
-              This tab will close automatically.
-              <br />
-              If it doesn&apos;t, you can close it manually.
-            </p>
-          </>
-        ) : (
-          <>
-            <div className="text-danger mb-4 text-5xl">!</div>
-            <h1 className="ui-text-xl text-body mb-2 font-semibold">Something Went Wrong</h1>
-            <p className="text-muted mb-4">{error || "Failed to complete the save operation."}</p>
-            <p className="ui-text-sm text-faint">Please close this tab and try again.</p>
-          </>
-        )}
+        <div className="text-success mb-4 text-5xl">✓</div>
+        <h1 className="ui-text-xl text-body mb-2 font-semibold">Extension Connected</h1>
+        <p className="text-muted mb-4">The extension can now save to Lion Reader.</p>
+        <p className="ui-text-sm text-faint">
+          This tab will close automatically.
+          <br />
+          If it doesn&apos;t, you can close it manually.
+        </p>
       </div>
     </div>
   );
