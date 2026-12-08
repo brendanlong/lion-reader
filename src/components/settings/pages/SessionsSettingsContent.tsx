@@ -14,48 +14,9 @@ import { SettingsListContainer } from "@/components/settings/SettingsListContain
 import { MobileIcon, DesktopIcon } from "@/components/ui/icons";
 import { formatRelativeTime } from "@/lib/format";
 import type { SettingsSectionId } from "../settings-search";
+import { describeSessionClient } from "../session-client";
 
 const SECTION_ID: SettingsSectionId = "sessions";
-
-/**
- * Parse user agent string to extract browser and platform info.
- */
-function parseUserAgent(userAgent: string | null): { browser: string; platform: string } {
-  if (!userAgent) {
-    return { browser: "Unknown browser", platform: "Unknown device" };
-  }
-
-  let browser = "Unknown browser";
-  let platform = "Unknown device";
-
-  // Detect browser
-  if (userAgent.includes("Firefox/")) {
-    browser = "Firefox";
-  } else if (userAgent.includes("Edg/")) {
-    browser = "Microsoft Edge";
-  } else if (userAgent.includes("Chrome/")) {
-    browser = "Chrome";
-  } else if (userAgent.includes("Safari/")) {
-    browser = "Safari";
-  } else if (userAgent.includes("Opera/") || userAgent.includes("OPR/")) {
-    browser = "Opera";
-  }
-
-  // Detect platform
-  if (userAgent.includes("iPhone") || userAgent.includes("iPad")) {
-    platform = "iOS";
-  } else if (userAgent.includes("Android")) {
-    platform = "Android";
-  } else if (userAgent.includes("Mac OS")) {
-    platform = "macOS";
-  } else if (userAgent.includes("Windows")) {
-    platform = "Windows";
-  } else if (userAgent.includes("Linux")) {
-    platform = "Linux";
-  }
-
-  return { browser, platform };
-}
 
 export default function SessionsSettingsContent() {
   const sessionsQuery = trpc.users["me.sessions"].useQuery();
@@ -117,6 +78,7 @@ export default function SessionsSettingsContent() {
 interface SessionCardProps {
   session: {
     id: string;
+    isGoogleReaderApp: boolean;
     userAgent: string | null;
     ipAddress: string | null;
     isCurrent: boolean;
@@ -128,7 +90,7 @@ interface SessionCardProps {
 }
 
 function SessionCard({ session, onRevoke, isRevoking }: SessionCardProps) {
-  const { browser, platform } = parseUserAgent(session.userAgent);
+  const client = describeSessionClient(session);
   const lastActive = new Date(session.lastActiveAt);
 
   return (
@@ -144,7 +106,7 @@ function SessionCard({ session, onRevoke, isRevoking }: SessionCardProps) {
           <div className="flex items-center gap-2">
             {/* Device icon */}
             <div className="control-outline bg-surface-muted flex h-8 w-8 shrink-0 items-center justify-center rounded-full">
-              {platform === "iOS" || platform === "Android" ? (
+              {client.isMobile ? (
                 <MobileIcon className="text-muted h-4 w-4" />
               ) : (
                 <DesktopIcon className="text-muted h-4 w-4" />
@@ -152,9 +114,12 @@ function SessionCard({ session, onRevoke, isRevoking }: SessionCardProps) {
             </div>
 
             <div className="min-w-0 flex-1">
-              <p className="text-body font-medium">
-                {browser} on {platform}
-              </p>
+              <p className="text-body font-medium">{client.label}</p>
+              {client.detail && (
+                <p className="ui-text-sm text-muted line-clamp-2 break-all" title={client.detail}>
+                  {client.detail}
+                </p>
+              )}
               {session.isCurrent && (
                 <span className="control-outline ui-text-xs bg-success-subtle text-success-subtle-foreground mt-0.5 inline-flex items-center rounded-full px-2 py-0.5 font-medium">
                   Current session
