@@ -29,15 +29,19 @@ type Parser = (input: string) => unknown;
 /** Size ratio between the two measurements. */
 const GROWTH = 8;
 /**
- * Fail above time ∝ size^1.5: linear code measures ~1, quadratic ~2, and the
- * margin absorbs CI noise.
+ * Fail above time ∝ size^1.6: quadratic code measures ~2, and linear code up
+ * to ~1.3 at these sizes (allocation and cache effects are real), so the
+ * margin absorbs a slower CI runner.
  */
-const MAX_EXPONENT = 1.5;
+const MAX_EXPONENT = 1.6;
 /** Below this, timer and GC noise dominate; grow the input until it's reached. */
 const MIN_MEASURABLE_MS = 4;
-const START_BYTES = 32 * 1024;
-/** Inputs this large that still parse in under MIN_MEASURABLE_MS are fine. */
-const MAX_BYTES = 128 * 1024;
+const START_BYTES = 16 * 1024;
+/**
+ * The largest input timed. A parser still under MIN_MEASURABLE_MS at this
+ * size would need a constant too small to matter for a quadratic to hide.
+ */
+const MAX_BYTES = 1024 * 1024;
 const ATTEMPTS = 3;
 
 function inputOfSize(shape: Shape, bytes: number): string {
@@ -69,10 +73,13 @@ async function fastestMs(parse: Parser, input: string): Promise<number> {
 
 /** How time grows with size, as the exponent k in time ∝ size^k. */
 async function growthExponent(parse: Parser, shape: Shape): Promise<number> {
+  // Untimed: first-call and JIT costs would land on the small input and pull
+  // the exponent down, hiding a superlinear parser.
+  await fastestMs(parse, inputOfSize(shape, START_BYTES));
   let bytes = START_BYTES;
   let small = inputOfSize(shape, bytes);
   let smallMs = await fastestMs(parse, small);
-  while (smallMs < MIN_MEASURABLE_MS && bytes * GROWTH <= MAX_BYTES) {
+  while (smallMs < MIN_MEASURABLE_MS && bytes * 2 * GROWTH <= MAX_BYTES) {
     bytes *= 2;
     small = inputOfSize(shape, bytes);
     smallMs = await fastestMs(parse, small);
@@ -98,6 +105,9 @@ async function expectLinear(parse: Parser, shape: Shape): Promise<void> {
 const range = (n: number, f: (i: number) => string) =>
   Array.from({ length: n }, (_, i) => f(i)).join("");
 
+// srcset candidates, many small SVGs and unclosed <base> have their own
+// linear-time tests next to the code (sanitize.rs, lib.rs, absolutize.rs,
+// content-cleaner.timing.test.ts).
 const HTML_SHAPES: Record<string, Shape> = {
   "nested divs": (n) => "<div>".repeat(Math.min(n, 400)) + "<p>x</p>".repeat(n),
   "sibling paragraphs": (n) => "<p>x</p>".repeat(n),
@@ -116,9 +126,6 @@ const HTML_SHAPES: Record<string, Shape> = {
   "unsubscribe links": (n) => '<a href="https://e.com/x">unsubscribe</a> '.repeat(n),
   "stray end tags": (n) => "</body></html>".repeat(n),
   "many headings": (n) => "<h1>t</h1>".repeat(n),
-  "unclosed base": (n) => "<base ".repeat(n),
-  "srcset candidates": (n) => `<img srcset="${"a.png 1x, ".repeat(n)}">`,
-  "many inline svgs": (n) => "<svg><g></g></svg>".repeat(n),
   "id references": (n) => range(n, (i) => `<p id="i${i}"><a href="#i${i}">x</a></p>`),
   "mathjax glyphs": (n) =>
     "<mjx-container><mjx-math>" +

@@ -149,7 +149,6 @@ function elementProblems(el: Element): string[] {
 
   if (ACTIVE_ELEMENTS.has(tag)) problems.push(describe("active element"));
   if (tag === "iframe") {
-    const sandbox = (attrs.get("sandbox") ?? "").toLowerCase().split(/\s+/);
     const src = attrs.get("src");
     let host: string | null = null;
     try {
@@ -158,10 +157,8 @@ function elementProblems(el: Element): string[] {
       host = null;
     }
     if (!attrs.has("sandbox")) problems.push(describe("iframe without sandbox"));
-    else if (sandbox.includes("allow-scripts") && sandbox.includes("allow-same-origin")) {
-      // Only the providers' own origins may get both.
-      if (!host || !embedHosts.has(host)) problems.push(describe(`unsandboxed iframe ${src}`));
-    }
+    // Which also covers the scripts + same-origin sandbox the embeds get: only
+    // the providers' own origins may have it.
     if (!host || !embedHosts.has(host)) problems.push(describe(`iframe to ${src}`));
   }
   for (const [name, value] of attrs) {
@@ -205,6 +202,19 @@ function elementProblems(el: Element): string[] {
 }
 
 /** Everything in `html` a browser would treat as script, an active document, or an opener leak. */
+/**
+ * Output is concatenated by feed-reader API clients, so it must end where
+ * markup can start: whether an element appended to `html` fails to come out
+ * as one (because the output ended inside a tag, comment, CDATA section or
+ * raw text).
+ */
+export function swallowsWhatFollows(html: string): boolean {
+  const withProbe = `${html}<form data-probe>`;
+  return [parseAsInnerHtml(withProbe), parseInDocument(withProbe)].some(
+    (root) => ![...elements(root)].some((el) => el.attrs.some((a) => a.name === "data-probe"))
+  );
+}
+
 export function executionVectors(html: string): string[] {
   const problems: string[] = [];
   for (const root of [parseAsInnerHtml(html), parseInDocument(html)]) {
@@ -269,13 +279,16 @@ export function domPurifyRemovals(html: string): string[] {
     const value = r.attribute.value;
     const risky =
       URL_ATTRS.has(name) || name === "srcset" || name.startsWith("on") || name === "style";
+    // Newer DOMPurify releases also drop values containing other closers
+    // (`</noscript`, `</iframe`); those are inert text in an attribute value,
+    // and `executionVectors` judges the URL itself.
     if (!risky || DOMPURIFY_XML_RULE.test(value) || value.includes("</")) continue;
     const from = (r.from as unknown as { nodeName: string }).nodeName.toLowerCase();
     // DOMPurify judges a srcset as one URL; browsers split it into candidates
     // (and so does the sanitizer, #2335), so judge the candidates instead.
     if (name === "srcset" && srcsetUrls(value).every((url) => !badUrl(from, "src", url))) continue;
     // Passive `data:image/*` in an image sink is policy (sanitize.rs module doc).
-    if (name === "src" && !badUrl(from, name, value) && isDataImage(value)) continue;
+    if (URL_ATTRS.has(name) && !badUrl(from, name, value) && isDataImage(value)) continue;
     removals.push(`${from}[${r.attribute.name}=${JSON.stringify(value)}]`);
   }
   return removals;

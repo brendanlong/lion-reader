@@ -19,7 +19,12 @@ import { describe, expect, it } from "vitest";
 import { sanitizeEntryHtml } from "@lion-reader/sanitizer";
 
 import { anyHostileHtml } from "../utils/html-fuzz";
-import { domPurifyRemovals, executionVectors, roundTripDrift } from "../utils/sanitizer-oracle";
+import {
+  domPurifyRemovals,
+  executionVectors,
+  roundTripDrift,
+  swallowsWhatFollows,
+} from "../utils/sanitizer-oracle";
 
 const RUNS = Number(process.env.FUZZ_RUNS ?? 400);
 const SEED = Number(process.env.FUZZ_SEED ?? 20261208);
@@ -42,14 +47,6 @@ function checkAll(property: (out: string) => void): void {
     }),
     { numRuns: RUNS, seed: SEED }
   );
-}
-
-/**
- * Output is concatenated by feed-reader API clients, so it must end where
- * markup can start: a probe appended to it has to come out as an element.
- */
-function swallowsWhatFollows(out: string): boolean {
-  return !executionVectors(`${out}<form data-probe>`).some((p) => p.startsWith("<form>"));
 }
 
 describe("sanitizeEntryHtml properties", () => {
