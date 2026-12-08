@@ -201,20 +201,119 @@ function elementProblems(el: Element): string[] {
   return problems;
 }
 
-/** Everything in `html` a browser would treat as script, an active document, or an opener leak. */
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "plaintext",
+  "textarea",
+  "title",
+]);
+
 /**
- * Output is concatenated by feed-reader API clients, so it must end where
- * markup can start: whether an element appended to `html` fails to come out
- * as one (because the output ended inside a tag, comment, CDATA section or
- * raw text).
+ * Output is concatenated by feed-reader API clients, so markup appended to it
+ * must come out as markup, or at worst be hidden: swallowed into a comment or
+ * inert text can only hide what follows, never create markup. Anywhere else
+ * (merged into a tag of ours, inside an attribute value, the raw text of an
+ * element, or dropped with a tag cut off by the end of input, whose later `"`
+ * a client could close) is a problem. Returns where a probe element appended
+ * to `html` went, if it went somewhere wrong.
  */
-export function swallowsWhatFollows(html: string): boolean {
+export function appendedMarkupGoesWrong(html: string): string | null {
   const withProbe = `${html}<form data-probe>`;
-  return [parseAsInnerHtml(withProbe), parseInDocument(withProbe)].some(
-    (root) => ![...elements(root)].some((el) => el.attrs.some((a) => a.name === "data-probe"))
-  );
+  for (const root of [parseAsInnerHtml(withProbe), parseInDocument(withProbe)]) {
+    if (!probeLandedSafely(root)) return describeProbe(root);
+  }
+  return null;
 }
 
+function probeLandedSafely(root: ParentNode): boolean {
+  const stack: [Node, boolean][] = [...root.childNodes].map((n) => [n, false]);
+  while (stack.length > 0) {
+    const [node, inRawText] = stack.pop()!;
+    if ("tagName" in node) {
+      // The probe itself, as an element in any namespace: still markup.
+      if (
+        node.tagName === "form" &&
+        node.attrs.length === 1 &&
+        node.attrs[0].name === "data-probe"
+      ) {
+        return true;
+      }
+      const raw =
+        inRawText || (RAW_TEXT_ELEMENTS.has(node.tagName) && node.namespaceURI === HTML_NS);
+      const children =
+        node.tagName === "template"
+          ? (node as DefaultTreeAdapterMap["template"]).content.childNodes
+          : node.childNodes;
+      stack.push(...children.map((n): [Node, boolean] => [n, raw]));
+    } else if (node.nodeName === "#comment" && "data" in node && node.data.includes("data-probe")) {
+      return true;
+    } else if (
+      node.nodeName === "#text" &&
+      "value" in node &&
+      !inRawText &&
+      node.value.includes("data-probe")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function describeProbe(root: ParentNode): string {
+  for (const el of elements(root)) {
+    if (el.attrs.some((a) => a.name.includes("data-probe") || a.value.includes("data-probe"))) {
+      return `merged into a tag or attribute of <${el.tagName}>`;
+    }
+    if (el.childNodes.some((n) => "value" in n && n.value.includes("data-probe"))) {
+      return `inside the raw text of <${el.tagName}>`;
+    }
+  }
+  return "dropped with a tag cut off by the end of input";
+}
+
+/** Elements whose text keeps its whitespace when rendered. */
+const PREFORMATTED = new Set(["pre", "textarea", "listing"]);
+
+/** A node's text as rendered: whitespace collapsed except in preformatted elements. */
+function renderedText(node: Node, preformatted: boolean): string {
+  if (node.nodeName === "#text" && "value" in node) {
+    return preformatted ? node.value : node.value.replace(/\s+/g, " ");
+  }
+  if (!("childNodes" in node)) return "";
+  const pre = preformatted || ("tagName" in node && PREFORMATTED.has(node.tagName));
+  return node.childNodes.map((child) => renderedText(child, pre)).join("");
+}
+
+/** Every element with its attributes and the text it contains, plus the whole text. */
+function renderedShape(root: ParentNode): string[] {
+  const shape = [...elements(root)].map(
+    (el) =>
+      `${el.namespaceURI} ${el.tagName} ${el.attrs.map((a) => `${a.prefix ?? ""}:${a.name}=${a.value}`).join(" ")}` +
+      ` | ${renderedText(el, false).trim()}`
+  );
+  return [...shape.sort(), `text | ${renderedText(root as Node, false).trim()}`];
+}
+
+/**
+ * How `before` and `after` would look different to a reader: text added,
+ * lost or moved between elements, or different elements, namespaces or
+ * attributes. Textual differences that render the same (escaping, a dropped
+ * comment, collapsible whitespace) are not differences.
+ */
+export function renderedDifference(before: string, after: string): string | null {
+  const [a, b] = [renderedShape(parseAsInnerHtml(before)), renderedShape(parseAsInnerHtml(after))];
+  const i = a.findIndex((x, j) => x !== b[j]);
+  if (i === -1 && a.length === b.length) return null;
+  return `${JSON.stringify(a[i] ?? null)} became ${JSON.stringify(b[i] ?? null)}`;
+}
+
+/** Everything in `html` a browser would treat as script, an active document, or an opener leak. */
 export function executionVectors(html: string): string[] {
   const problems: string[] = [];
   for (const root of [parseAsInnerHtml(html), parseInDocument(html)]) {

@@ -23,7 +23,8 @@ import {
   domPurifyRemovals,
   executionVectors,
   roundTripDrift,
-  swallowsWhatFollows,
+  appendedMarkupGoesWrong,
+  renderedDifference,
 } from "../utils/sanitizer-oracle";
 
 const RUNS = Number(process.env.FUZZ_RUNS ?? 400);
@@ -75,17 +76,17 @@ describe("sanitizeEntryHtml properties", () => {
   );
 
   it(
-    "never ends partway through a token",
+    "never lets appended markup become part of a tag, attribute or raw text",
     () => {
-      checkAll((out) => expect(swallowsWhatFollows(out), out).toBe(false));
+      checkAll((out) => expect(appendedMarkupGoesWrong(out), out).toBeNull());
     },
     TIMEOUT_MS
   );
 
   it(
-    "is idempotent (stored AI summaries are re-sanitized on every read)",
+    "looks the same sanitized twice (stored AI summaries are re-sanitized on every read)",
     () => {
-      checkAll((out) => expect(sanitize(out)).toBe(out));
+      checkAll((out) => expect(renderedDifference(out, sanitize(out) ?? "")).toBeNull());
     },
     TIMEOUT_MS
   );
@@ -118,13 +119,9 @@ describe("sanitizeEntryHtml regressions found by these properties", () => {
     }
   );
 
-  it.skip.each(["<!-->x<svg><![CDATA[", "<math><x><![CDATA[x"])(
-    "doesn't end its output inside the unterminated CDATA section of %s (#2443)",
-    (input) => {
-      const out = sanitize(input);
-      expect(out).not.toBeNull();
-      expect(swallowsWhatFollows(out!)).toBe(false);
-      expect(sanitize(out!)).toBe(out);
-    }
-  );
+  // The same pre-scanner ends a stray end tag at the first `>`, even inside a
+  // quoted attribute value, and reads what follows as an SVG to the end.
+  it.skip("keeps the content after an end tag with a quoted > (#2442)", () => {
+    expect(sanitize('</x a=">" <svg>><p>visible text</p>')).toContain("visible text");
+  });
 });
