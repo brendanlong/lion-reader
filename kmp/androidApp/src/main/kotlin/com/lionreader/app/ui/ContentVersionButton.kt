@@ -2,13 +2,18 @@ package com.lionreader.app.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +27,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.lionreader.app.R
 import com.lionreader.shared.data.FullContent
 
@@ -79,7 +91,7 @@ internal fun ContentVersionButton(
                     )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AttachedMenu(expanded = open, onDismissRequest = { open = false }) {
             for (option in listOf(true, false)) {
                 val isSelected = option == full
                 val description =
@@ -131,3 +143,49 @@ private fun versionLabel(full: Boolean): String = if (full) "Full content" else 
 
 private fun versionIcon(full: Boolean): Int =
     if (full) R.drawable.ic_page_text else R.drawable.ic_page
+
+/**
+ * A menu touching the button that opens it. Material's `DropdownMenu` keeps 48dp clear of the
+ * window's edges, which leaves a menu opened from the bottom bar floating above it.
+ */
+@Composable
+private fun AttachedMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!expanded) return
+    Popup(
+        popupPositionProvider = AttachedToAnchor,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Surface(
+            shape = MenuDefaults.shape,
+            color = MenuDefaults.containerColor,
+            tonalElevation = MenuDefaults.TonalElevation,
+            shadowElevation = MenuDefaults.ShadowElevation,
+        ) {
+            Column(Modifier.padding(vertical = 8.dp).width(IntrinsicSize.Max), content = content)
+        }
+    }
+}
+
+/** Below the anchor where there's room (a top bar's button), otherwise above it. */
+internal object AttachedToAnchor : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x =
+            if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left
+            else anchorBounds.right - popupContentSize.width
+        val fitsBelow = anchorBounds.bottom + popupContentSize.height <= windowSize.height
+        return IntOffset(
+            x.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width)),
+            if (fitsBelow) anchorBounds.bottom else anchorBounds.top - popupContentSize.height,
+        )
+    }
+}
