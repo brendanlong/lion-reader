@@ -5,16 +5,18 @@
  * config.
  */
 
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect } from "vitest";
 import { ESLint } from "eslint";
 
 const eslint = new ESLint();
+const filePath = "src/server/services/planted.ts";
+
+// The first lint loads the repo's config and plugins, which takes seconds.
+beforeAll(() => eslint.lintText("", { filePath }));
 
 /** The rule's messages for `code`, linted as if it lived in src/server/services. */
 async function violations(code: string): Promise<string[]> {
-  const [result] = await eslint.lintText(code, {
-    filePath: "src/server/services/planted.ts",
-  });
+  const [result] = await eslint.lintText(code, { filePath });
   return result.messages
     .filter((message) => message.ruleId === "no-restricted-syntax")
     .map((message) => message.message);

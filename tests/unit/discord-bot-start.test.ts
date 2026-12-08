@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /** Imports the bot fresh, since its config is read from the env at import. */
 async function startWithEnv(env: Record<string, string>) {
@@ -11,6 +11,10 @@ async function startWithEnv(env: Record<string, string>) {
 }
 
 describe("startDiscordBot", () => {
+  // Transforming the bot's import graph cold takes seconds; do it once here,
+  // so each test's fresh import only re-evaluates it.
+  beforeAll(() => import("@/server/discord/bot"));
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });
