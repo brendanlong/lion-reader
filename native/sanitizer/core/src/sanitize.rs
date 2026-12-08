@@ -446,6 +446,12 @@ fn handle_iframe(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Sen
     // child it pops (`<iframe><foo></iframe>`), and where lol_html's namespace
     // differs from the browser's, the browser's raw text would then run on to
     // whatever `</iframe>` comes next — inside a kept attribute value, say.
+    if !el.can_have_content() {
+        // Self-closed in foreign content: lol_html sees no content and no end
+        // tag, but a browser that has left that namespace reads raw text.
+        el.after("</iframe>", ContentType::Html);
+        return Ok(());
+    }
     el.set_inner_content("</iframe>", ContentType::Html);
     // Drop the source's copy only if it is one: where lol_html thinks the
     // iframe is foreign, an ancestor's end tag (`</math>`) can be what pops it.
@@ -1650,6 +1656,19 @@ mod tests {
             r#"<iframe src="https://www.youtube.com/embed/abc123"><foo></iframe>"#,
             r#"<a title="</iframe><img src=q onerror=alert(1)>">"#,
         );
+        // Self-closed, which lol_html takes literally in MathML.
+        let self_closed = r#"<math><math></p><iframe src="https://www.youtube.com/embed/abc123"/><a title="</iframe><img src=q onerror=alert(1)>">"#;
+        let out = crate::sanitize_entry_html(self_closed, &mut Vec::new()).unwrap();
+        assert_eq!(
+            disallowed_markup_even_if_appended_to(&out, false),
+            None,
+            "{out}"
+        );
+        assert!(crate::sanitize_entry_html(
+            r#"<math><iframe src="https://www.youtube.com/embed/abc123"/></math>"#,
+            &mut Vec::new()
+        )
+        .is_ok());
         for prefix in ["<math><math></p>", "<math =x>"] {
             let input = format!("{prefix}{payload}");
             let out = crate::sanitize_entry_html(&input, &mut Vec::new()).unwrap();
