@@ -69,6 +69,12 @@ Click the extension icon and select "Settings" (or right-click the icon and choo
 - Set a custom server URL for self-hosted instances. It must be https (http only for `localhost`), and your browser asks you to allow access to it
 - View and customize keyboard shortcuts
 
+## Connecting to your account
+
+The first save (or one after its token is revoked) opens Lion Reader's connect page. Sign in if asked and click **Connect**: that gives the extension an API token that can only save articles, and the extension then saves the page. Later saves use the token directly, with no new tab. The token appears as "Browser Extension" under Settings → API Tokens, where you can revoke it.
+
+Saving a private Google Doc for the first time opens Lion Reader's save page instead, which asks for permission to read your Google Docs and then saves it.
+
 ## Privacy
 
 - The extension only activates when you explicitly save a page
