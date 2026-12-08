@@ -362,8 +362,8 @@ impl State {
             }
             break;
         }
-        if !reconstructs_before(name) {
-            // Blocks never go inside a formatting element: close it here and
+        if !reconstructs_before(name) && !is_table_part(name) && name != "table" {
+            // Blocks (but not tables, which browsers nest) never go inside a formatting element: close it here and
             // reopen it inside, which is what the adoption agency builds once
             // its end tag arrives (`<b><li>x</b>` is `<b></b><li><b>x</b>`).
             while let Some(top) = self.stack.last() {
@@ -524,7 +524,14 @@ impl State {
         if !matches!(self.pending_formatting.last(), Some(Some(_))) {
             return;
         }
-        if self.stack.last().is_some_and(|f| f.ns != Ns::Html) {
+        // Not in foreign content, and not where only table structure goes
+        // (whitespace there is kept without reconstructing).
+        if self.stack.last().is_some_and(|f| f.ns != Ns::Html)
+            || matches!(
+                self.top_html_name(),
+                Some("table" | "tbody" | "thead" | "tfoot" | "tr" | "colgroup")
+            )
+        {
             return;
         }
         let start = self

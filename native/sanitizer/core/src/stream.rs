@@ -1052,6 +1052,11 @@ mod tests {
             sanitize_streaming("<p><i>a</p><p>b</i>c</p>", Nesting::Browser),
             "<p><i>a</i></p><p><i>b</i>c</p>"
         );
+        // Not into table structure, where only cells may follow.
+        assert_eq!(
+            sanitize_streaming("<a>x<table> <tr><td>y</table></a>", Nesting::Browser),
+            "<a>x<table> <tbody><tr><td>y</td></tr></tbody></table></a>"
+        );
         assert_eq!(
             sanitize_streaming("<ul><li><b>a</li><li>b</b>c</li></ul>", Nesting::Browser),
             "<ul><li><b>a</b></li><li><b>b</b>c</li></ul>"
