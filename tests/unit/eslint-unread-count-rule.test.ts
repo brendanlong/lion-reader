@@ -11,8 +11,7 @@ import { ESLint } from "eslint";
 const eslint = new ESLint();
 const filePath = "src/server/services/planted.ts";
 
-// The first lint loads the repo's config and plugins, which takes seconds:
-// pay that once here rather than in whichever test happens to run first.
+// The first lint loads the repo's config and plugins, which takes seconds.
 beforeAll(() => eslint.lintText("", { filePath }));
 
 /** The rule's messages for `code`, linted as if it lived in src/server/services. */
