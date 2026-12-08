@@ -330,6 +330,7 @@ internal fun EntryScreen(
         }
         current.fullContent?.let { fullContent ->
             ContentVersionButton(
+                current.showsFullContent,
                 fullContent,
                 fetching = articles.isFetchingFullContent(current.id),
                 onSelect = { full ->

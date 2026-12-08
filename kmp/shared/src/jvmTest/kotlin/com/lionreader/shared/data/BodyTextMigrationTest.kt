@@ -50,7 +50,8 @@ class BodyTextMigrationTest {
                 "('b', '<p>Narwhal</p>', 14, 6, 'Narwhal', 2)"
         )
 
-        AppSchema.migrate(driver, 11, AppSchema.version)
+        // Only to 15: 15.sqm makes bodies from before 14.sqm out of date.
+        AppSchema.migrate(driver, 11, 15)
 
         assertEquals("<p>Walrus</p>", db.bodyQueries.content("a").executeAsOne())
         assertEquals(1L, db.bodyQueries.stored("a").executeAsOne().body_version)

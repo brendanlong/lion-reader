@@ -28,20 +28,24 @@ import com.lionreader.shared.data.FullContent
 
 /**
  * The article bar's picker for which version of the article shows, as on the web
- * (`ContentVersionButton.tsx`): the full article fetched from its page, or the feed's content. Its
- * icon is the version on; after a failed fetch, an alert, and the menu says why. [onSelect] is
- * given whether full content was picked; picking it again after a failed fetch calls [onRetry].
+ * (`ContentVersionButton.tsx`): the full article fetched from its page, or the feed's content. It
+ * says which version is on screen ([showsFullContent]), not the subscription's setting, which a
+ * change elsewhere can move ahead of the page. The exception is a failed fetch: full content was
+ * asked for but the feed's shows, so it says Full content with an alert, and the menu says why.
+ * [onSelect] is given whether full content was picked; picking it again after a failed fetch calls
+ * [onRetry].
  */
 @Composable
 internal fun ContentVersionButton(
+    showsFullContent: Boolean,
     fullContent: FullContent,
     fetching: Boolean,
     onSelect: (full: Boolean) -> Unit,
     onRetry: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    val full = fullContent.enabled
-    val error = fullContent.error?.takeIf { full && !fetching }
+    val error = fullContent.error?.takeIf { fullContent.enabled && !showsFullContent && !fetching }
+    val full = showsFullContent || error != null
     val label = versionLabel(full)
     Box {
         IconButton(

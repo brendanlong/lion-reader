@@ -20,9 +20,10 @@ class ContentVersionButtonTest {
 
     private val picked = mutableListOf<String>()
 
-    private fun show(fullContent: FullContent) {
+    private fun show(fullContent: FullContent, showsFullContent: Boolean = fullContent.enabled) {
         composeRule.setContent {
             ContentVersionButton(
+                showsFullContent,
                 fullContent,
                 fetching = false,
                 onSelect = { picked += if (it) "full" else "feed" },
@@ -41,6 +42,20 @@ class ContentVersionButtonTest {
         assertEquals(listOf("full"), picked)
     }
 
+    /** E.g. full content turned off on another device while the full article is open. */
+    @Test
+    fun itShowsTheVersionOnScreenNotTheSetting() {
+        show(
+            FullContent("s", enabled = false, needsFetch = false, error = null),
+            showsFullContent = true,
+        )
+
+        composeRule.onNodeWithContentDescription("Article version: Full content").performClick()
+        composeRule.onNodeWithText("Feed content").performClick()
+
+        assertEquals(listOf("feed"), picked)
+    }
+
     @Test
     fun pickingTheVersionShowingDoesNothing() {
         show(FullContent("s", enabled = true, needsFetch = false, error = null))
@@ -53,7 +68,10 @@ class ContentVersionButtonTest {
 
     @Test
     fun afterAFailedFetchTheMenuSaysWhyAndPickingFullContentRetries() {
-        show(FullContent("s", enabled = true, needsFetch = true, error = "HTTP 404"))
+        show(
+            FullContent("s", enabled = true, needsFetch = true, error = "HTTP 404"),
+            showsFullContent = false,
+        )
 
         composeRule
             .onNodeWithContentDescription("Article version: Full content, couldn't be fetched")
