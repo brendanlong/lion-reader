@@ -19,9 +19,7 @@
 
 import { putSharedFile } from "../src/lib/share-store";
 
-// Service worker global scope - 'self' refers to the service worker context
-// Use 'any' to bypass strict type checking for service worker-specific APIs
-// that aren't fully typed in the standard lib.webworker
+// 'self' is the service worker global scope here.
 const sw = self as unknown as ServiceWorkerGlobalScope & typeof globalThis;
 
 // FetchEvent type for service workers

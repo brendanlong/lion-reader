@@ -36,7 +36,7 @@
     "check:colors": "node scripts/check-raw-colors.mjs",
     "knip": "knip --include files,dependencies,devDependencies,exports",
     "knip:production": "knip -c knip.production.json --production --workspace . --tags=-testonly --include files,exports,types",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p service-worker",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",

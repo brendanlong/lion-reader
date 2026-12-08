@@ -64,8 +64,8 @@ overrides:
   # GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g: until webpack and
   # update-browserslist-db want browserslist >=4.28.7
   browserslist@4: ^4.28.7
-  # GHSA-4x5r-pxfx-6jf8: until eslint-plugin-react-hooks and the Babel
-  # plugins' peer ranges want @babel/core >=7.29.6
+  # GHSA-4x5r-pxfx-6jf8: until eslint-plugin-react-hooks and
+  # @babel/helper-module-transforms' peer range want @babel/core >=7.29.6
   "@babel/core@7": ^7.29.6
   # GHSA-p498-v437-472g: until eslint wants @humanfs/node >=0.16.8
   "@humanfs/node@0": ^0.16.8
