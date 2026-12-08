@@ -5,12 +5,7 @@
 
 import { eq, and, desc, max } from "drizzle-orm";
 import { db, type DbOrTx } from "@/server/db";
-import {
-  oauthClients,
-  oauthAccessTokens,
-  oauthConsentGrants,
-  oauthTokenGrants,
-} from "@/server/db/schema";
+import { oauthClients, oauthConsentGrants, oauthTokenGrants } from "@/server/db/schema";
 import { generateUuidv7 } from "@/lib/uuidv7";
 import { APP_CLIENT_ID, getAppClient } from "./app-client";
 import { cimdClientHost, PINNED_CLIENT_METADATA } from "./cimd";
@@ -62,8 +57,9 @@ export interface UserConsentGrantSummary extends ReturnType<typeof connectedAppD
   /** When consent was last recorded — re-consenting refreshes it. */
   grantedAt: Date;
   /**
-   * Most recent use of an access token for this client. Null once the tokens
-   * that recorded it have been reaped, so "no recent use", not "never used".
+   * Most recent use of a token for this client. Kept until the authorization
+   * lapses, `OAUTH_REFRESH_TOKEN_LIFETIME_DAYS` after its last use at the
+   * earliest, so null means "not used in that long", not "never used".
    */
   lastUsedAt: Date | null;
 }
@@ -85,16 +81,7 @@ export async function listUserConsentGrants(userId: string): Promise<UserConsent
     .where(eq(oauthConsentGrants.userId, userId))
     .orderBy(desc(oauthConsentGrants.updatedAt));
 
-  const lastUsed = await db
-    .select({
-      clientId: oauthAccessTokens.clientId,
-      lastUsedAt: max(oauthAccessTokens.lastUsedAt),
-    })
-    .from(oauthAccessTokens)
-    .where(eq(oauthAccessTokens.userId, userId))
-    .groupBy(oauthAccessTokens.clientId);
-
-  const lastUsedByClient = new Map(lastUsed.map((row) => [row.clientId, row.lastUsedAt]));
+  const lastUsedByClient = await getUserClientsLastUsed(userId);
 
   return grants.map((grant) => {
     // The built-in app client has no oauth_clients row.
@@ -115,6 +102,29 @@ export async function listUserConsentGrants(userId: string): Promise<UserConsent
       lastUsedAt: lastUsedByClient.get(grant.clientId) ?? null,
     };
   });
+}
+
+/**
+ * When each client last used one of the user's tokens, by client id. Clients
+ * with no recorded use are absent.
+ */
+export async function getUserClientsLastUsed(userId: string): Promise<Map<string, Date>> {
+  const rows = await db
+    .select({
+      clientId: oauthTokenGrants.clientId,
+      lastUsedAt: max(oauthTokenGrants.lastUsedAt),
+    })
+    .from(oauthTokenGrants)
+    .where(eq(oauthTokenGrants.userId, userId))
+    .groupBy(oauthTokenGrants.clientId);
+
+  const lastUsed = new Map<string, Date>();
+  for (const row of rows) {
+    if (row.lastUsedAt) {
+      lastUsed.set(row.clientId, row.lastUsedAt);
+    }
+  }
+  return lastUsed;
 }
 
 /**

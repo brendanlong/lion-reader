@@ -21,7 +21,10 @@ import {
   sessions,
   apiTokens,
   entries,
+  oauthAccessTokens,
+  oauthTokenGrants,
 } from "../../src/server/db/schema";
+import { WALLABAG_CLIENT_ID } from "../../src/server/wallabag/client";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { createCaller } from "../../src/server/trpc/root";
 import type { Context } from "../../src/server/trpc/context";
@@ -29,6 +32,7 @@ import { ADMIN_COOKIE_NAME, createAdminSessionToken } from "../../src/server/aut
 import {
   createTestEntryBatch,
   createTestFeed,
+  createTestOAuthTokens,
   createTestSavedSubscription,
   createTestSubscription,
   createTestUser,
@@ -525,6 +529,24 @@ describe("Admin API", () => {
       expect(result.items[0].lastActiveAt!.getTime()).toBe(sessionTime.getTime());
       expect(result.items[0].lastTokenUsedAt).toBeInstanceOf(Date);
       expect(result.items[0].lastTokenUsedAt!.getTime()).toBe(tokenUsedTime.getTime());
+    });
+
+    it("reports OAuth use after its access tokens are reaped", async () => {
+      const caller = createCaller(createAdminContext());
+      const userId = await createTestUser({ emailPrefix: "oauth-user" });
+      await createTestOAuthTokens({ clientId: WALLABAG_CLIENT_ID, userId, scopes: ["mcp"] });
+
+      const usedTime = new Date("2026-05-22T00:00:00Z");
+      await db
+        .update(oauthTokenGrants)
+        .set({ lastUsedAt: usedTime })
+        .where(eq(oauthTokenGrants.userId, userId));
+      await db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.userId, userId));
+
+      const result = await caller.admin.listUsers({ search: "oauth-user" });
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].lastTokenUsedAt?.getTime()).toBe(usedTime.getTime());
     });
 
     it("reports scoped (Google Reader) session activity as token use, not session activity", async () => {

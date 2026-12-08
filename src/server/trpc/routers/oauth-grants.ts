@@ -13,6 +13,7 @@ import { z } from "zod";
 import { createTRPCRouter, confirmedProtectedProcedure as protectedProcedure } from "../trpc";
 import { errors } from "@/server/errors";
 import {
+  getUserClientsLastUsed,
   listUserConsentGrants,
   revokeUserClientTokens,
   revokeUserConsentGrant,
@@ -63,6 +64,16 @@ export const oauthGrantsRouter = createTRPCRouter({
       }
 
       return { success: true };
+    }),
+
+  /**
+   * The Wallabag apps' sign-ins, which have no consent grant to appear in `list`.
+   */
+  getWallabag: protectedProcedure
+    .output(z.object({ lastUsedAt: z.date().nullable() }))
+    .query(async ({ ctx }) => {
+      const lastUsed = await getUserClientsLastUsed(ctx.session.user.id);
+      return { lastUsedAt: lastUsed.get(WALLABAG_CLIENT_ID) ?? null };
     }),
 
   /**

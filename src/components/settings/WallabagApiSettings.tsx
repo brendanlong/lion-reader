@@ -23,6 +23,7 @@ import { MobileIcon } from "@/components/ui/icons";
 import { InlineCode } from "@/components/ui/inline-code";
 import { TextLink } from "@/components/ui/text-link";
 import { ClientLink } from "@/components/ui/client-link";
+import { formatRelativeTime } from "@/lib/format";
 
 export function WallabagApiSettings() {
   const userQuery = trpc.auth.me.useQuery();
@@ -30,8 +31,13 @@ export function WallabagApiSettings() {
 
   const baseUrl = useAppBaseUrl();
 
+  const wallabagQuery = trpc.oauthGrants.getWallabag.useQuery();
+  const lastUsedAt = wallabagQuery.data?.lastUsedAt;
+  const utils = trpc.useUtils();
+
   const revokeMutation = trpc.oauthGrants.revokeWallabag.useMutation({
     onSuccess: () => {
+      utils.oauthGrants.getWallabag.invalidate();
       toast.success("Signed out all Wallabag apps");
     },
     onError: (error) => {
@@ -185,6 +191,11 @@ export function WallabagApiSettings() {
           Disconnect every Wallabag app signed in to your account. Changing your password also does
           this.
         </p>
+        {lastUsedAt && (
+          <p className="ui-text-xs text-muted mt-2">
+            Last used: {formatRelativeTime(new Date(lastUsedAt))}
+          </p>
+        )}
         <Button
           variant="ghost"
           size="sm"

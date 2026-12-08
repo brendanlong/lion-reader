@@ -431,6 +431,8 @@ export const oauthTokenGrants = pgTable(
     scopes: text("scopes").array().notNull(),
     resource: text("resource"), // RFC 8707 audience
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // On the grant, not its tokens: those are reaped within days of expiring.
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   },
   (table) => [
     index("idx_oauth_token_grants_user_client").on(table.userId, table.clientId),
@@ -461,7 +463,6 @@ export const oauthAccessTokens = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   },
   (table) => [
     index("idx_oauth_access_tokens_user").on(table.userId),

@@ -8,7 +8,7 @@ import type { Database } from "@/server/db";
 import type { PlanId } from "@/lib/plans";
 import {
   apiTokens,
-  oauthAccessTokens,
+  oauthTokenGrants,
   oauthAccounts,
   sessions,
   subscriptions,
@@ -116,8 +116,8 @@ export async function listAdminUsers(
   // Subqueries: most recent programmatic (API) access, tracked separately
   // from human session activity. Three sources:
   // - API tokens (extension/integrations) — long-lived, so durable.
-  // - OAuth access tokens (remote MCP) — short-lived and pruned by
-  //   retention, so they only contribute usage from ~the last day.
+  // - OAuth token grants (remote MCP, apps, Wallabag) — durable until the
+  //   authorization's refresh token expires.
   // - Scoped sessions — the Google Reader compat API mints one per login
   //   (scopes IS NOT NULL). A native app polls it in the background, which
   //   isn't real reader activity, so updateLastActiveAt bumps only
@@ -131,9 +131,9 @@ export async function listAdminUsers(
     .from(apiTokens)
     .where(eq(apiTokens.userId, users.id));
   const oauthTokenLastUsedSq = db
-    .select({ max: max(oauthAccessTokens.lastUsedAt).as("max") })
-    .from(oauthAccessTokens)
-    .where(eq(oauthAccessTokens.userId, users.id));
+    .select({ max: max(oauthTokenGrants.lastUsedAt).as("max") })
+    .from(oauthTokenGrants)
+    .where(eq(oauthTokenGrants.userId, users.id));
   const scopedSessionLastActiveSq = db
     .select({ max: max(sessions.lastActiveAt).as("max") })
     .from(sessions)

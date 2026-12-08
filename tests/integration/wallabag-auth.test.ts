@@ -352,6 +352,39 @@ describe("oauthGrants.revokeWallabag", () => {
   });
 });
 
+describe("oauthGrants.getWallabag", () => {
+  it("reports the caller's last Wallabag use until they sign out", async () => {
+    const user = await createUser();
+    const bystander = await createUser();
+    const caller = createCaller(await createAuthContext(user.id));
+    const bystanderCaller = createCaller(await createAuthContext(bystander.id));
+
+    // Another user's Wallabag use and the caller's other apps don't count.
+    await validateAccessToken(await mintToken(bystander.id, [OAUTH_SCOPES.READER_FULL_ACCESS]));
+    const mcp = await createTestOAuthTokens({
+      clientId: "some-mcp-client",
+      userId: user.id,
+      scopes: [OAUTH_SCOPES.MCP],
+    });
+    await validateAccessToken(mcp.accessToken);
+    await expect
+      .poll(async () => (await bystanderCaller.oauthGrants.getWallabag()).lastUsedAt)
+      .toBeInstanceOf(Date);
+    await expect
+      .poll(async () => (await caller.oauthGrants.list())[0]?.lastUsedAt)
+      .toBeInstanceOf(Date);
+    expect(await caller.oauthGrants.getWallabag()).toEqual({ lastUsedAt: null });
+
+    await validateAccessToken(await mintToken(user.id, [OAUTH_SCOPES.READER_FULL_ACCESS]));
+    await expect
+      .poll(async () => (await caller.oauthGrants.getWallabag()).lastUsedAt)
+      .toBeInstanceOf(Date);
+
+    await caller.oauthGrants.revokeWallabag();
+    expect(await caller.oauthGrants.getWallabag()).toEqual({ lastUsedAt: null });
+  });
+});
+
 describe("refresh token revoked without rotation", () => {
   it("is refused without a reuse-detection alarm", async () => {
     const user = await createUser();
