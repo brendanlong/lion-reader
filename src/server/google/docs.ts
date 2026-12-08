@@ -24,6 +24,7 @@
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 import { googleConfig, usageLimitsConfig } from "@/server/config/env";
+import { maxDocumentImageBytes } from "@/server/file/image-budget";
 import { fetchWithSsrfProtection } from "@/server/http/ssrf";
 import {
   ContentTooLargeError,
@@ -67,16 +68,6 @@ const IMAGE_FETCH_TIMEOUT_MS = 30_000;
 
 /** How many of a document's images are fetched at once. */
 const IMAGE_FETCH_CONCURRENCY = 5;
-
-/**
- * A document's images may total this many times the saved-article limit, as
- * a PDF's may: they're held in memory until the article is saved.
- */
-const IMAGE_BUDGET_FACTOR = 2;
-
-function maxImageBytes(): number {
-  return usageLimitsConfig.maxSavedArticleSizeBytes * IMAGE_BUDGET_FACTOR;
-}
 
 /** An error response is only read for its message. */
 const DOCS_API_ERROR_BODY_MAX_BYTES = 64 * 1024;
@@ -1039,7 +1030,7 @@ function convertFootnotes(ctx: ConversionContext): string {
  * other inlined image. An image that can't be fetched keeps its `contentUri`.
  *
  * @throws `CONTENT_TOO_LARGE` if the images total more than
- *   {@link maxImageBytes}: one that doesn't fit fails the document rather than
+ *   {@link maxDocumentImageBytes}: one that doesn't fit fails the document rather than
  *   being left out, as storage refusing an image fails a save
  */
 async function fetchDocumentImages(
@@ -1058,7 +1049,7 @@ async function fetchDocumentImages(
   }
 
   const dataUris = new Map<string, string>();
-  const budget = maxImageBytes();
+  const budget = maxDocumentImageBytes();
   const tooLarge = () => errors.contentTooLarge("The Google Doc's images", budget);
   let total = 0;
   const queue = [...contentUris];

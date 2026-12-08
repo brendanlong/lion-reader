@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 import { usageLimitsConfig } from "@/server/config/env";
+import { maxDocumentImageBytes } from "@/server/file/image-budget";
 import { errors } from "@/server/errors";
 import { stripTitleHeader } from "@/server/html/strip-title-header";
 import { markdownToHtmlAsync } from "@/server/markdown";
@@ -35,12 +36,6 @@ const CONVERSION_DEADLINE_MS = 20_000;
  * 11s on one core).
  */
 const PDF_MAX_PAGES = 1000;
-
-/**
- * The images' total size, as a multiple of the saved-article limit, which also
- * caps the PDF itself. The images in real PDFs total less than the file.
- */
-const PDF_IMAGE_BUDGET_FACTOR = 2;
 
 /**
  * Room in the helper's stdout beyond twice the Markdown and image budgets, for
@@ -299,7 +294,7 @@ const defaultConverter = createPdfConverter({
   deadlineMs: CONVERSION_DEADLINE_MS,
   slot: documentConversionSlot,
   maxPages: PDF_MAX_PAGES,
-  maxImageBytes: usageLimitsConfig.maxSavedArticleSizeBytes * PDF_IMAGE_BUDGET_FACTOR,
+  maxImageBytes: maxDocumentImageBytes(),
 });
 
 /** A PDF as article HTML, with the metadata the helper found. */
