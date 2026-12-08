@@ -563,10 +563,6 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
   const stop = useCallback(() => {
     if (!isSupported) return;
     cancelPendingPlay(playRequestRef);
-    // A load still in flight is abandoned, so end its spinner now rather than
-    // when the stale request returns.
-    loadRequestRef.current++;
-    setIsGenerating(false);
     const player = bufferedPlayer();
     if (player) player.stop();
     else if (!usesBufferedPlayer) narratorRef.current?.stop();
