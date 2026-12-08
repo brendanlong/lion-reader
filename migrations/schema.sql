@@ -805,18 +805,6 @@ CREATE TABLE public.jobs (
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE public.narration_content (
-    id uuid NOT NULL,
-    content_hash text NOT NULL,
-    content_narration text,
-    generated_at timestamp with time zone,
-    error text,
-    error_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    paragraph_map jsonb
-);
-ALTER TABLE ONLY public.narration_content ALTER COLUMN content_narration SET COMPRESSION lz4;
-
 CREATE TABLE public.oauth_access_tokens (
     id uuid NOT NULL,
     token_hash text NOT NULL,
@@ -1052,7 +1040,6 @@ CREATE TABLE public.users (
     last_active_at timestamp with time zone,
     starred_unread_count integer DEFAULT 0 NOT NULL,
     greader_user_id bigint DEFAULT nextval('public.greader_id_seq'::regclass) NOT NULL,
-    narration_model text,
     getting_started_at timestamp with time zone,
     uncategorized_unread_count integer DEFAULT 0 NOT NULL,
     all_unread_count integer DEFAULT 0 NOT NULL,
@@ -1184,12 +1171,6 @@ ALTER TABLE ONLY public.invites
 
 ALTER TABLE ONLY public.jobs
     ADD CONSTRAINT jobs_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.narration_content
-    ADD CONSTRAINT narration_content_content_hash_unique UNIQUE (content_hash);
-
-ALTER TABLE ONLY public.narration_content
-    ADD CONSTRAINT narration_content_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.oauth_access_tokens
     ADD CONSTRAINT oauth_access_tokens_pkey PRIMARY KEY (id);
