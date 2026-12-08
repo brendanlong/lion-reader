@@ -202,17 +202,69 @@ function elementProblems(el: Element): string[] {
 }
 
 /** Everything in `html` a browser would treat as script, an active document, or an opener leak. */
+const RAW_TEXT_ELEMENTS = new Set([
+  "script",
+  "style",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "plaintext",
+  "textarea",
+  "title",
+]);
+
 /**
- * Output is concatenated by feed-reader API clients, so it must end where
- * markup can start: whether an element appended to `html` fails to come out
- * as one (because the output ended inside a tag, comment, CDATA section or
- * raw text).
+ * Output is concatenated by feed-reader API clients, so markup appended to it
+ * must not turn into part of an attribute or a tag, or the raw text of an
+ * element. Swallowed into a comment or into inert text is fine: that can only
+ * hide markup, never create it. Returns where a probe element appended to
+ * `html` ended up, if somewhere that matters.
  */
-export function swallowsWhatFollows(html: string): boolean {
+export function appendedMarkupGoesWrong(html: string): string | null {
   const withProbe = `${html}<form data-probe>`;
-  return [parseAsInnerHtml(withProbe), parseInDocument(withProbe)].some(
-    (root) => ![...elements(root)].some((el) => el.attrs.some((a) => a.name === "data-probe"))
-  );
+  for (const root of [parseAsInnerHtml(withProbe), parseInDocument(withProbe)]) {
+    const els = [...elements(root)];
+    if (els.some((el) => el.attrs.some((a) => a.name === "data-probe"))) continue;
+    for (const el of els) {
+      if (el.attrs.some((a) => a.name.includes("data-probe") || a.value.includes("data-probe"))) {
+        return `inside an attribute of <${el.tagName}>`;
+      }
+      const inRawText = RAW_TEXT_ELEMENTS.has(el.tagName) && el.namespaceURI === HTML_NS;
+      const text = el.childNodes.map((n) => ("value" in n ? n.value : "")).join("");
+      if (inRawText && text.includes("data-probe")) return `inside the raw text of <${el.tagName}>`;
+    }
+  }
+  return null;
+}
+
+/** The text a reader sees, whitespace-collapsed: every text node, in order. */
+function visibleText(root: ParentNode): string {
+  const parts: string[] = [];
+  const stack: Node[] = [...root.childNodes].reverse();
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if ("value" in node && node.nodeName === "#text") parts.push(node.value);
+    if ("childNodes" in node) stack.push(...[...node.childNodes].reverse());
+  }
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * How `before` and `after` would look different to a reader: different text,
+ * or different elements, namespaces or attributes. Textual differences that
+ * render the same (escaping, a dropped comment) are not differences.
+ */
+export function renderedDifference(before: string, after: string): string | null {
+  const [a, b] = [parseAsInnerHtml(before), parseAsInnerHtml(after)];
+  const [ta, tb] = [visibleText(a), visibleText(b)];
+  if (ta !== tb) return `text ${JSON.stringify(ta)} became ${JSON.stringify(tb)}`;
+  const [ea, eb] = [elementShape(a), elementShape(b)];
+  if (ea.length !== eb.length || ea.some((x, i) => x !== eb[i])) {
+    return `elements ${JSON.stringify(ea)} became ${JSON.stringify(eb)}`;
+  }
+  return null;
 }
 
 export function executionVectors(html: string): string[] {

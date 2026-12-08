@@ -13,8 +13,10 @@
 
 Every allow-list or transform change needs a security review, and the property tests named below are the bar — examples are what missed past bypasses.
 
+**A sanitizer difference matters only if it deletes user-visible content or opens a security hole.** Output that differs in text but renders the same (escaping, a dropped comment, a second pass that rewrites bytes but not what a reader sees) is fine; don't add complexity for it.
+
 - **Any new rawtext/RCDATA element (`title`/`xmp`/`noscript`/…) goes in `DROP_WITH_CONTENT`, never the unwrap path**: unwrapping re-emits its contents as live markup (mXSS).
-- **What the pass keeps must tokenize the same regardless of what it deleted around it or which namespace it thinks it's in**, and output never ends mid-tag (API clients append their own markup). `handle_text` explains the bypasses; `output_parses_to_allow_listed_markup_only` / `pipeline_output_parses_to_allow_listed_markup_only` are the tests.
+- **What the pass keeps must tokenize the same regardless of what it deleted around it or which namespace it thinks it's in**, and markup an API client appends to the output must not become part of a tag, an attribute or an element's raw text. Output that ends in a bogus comment or inert text is fine: that can only hide what follows, never create markup. `handle_text` explains the bypasses; `output_parses_to_allow_listed_markup_only` / `pipeline_output_parses_to_allow_listed_markup_only` are the tests.
 - **`drop_disallowed_end_tags` is the sharpest edge**: deleting already-tokenized bytes stays safe only because of what it refuses to cut, and every relaxation so far was a working `<img onerror>` injection. Change its invariants only against `end_tag_drop_never_adds_markup`.
 - **Never soften a native guard to avoid a throw.** The allow-list pass has no partial output, so its failure throws; `sanitize.ts` returns `null` (no body) and logs length + SHA-256, never the body. lol_html's text-content-tag-inside-`<select>` error is the `<select><xmp><script>` mXSS gadget — `strict: false` would trade a blank entry for a bypass.
 - **Any recursive walk over parsed content goes behind the `MAX_DOM_DEPTH` check** (`core/src/limits.rs`), which must stay iterative: a stack overflow kills the process on every read of that entry and `catch_unwind` can't catch it.
