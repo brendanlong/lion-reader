@@ -284,6 +284,11 @@ impl State {
             return;
         };
         self.pop_through(depth);
+        // A table closes an open `<p>` (the start tag already did, but what
+        // went before the table may have closed elements below it since).
+        if let Some(p) = self.top_cache().p {
+            self.pop_through(p);
+        }
         self.out.push_str(&start);
         self.output_pre_fresh = false;
         self.push(LocalName::from("table"), Ns::Html, false);
@@ -459,9 +464,19 @@ impl State {
             }
             self.forget_formatting(&LocalName::from("a"));
         }
-        if matches!(name, "rt" | "rp") && matches!(self.top_html_name(), Some("rt" | "rp")) {
-            let index = self.stack.len() - 1;
-            self.pop_through(index);
+        if matches!(name, "rt" | "rp")
+            && self
+                .nearest(Ns::Html, &LocalName::from("ruby"), self.stack.len())
+                .is_some()
+        {
+            // Generate implied end tags (all but `rtc` for `rt`).
+            while matches!(
+                self.top_html_name(),
+                Some("li" | "dd" | "dt" | "p" | "rb" | "rp" | "rt" | "option" | "optgroup")
+            ) {
+                let index = self.stack.len() - 1;
+                self.pop_through(index);
+            }
         }
         true
     }

@@ -519,7 +519,9 @@ impl State {
         let tag_start = self.out.len();
         if name == *"table" {
             let start = self.out.len();
+            let pre_fresh = self.output_pre_fresh;
             self.emit_start(ns, &tag);
+            self.output_pre_fresh = pre_fresh;
             let tag = self.out.split_off(start).into();
             self.defer_table(tag);
             return TokenSinkResult::Continue;
@@ -566,11 +568,17 @@ impl State {
                 return;
             }
             // An end tag for an element we emitted closes the dropped region
-            // too, so one unclosed `<option>` can't swallow the rest.
-            if self.end_tag_target(name, index).is_none() {
+            // too, so one unclosed `<option>` can't swallow the rest; so does
+            // a deferred table's, which isn't on the stack yet.
+            let ends_deferred_table = self.deferred_table.is_some() && name == "table";
+            if self.end_tag_target(name, index).is_none() && !ends_deferred_table {
                 return;
             }
             self.pop_through(index);
+        }
+        if matches!(&**name, "p" | "br") && matches!(self.context(None), Context::Foreign(_)) {
+            // In foreign content these end tags break out to HTML.
+            self.pop_foreign();
         }
         self.forget_formatting(name);
         if name == "table" && self.close_deferred_table() {
@@ -578,6 +586,15 @@ impl State {
         }
         let top = self.stack.len();
         if let Some(target) = self.end_tag_target(name, top) {
+            // A table waiting for its first row bounds the scope of what was
+            // open before it, so a browser ignores end tags for those.
+            if self
+                .deferred_table
+                .as_ref()
+                .is_some_and(|(depth, _)| target < *depth)
+            {
+                return;
+            }
             self.explicit_close = Some(target);
             self.closing_explicitly = true;
             self.pop_through(target);
@@ -610,8 +627,12 @@ impl State {
                 let name: &str = &tag.name;
                 let another_container =
                     name == "mjx-container" && tag.kind == TagKind::StartTag && capture.open;
-                let outside_math = capture.assistive == 0 && capture.math == 0;
-                if (outside_math && !name.starts_with("mjx-")) || another_container {
+                // MathJax puts `<a>` (for `\href`) inside `mjx-math`, and any
+                // MathML in its assistive copy.
+                let expected = name.starts_with("mjx-")
+                    || capture.assistive > 0
+                    || (capture.math > 0 && name == "a");
+                if !expected || another_container {
                     let mut rest = String::new();
                     write_raw_tag(&tag, &mut rest);
                     self.injection = self.finish_mathjax(true, &rest);
@@ -638,7 +659,7 @@ impl State {
                         } else {
                             capture.math = capture.math.saturating_sub(1);
                         }
-                        if capture.assistive == 0 {
+                        if capture.assistive == 0 && capture.math == 0 {
                             capture.recover_from = capture.html.len();
                         }
                     }
@@ -2172,6 +2193,11 @@ mod tests {
         assert!(out.ends_with("</math> B"), "{out}");
         // An unclosed container at the end of input keeps its math, however
         // the input ends.
+        // Nor does an unclosed container lose what it absorbed.
+        let out = sanitize(&format!(
+            "<mjx-container><mjx-math>{x}<p>A</p></mjx-assistive-mml><p>B</p>"
+        ));
+        assert!(out.contains('A') && out.contains('B'), "{out}");
         for tail in ["<!-- truncated", "<b", r#"<mjx-x title="abc"#] {
             let out = sanitize(&format!(
                 "<p>a<mjx-container><mjx-math>{x}</mjx-math>{tail}"
@@ -2193,6 +2219,37 @@ mod tests {
             assert_eq!(sanitize(&once), once, "{input}");
             assert!(!once.contains("<li><li>"), "{once}");
         }
+    }
+
+    #[test]
+    fn a_table_waiting_for_its_first_row_is_kept() {
+        // Its end tag ends a dropped region inside it.
+        assert_eq!(
+            sanitize("<table><select></table><p>visible</p>"),
+            "<table></table><p>visible</p>"
+        );
+        // A browser ignores end tags for what was open before the table.
+        assert_eq!(
+            sanitize("<b><table>x</b><tr><td>y</table>"),
+            "<b>x<table><tbody><tr><td>y</td></tr></tbody></table></b>"
+        );
+        // A table never opens inside a `<p>`.
+        let out = sanitize("<p><a href=x><math><mi><table><a href=y>z<tr><td>c</table>after");
+        assert_eq!(sanitize(&out), out);
+        // Nor does deferring it lose a `<pre>`'s leading blank line (parsing
+        // drops the first of these newlines).
+        assert!(
+            sanitize("<pre><table>\n\nfoo<tr><td>c</table></pre>").starts_with("<pre>\n\n\nfoo")
+        );
+    }
+
+    #[test]
+    fn foreign_content_ends_where_a_browser_ends_it() {
+        assert_eq!(sanitize("<svg></p>visible"), "<svg></svg>visible");
+        assert_eq!(
+            sanitize("<ruby><li><rt>x</rt></ruby>"),
+            "<ruby><li></li><rt>x</rt></ruby>"
+        );
     }
 
     #[test]
