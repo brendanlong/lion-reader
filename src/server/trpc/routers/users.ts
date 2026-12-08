@@ -388,6 +388,7 @@ export const usersRouter = createTRPCRouter({
         limits: z.object({
           maxSubscriptions: z.number().nullable(),
           maxIngestAddresses: z.number().nullable(),
+          maxCollectionEntries: z.number(),
           serverKeyRouting: z.enum(["cheapest", "fastest"]),
           speechPriority: z.enum(["high", "low"]),
           quotas: z.record(

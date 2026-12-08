@@ -305,8 +305,9 @@ export async function addEntriesToCollection(
         .select({ count: sql<number>`count(*)::int` })
         .from(subscriptionEntries)
         .where(eq(subscriptionEntries.subscriptionId, subscriptionId));
-      if (count > MAX_COLLECTION_ENTRIES) {
-        throw errors.validation(`A collection can hold at most ${MAX_COLLECTION_ENTRIES} articles`);
+      const { maxCollectionEntries } = await getUserPlanLimits(tx, userId);
+      if (count > maxCollectionEntries) {
+        throw errors.validation(`A collection can hold at most ${maxCollectionEntries} articles`);
       }
     }
     await touchUserEntries(
