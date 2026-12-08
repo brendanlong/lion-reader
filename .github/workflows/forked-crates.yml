@@ -1,6 +1,6 @@
 # Weekly: has upstream released past a crate we pin to a fork? See
-# scripts/check-forked-crates.sh (#2455). A failed scheduled run emails the
-# repo owner.
+# scripts/check-forked-crates.sh (#2455). A failed scheduled run emails
+# whoever last edited the schedule.
 name: Forked crates
 
 on:
@@ -14,6 +14,7 @@ permissions:
 jobs:
   upstream-releases:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
