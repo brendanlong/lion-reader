@@ -456,8 +456,9 @@
   --warning-banner: #b45309; /* amber-700 - AA with white (5.0:1), grays dark on e-ink */
   --warning-banner-foreground: #ffffff;
 
-  --star: #b45309; /* amber-700 - a filled star grays to a dark-mid tone, distinct from an unstarred outline */
-  --star-hover: #92400e; /* amber-800 */
+  /* Ink, like every other "on" icon: the fill is what tells a starred star from an unstarred outline. */
+  --star: var(--epaper-ink);
+  --star-hover: var(--epaper-ink);
 
   /* Two text tones, not three: e-ink can't render a faint gray, and the ramp's
      light level fails AA as text — so `faint` folds into `muted`, the way
