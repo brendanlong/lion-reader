@@ -59,11 +59,14 @@ describe("server span IP stripping", () => {
 describe("server request URL redaction", () => {
   // Some Google Reader clients put credentials in the URL even on a POST
   // (FeedMe sends `Email` and `Passwd` on the ClientLogin URL).
-  async function sentRequestFor(url: string): Promise<string> {
+  async function sentRequestFor(
+    url: string,
+    headers: Record<string, string> = {}
+  ): Promise<string> {
     const sent = initForTest();
     const query = url.split("?")[1];
     Sentry.getIsolationScope().setSDKProcessingMetadata({
-      normalizedRequest: { method: "POST", url, query_string: query },
+      normalizedRequest: { method: "POST", url, query_string: query, headers },
     });
     Sentry.captureException(new Error("boom"));
     await Sentry.flush();
@@ -81,6 +84,18 @@ describe("server request URL redaction", () => {
     for (const secret of ["me%40x.test", "hunter2", "s3cr3t", "gr-token"]) {
       expect(payload).not.toContain(secret);
     }
+  });
+
+  it("filters secrets carried in a tRPC query input and the Referer", async () => {
+    const input = encodeURIComponent(JSON.stringify({ 0: { inviteToken: "invite-secret" } }));
+    const payload = await sentRequestFor(
+      `https://x.test/api/trpc/auth.googleAuthUrl?batch=1&input=${input}`,
+      { referer: "https://x.test/reset-password?token=reset-secret" }
+    );
+
+    expect(payload).toContain("/api/trpc/auth.googleAuthUrl?batch=1&input=");
+    expect(payload).not.toContain("invite-secret");
+    expect(payload).not.toContain("reset-secret");
   });
 
   it("keeps the lowercase Google Reader t and params merely ending in T", async () => {

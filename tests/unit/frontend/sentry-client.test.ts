@@ -46,10 +46,17 @@ describe("browser URL secret scrubbing", () => {
     const sent = initForTest();
 
     await fetch("/api/trpc/entries.list?code=fetch-secret&batch=1");
+    const input = encodeURIComponent(JSON.stringify({ 0: { inviteToken: "trpc-secret" } }));
+    await fetch(`/api/trpc/auth.googleAuthUrl?batch=1&input=${input}`);
     const loginUrl = `/login?redirect=${encodeURIComponent("/verify-email?token=verify-secret")}`;
     Sentry.captureRouterTransitionStart(loginUrl, "push");
     history.pushState(null, "", loginUrl);
     history.pushState(null, "", "/register?invite=invite-secret");
+    history.pushState(
+      null,
+      "",
+      `/save?url=${encodeURIComponent("https://feeds.test/rss?key=k&user=feed-secret")}`
+    );
     history.pushState(null, "", "/oauth/app-callback?code=app-code-secret&state=s1");
     Sentry.captureException(new Error("boom"));
     Sentry.getActiveSpan()?.end();
@@ -64,6 +71,7 @@ describe("browser URL secret scrubbing", () => {
       "/reset-password?token=",
       "step=2",
       "batch=1",
+      "/save?url=",
       "/login?redirect=",
       "/oauth/app-callback?code=",
       "state=s1",
@@ -75,6 +83,8 @@ describe("browser URL secret scrubbing", () => {
       "fetch-secret",
       "verify-secret",
       "invite-secret",
+      "trpc-secret",
+      "feed-secret",
       "app-code-secret",
     ]) {
       expect(payload).not.toContain(secret);
