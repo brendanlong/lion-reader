@@ -176,16 +176,16 @@ export async function lockUserEntryRows(
 }
 
 /**
- * `locked`, a CTE locking the user's rows for these entries sorted by entry id,
- * for a statement updating several of them to join first, so it takes its
- * locks in that order (see {@link lockUserEntryRows}) without a separate
- * round trip: the statement only ever locks a row this CTE has already
- * emitted, and it emits them in id order.
+ * `locked`, a CTE locking the user's `user_entries` rows that `rows` picks,
+ * sorted by entry id, for a statement updating several of them to join first,
+ * so it takes its locks in that order (see {@link lockUserEntryRows}) without a
+ * separate round trip: the statement only ever locks a row this CTE has
+ * already emitted, and it emits them in id order.
  *
  * `rows` is the entry ids, or a condition on `user_entries` (referenced by its
- * unaliased table name) picking them. A row another transaction changed while
- * this one waited for its lock is re-checked against the condition at its
- * latest version and skipped if it no longer matches.
+ * unaliased table name). A row another transaction changed while this one
+ * waited for its lock is skipped if its latest version no longer matches the
+ * condition (subqueries on other tables keep the statement's snapshot).
  */
 export function lockedUserEntriesCte(userId: string, rows: string[] | SQL): SQL {
   return sql`locked AS MATERIALIZED (
@@ -424,11 +424,8 @@ export async function markAllEntriesRead(
     );
   }
 
-  // Lock the matching rows in entry id order before updating them, as the lock
-  // order in src/server/CLAUDE.md requires: a plain `UPDATE ... WHERE` locks
-  // them in plan order and deadlocks against an overlapping batch write that
-  // locks them in id order (#2231). The CTE re-checks the conditions on any row
-  // it had to wait for, so the UPDATE only joins the rows it locked.
+  // Lock the matching rows in id order first (#2231). The CTE re-checks the
+  // conditions on any row it had to wait for, so the UPDATE only joins it.
   const updatedAt = new Date();
   const result = await db.execute<{ entry_id: string }>(sql`
     WITH ${lockedUserEntriesCte(params.userId, and(...conditions)!)}
