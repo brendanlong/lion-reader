@@ -268,6 +268,28 @@ impl State {
         }
     }
 
+    /// Whether the current node is a table whose start tag isn't written yet
+    /// and the next thing isn't table structure, which then goes before the
+    /// table, as a browser foster-parents it. Table structure writes the
+    /// start tag. Content after the first row goes into an implied cell instead
+    /// (it's too late to put it before the table).
+    fn foster_before_table(&mut self, table_part: bool) -> bool {
+        let Some(top) = self.stack.last_mut() else {
+            return false;
+        };
+        if top.unwritten.is_none() {
+            return false;
+        }
+        if !table_part {
+            return true;
+        }
+        if let Some(start) = top.unwritten.take() {
+            self.out.push_str(&start);
+            self.output_pre_fresh = false;
+        }
+        false
+    }
+
     fn push_implied(&mut self, name: &str) {
         self.emit_raw_start(name, &[]);
         self.push(LocalName::from(name), Ns::Html, false);
@@ -296,6 +318,9 @@ impl State {
     /// would ignore the tag (a table part outside any table).
     pub(crate) fn place_html_start(&mut self, name: &str) -> bool {
         loop {
+            if self.foster_before_table(is_table_part(name) || name == "table") {
+                break;
+            }
             match self.top_html_name() {
                 Some("table" | "tbody" | "thead" | "tfoot" | "tr") => {
                     let top = self.top_html_name().unwrap_or_default().to_string();
@@ -351,13 +376,15 @@ impl State {
                 _ => {}
             }
             if is_table_part(name) {
-                match self.top_cache().cell_or_caption {
-                    Some(cell) => {
-                        self.pop_through(cell);
-                        continue;
-                    }
-                    None => return false,
+                let cache = self.top_cache();
+                match (cache.cell_or_caption, cache.table) {
+                    (Some(cell), _) => self.pop_through(cell),
+                    // Content put before the table (foster-parented) is still
+                    // open; table structure closes it, as in a browser.
+                    (None, Some(table)) => self.pop_through(table + 1),
+                    (None, None) => return false,
                 }
+                continue;
             }
             break;
         }
@@ -407,6 +434,9 @@ impl State {
     /// Make room for text; false when it can't go anywhere.
     pub(crate) fn place_text(&mut self, text: &str) -> bool {
         loop {
+            if self.foster_before_table(false) {
+                return true;
+            }
             match self.top_html_name() {
                 Some("table" | "tbody" | "thead" | "tfoot" | "tr") => {
                     if is_html_whitespace(text) {
@@ -515,10 +545,10 @@ impl State {
         // Not in foreign content, and not where only table structure goes
         // (whitespace there is kept without reconstructing).
         if self.stack.last().is_some_and(|f| f.ns != Ns::Html)
-            || matches!(
+            || (matches!(
                 self.top_html_name(),
                 Some("table" | "tbody" | "thead" | "tfoot" | "tr" | "colgroup")
-            )
+            ) && self.stack.last().is_some_and(|f| f.unwritten.is_none()))
         {
             return;
         }

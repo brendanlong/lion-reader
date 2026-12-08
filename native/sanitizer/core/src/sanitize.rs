@@ -73,6 +73,9 @@ pub(crate) struct Frame {
     /// For an HTML formatting element: the start tag we wrote, to reopen it
     /// where the browser would reconstruct it.
     pub start_tag: Option<Box<str>>,
+    /// A `<table>` start tag not written yet: content before the first row
+    /// goes before the table, where a browser foster-parents it.
+    pub unwritten: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -514,6 +517,11 @@ impl State {
                 if let Some(frame) = self.stack.last_mut() {
                     frame.start_tag = Some(written);
                 }
+            } else if name == *"table" {
+                let start = self.out.split_off(tag_start).into();
+                if let Some(frame) = self.stack.last_mut() {
+                    frame.unwritten = Some(start);
+                }
             }
             if name == *"pre" {
                 self.input_after_pre = true;
@@ -670,6 +678,7 @@ impl State {
             dropped,
             cache,
             start_tag: None,
+            unwritten: None,
         });
     }
 
@@ -685,6 +694,9 @@ impl State {
                 self.dropped_open.clear();
                 self.dropped_counts.clear();
             } else {
+                if let Some(start) = &frame.unwritten {
+                    self.out.push_str(start);
+                }
                 self.emit_end(frame.ns, &frame.name);
             }
             let explicit = self.explicit_close == Some(self.stack.len());
@@ -2056,11 +2068,31 @@ mod tests {
         // Not into table structure, where only cells may follow.
         assert_eq!(
             sanitize("<a>x<table> <tr><td>y</table></a>"),
-            "<a>x<table> <tbody><tr><td>y</td></tr></tbody></table></a>"
+            "<a>x <table><tbody><tr><td>y</td></tr></tbody></table></a>"
         );
         assert_eq!(
             sanitize("<ul><li><b>a</li><li>b</b>c</li></ul>"),
             "<ul><li><b>a</b></li><li><b>b</b>c</li></ul>"
+        );
+    }
+
+    #[test]
+    fn content_before_a_tables_first_row_goes_before_the_table() {
+        // Where a browser foster-parents it (narration numbers it there too).
+        assert_eq!(
+            sanitize("<table><div>Hoisted</div><tr><td>A</td></tr></table>"),
+            "<div>Hoisted</div><table><tbody><tr><td>A</td></tr></tbody></table>"
+        );
+        assert_eq!(sanitize("<table>x</table>"), "x<table></table>");
+        // Table structure closes what went before the table.
+        assert_eq!(
+            sanitize("<table><p>a<tr><td>b</table>"),
+            "<p>a</p><table><tbody><tr><td>b</td></tr></tbody></table>"
+        );
+        // After a row it's too late: it gets a cell of its own.
+        assert_eq!(
+            sanitize("<table><tr><td>A</td></tr>x</table>"),
+            "<table><tbody><tr><td>A</td></tr><tr><td>x</td></tr></tbody></table>"
         );
     }
 
