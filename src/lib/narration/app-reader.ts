@@ -16,6 +16,7 @@
  * @module narration/app-reader
  */
 
+import { autoScrollBlock } from "./auto-scroll";
 import { narrationTargets } from "./block-elements";
 import {
   narrationParagraphForElement,
@@ -104,10 +105,8 @@ window.lionNarration = {
     if (!target) return;
     target.classList.add(HIGHLIGHT_CLASS);
     if (!scroll) return;
-    const box = target.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > window.innerHeight) {
-      target.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "instant" });
-    }
+    const block = autoScrollBlock(target.getBoundingClientRect(), 0, window.innerHeight);
+    if (block) target.scrollIntoView({ block, behavior: smooth ? "smooth" : "instant" });
   },
 
   selectedParagraph() {

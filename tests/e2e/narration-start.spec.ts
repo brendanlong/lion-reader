@@ -18,9 +18,12 @@ import * as schema from "../../src/server/db/schema";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 
 const PARAGRAPHS = 80;
-const CONTENT = Array.from(
-  { length: PARAGRAPHS },
-  (_, i) => `<p>Paragraph ${i} says something.</p>`
+/** Taller than the screen. */
+const LONG_PARAGRAPH = 60;
+const CONTENT = Array.from({ length: PARAGRAPHS }, (_, i) =>
+  i === LONG_PARAGRAPH
+    ? `<p>Paragraph ${i} goes on. ${"And on. ".repeat(600)}</p>`
+    : `<p>Paragraph ${i} says something.</p>`
 ).join("");
 
 test.afterAll(async () => {
@@ -54,16 +57,23 @@ async function openLongArticle(page: Page, baseURL: string) {
   await expect(page.getByText("Paragraph 0 says something.")).toBeVisible();
 }
 
+/**
+ * Where `text`'s paragraph starts relative to the top of the reader, after
+ * scrolling it there by `scrollTo` when given.
+ */
+async function paragraphTop(page: Page, text: string, scrollTo?: number): Promise<number> {
+  return page.getByText(text).evaluate((el, scrollTo) => {
+    let scroller = el.parentElement!;
+    while (getComputedStyle(scroller).overflowY !== "auto") scroller = scroller.parentElement!;
+    const top = () => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (scrollTo !== undefined) scroller.scrollBy(0, top() - scrollTo);
+    return top();
+  }, scrollTo);
+}
+
 /** Scrolls the reader so `paragraph` starts just below its top edge. */
 async function scrollToParagraph(page: Page, paragraph: number) {
-  await page.getByText(`Paragraph ${paragraph} says something.`).evaluate((el) => {
-    el.scrollIntoView({ block: "start" });
-    let scroller = el.parentElement;
-    while (scroller && getComputedStyle(scroller).overflowY !== "auto") {
-      scroller = scroller.parentElement;
-    }
-    scroller?.scrollBy(0, -5);
-  });
+  await paragraphTop(page, `Paragraph ${paragraph} says something.`, 5);
 }
 
 /**
@@ -96,4 +106,18 @@ test("Listen starts from the first paragraph on screen, and stays there", async 
   await press(page, "Resume");
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   expect(await spoken(page)).not.toContain("Paragraph 0 says something.");
+});
+
+test("Listen in a paragraph taller than the screen starts it, scrolled to its top", async ({
+  page,
+  baseURL,
+}) => {
+  await openLongArticle(page, baseURL!);
+  const long = `Paragraph ${LONG_PARAGRAPH} goes on.`;
+  await paragraphTop(page, long, -300);
+
+  await press(page, "Listen");
+
+  await expect.poll(() => spoken(page)).toEqual([expect.stringMatching(new RegExp(`^${long}`))]);
+  await expect.poll(() => paragraphTop(page, long)).toBeCloseTo(0, 0);
 });

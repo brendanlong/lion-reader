@@ -27,6 +27,7 @@ import {
 } from "./useNarrationTypes";
 import { useNarrationSettings } from "@/lib/narration/settings";
 import { firstVisibleElement, seekTargetElement } from "@/lib/narration/seek-target";
+import { autoScrollBlock } from "@/lib/narration/auto-scroll";
 import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import { NEXT_ARTICLE, NO_MORE_ARTICLES } from "@/lib/narration/paragraph-map";
 import { processHtmlForHighlighting } from "@/lib/narration/client-paragraph-ids";
@@ -231,14 +232,9 @@ export function useEntryNarration({
 
     if (!element) return;
 
-    const rect = element.getBoundingClientRect();
     const view = readerView();
-    if (rect.top < view.top || rect.bottom > view.bottom) {
-      element.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-    }
+    const block = autoScrollBlock(element.getBoundingClientRect(), view.top, view.bottom);
+    if (block) element.scrollIntoView({ behavior: "smooth", block });
   }, [
     contentRef,
     readerView,
