@@ -36,3 +36,15 @@ lto = "thin"
 # on CI to tell linear from quadratic. Costs ~20s on a cold build.
 [profile.dev.package."*"]
 opt-level = 3
+
+# html5ever 0.40.1 plus two fixes for quadratic time, until they're released
+# upstream: a set-based duplicate-attribute check on long tags, and escaping
+# that doesn't rescan for markup characters after every `&`. The sanitizer's
+# SVG/MathJax passes and Readability (via dom_query) both parse with it.
+# Its workspace siblings (same versions as the releases) come from the same
+# commit, so there is one copy of their types.
+[patch.crates-io]
+html5ever = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
+markup5ever = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
+tendril = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
+web_atoms = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }

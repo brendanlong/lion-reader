@@ -935,8 +935,7 @@ checksum = "c9356095b4b41197bba32173600e1582792cda618f65d12f68e2e77d273413c5"
 [[package]]
 name = "html5ever"
 version = "0.40.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130"
+source = "git+https://github.com/brendanlong/html5ever?rev=b7e81201d2b17595c7a81504374ca79c637168b6#b7e81201d2b17595c7a81504374ca79c637168b6"
 dependencies = [
  "log",
  "markup5ever",
@@ -1368,9 +1367,8 @@ dependencies = [
 
 [[package]]
 name = "markup5ever"
-version = "0.40.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ab3dc68ac4a0f5719e560136778c1ee716e296030d75dbd4484e37e39e3a842"
+version = "0.40.1"
+source = "git+https://github.com/brendanlong/html5ever?rev=b7e81201d2b17595c7a81504374ca79c637168b6#b7e81201d2b17595c7a81504374ca79c637168b6"
 dependencies = [
  "log",
  "tendril",
@@ -2247,8 +2245,7 @@ dependencies = [
 [[package]]
 name = "tendril"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
+source = "git+https://github.com/brendanlong/html5ever?rev=b7e81201d2b17595c7a81504374ca79c637168b6#b7e81201d2b17595c7a81504374ca79c637168b6"
 dependencies = [
  "new_debug_unreachable",
 ]
@@ -2455,8 +2452,7 @@ dependencies = [
 [[package]]
 name = "web_atoms"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7572660c8890448ba236b7376f27e389c6a7e1c70195622faced601f855c0ada"
+source = "git+https://github.com/brendanlong/html5ever?rev=b7e81201d2b17595c7a81504374ca79c637168b6#b7e81201d2b17595c7a81504374ca79c637168b6"
 dependencies = [
  "phf 0.14.0",
  "phf_codegen 0.14.0",

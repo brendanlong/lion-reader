@@ -17,6 +17,24 @@ describe("cleanContent", () => {
   });
 });
 
+describe("cleanContent on long runs html5ever handled quadratically", () => {
+  // Each took tens of seconds at this size: escaping rescanned the rest of a
+  // text node after every `&` or U+0080–U+00BF character, and each attribute
+  // was checked against every earlier one on its tag.
+  it.each([
+    ["ampersands", "<p>" + "a&amp;".repeat(200_000) + "</p>"],
+    ["middle dots", "<p>" + "a\u00b7".repeat(300_000) + "</p>"],
+    [
+      "attributes on one tag",
+      "<p " + Array.from({ length: 100_000 }, (_, i) => `a${i}=1`).join(" ") + ">x</p>",
+    ],
+  ])("%s", (_, html) => {
+    const start = performance.now();
+    cleanContent(html);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
 describe("extractBaseHref", () => {
   it("stays linear on repeated unclosed <base fragments", () => {
     // `[^>]*` here took ~1.5s on this 120 KB input (quadratic).
