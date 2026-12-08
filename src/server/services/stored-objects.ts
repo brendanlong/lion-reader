@@ -12,7 +12,7 @@
  * nobody has their URLs.
  */
 
-import { createHash } from "node:crypto";
+import { describeImage } from "@lion-reader/sanitizer";
 import type { DbOrTx } from "@/server/db";
 import { createJobs, DELETION_JOB_ENTRIES } from "@/server/jobs/queue";
 import {
@@ -31,19 +31,20 @@ export function entryObjectsPrefix(userId: string, entryId: string): string {
 }
 
 /**
- * Stores an image for an entry, returning its public URL. The key ends in the
- * image's hash, so storing the same image for the entry again (a retry) is
- * one object; the entry's id in it keeps the URL unguessable, since the
- * bucket is public, and lets deleting the entry delete its images.
+ * Stores an image under an entry's objects prefix, returning its public URL,
+ * or null if its bytes aren't a raster image we store, whatever its source
+ * said it was. Its name and content type come from the bytes
+ * (`describeImage`), the same name the write-time pass points an inlined
+ * image's `<img>` at: the image's hash, so storing it for the entry again (a
+ * retry) is one object. The entry's id in the prefix keeps the URL
+ * unguessable, since the bucket is public, and lets deleting the entry delete
+ * its images.
  */
-export async function storeEntryImage(
-  userId: string,
-  entryId: string,
-  image: { data: Buffer; mediaType: string; extension: string }
-): Promise<string> {
-  const hash = createHash("sha256").update(image.data).digest("hex");
-  const key = `${entryObjectsPrefix(userId, entryId)}${hash}${image.extension}`;
-  await uploadObject(key, image.data, image.mediaType);
+export async function storeEntryImage(objectsPrefix: string, data: Buffer): Promise<string | null> {
+  const image = describeImage(data);
+  if (image === null) return null;
+  const key = `${objectsPrefix}${image.name}`;
+  await uploadObject(key, data, image.contentType);
   const url = getPublicObjectUrl(key);
   if (url === null) throw new Error("Object storage has no public URL");
   return url;

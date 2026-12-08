@@ -4,7 +4,6 @@
  * account deletes them through a `delete_stored_objects` job.
  */
 
-import { createHash } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../src/server/db";
@@ -24,6 +23,7 @@ import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { getAppErrorCode } from "../../src/server/errors";
 import { getJobPayload } from "../../src/server/jobs/queue";
 import { getPublicObjectUrl } from "../../src/server/storage/s3";
+import { rewriteContentUrls } from "../../src/server/feed/content-cleaner";
 import { handleDeleteStoredObjects } from "../../src/server/jobs/handlers/delete-stored-objects";
 import { buildEpub, chapterXhtml } from "../utils/epub";
 import { useFakeS3, type FakeS3 } from "../utils/fake-s3";
@@ -120,19 +120,56 @@ describe("ebook images in storage", () => {
     }
   });
 
-  it("keys an image by its hash, so storing it for the entry again is one object", async () => {
+  it("names an image as the write-time pass does, so storing it again is one object", async () => {
+    const prefix = entryObjectsPrefix(generateUuidv7(), generateUuidv7());
+    // Long enough that the pass moves it out (a short data: URI stays inline).
+    const png = Buffer.concat([PNG, Buffer.alloc(256)]);
+
+    const url = await storeEntryImage(prefix, png);
+    const again = await storeEntryImage(prefix, png);
+    const { html } = rewriteContentUrls(
+      `<img src="data:image/png;base64,${png.toString("base64")}">`,
+      null,
+      { imageUrlPrefix: getPublicObjectUrl(prefix)! }
+    );
+
+    expect(again).toBe(url);
+    expect(keysUnder(prefix)).toHaveLength(1);
+    expect(html).toBe(`<img src="${url}">`);
+  });
+
+  it("stores an image as the type its bytes show, whatever the book declares", async () => {
     const userId = await createTestUser({ emailPrefix: "ebook-images" });
     createdUserIds.push(userId);
-    const entryId = generateUuidv7();
-    const image = { data: PNG, mediaType: "image/png", extension: ".png" };
+    const jpeg = Buffer.concat([Buffer.from("ffd8ffe0", "hex"), Buffer.alloc(64)]);
+    const book = buildEpub({
+      title: "Mislabeled",
+      spine: [
+        {
+          path: "one.xhtml",
+          xhtml: chapterXhtml('<h1>One</h1><p><img src="photo.png"/><img src="page.png"/></p>'),
+        },
+      ],
+      files: {
+        "OEBPS/photo.png": jpeg,
+        "OEBPS/page.png": "<html><script>alert(1)</script></html>",
+      },
+      manifest: { "photo.png": "image/png", "page.png": "image/png" },
+    });
 
-    const first = await storeEntryImage(userId, entryId, image);
-    const again = await storeEntryImage(userId, entryId, image);
+    const { entryIds } = await importEbook(db, userId, {
+      content: book.toString("base64"),
+      filename: "mislabeled.epub",
+    });
 
-    expect(again).toBe(first);
-    expect(keysUnder(entryObjectsPrefix(userId, entryId))).toEqual([
-      `${entryObjectsPrefix(userId, entryId)}${createHash("sha256").update(PNG).digest("hex")}.png`,
-    ]);
+    // The JPEG is stored as one; what isn't an image isn't stored at all.
+    const keys = keysUnder(entryObjectsPrefix(userId, entryIds[0]));
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/\.jpg$/);
+    expect(s3.objects.get(`${BUCKET}/${keys[0]}`)).toEqual({
+      body: jpeg,
+      contentType: "image/jpeg",
+    });
   });
 
   it("stores nothing again when the same book is imported twice", async () => {

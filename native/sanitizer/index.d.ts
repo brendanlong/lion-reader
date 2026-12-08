@@ -66,6 +66,19 @@ export interface ExtractedImage {
   data: Buffer;
 }
 
+/** An image's stored name and content type, from its bytes. */
+export interface DescribedImage {
+  name: string;
+  contentType: string;
+}
+
+/**
+ * See `describe_image` in `core/src/absolutize.rs`: the name an inlined image
+ * moved out by `absolutizeUrls` is stored under, or null if `data` isn't a
+ * raster image we store.
+ */
+export function describeImage(data: Buffer): DescribedImage | null;
+
 export interface AbsolutizeOutput {
   html: string;
   images: ExtractedImage[];

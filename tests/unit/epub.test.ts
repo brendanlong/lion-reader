@@ -20,10 +20,10 @@ interface ReadChapter {
   html: string;
 }
 
-/** A store that names each image it's given `https://bucket.test/{n}{extension}`. */
+/** A store that names each image it's given `https://bucket.test/{n}.png`. */
 function testStore(): ImageStore {
   let stored = 0;
-  return async (image) => `https://bucket.test/${++stored}${image.extension}`;
+  return async () => `https://bucket.test/${++stored}.png`;
 }
 
 /** An SVG of about `bytes`, which chapters inline. */
@@ -256,8 +256,8 @@ describe("openEpub", () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     const stored: string[] = [];
     const store: ImageStore = async (image) => {
-      stored.push(`${image.mediaType} ${image.extension} ${image.data.toString("hex")}`);
-      return `https://bucket.test/${stored.length}${image.extension}`;
+      stored.push(`${image.mediaType} ${image.data.toString("hex")}`);
+      return `https://bucket.test/${stored.length}.png`;
     };
     const chapters = await readChapters(
       buildEpub({
@@ -277,14 +277,26 @@ describe("openEpub", () => {
     );
 
     expect(stored).toEqual([
-      `image/png .png ${PNG.toString("hex")}`,
-      `image/png .png ${PNG.toString("hex")}`,
+      `image/png ${PNG.toString("hex")}`,
+      `image/png ${PNG.toString("hex")}`,
     ]);
     expect(chapters.map((chapter) => chapter.html)).toEqual([
       `<p><img src="https://bucket.test/1.png"><img src="https://bucket.test/1.png">` +
         `<img src="data:image/svg+xml;base64,${svg.toString("base64")}"></p>`,
       '<p><img src="https://bucket.test/2.png"></p>',
     ]);
+  });
+
+  it("leaves out an image the store finds isn't one", async () => {
+    const [chapter] = await readChapters(
+      buildEpub({
+        spine: [{ path: "a.xhtml", xhtml: chapterXhtml('<p>Text<img src="pic.png"/></p>') }],
+        files: { "OEBPS/pic.png": PNG },
+        manifest: { "pic.png": "image/png" },
+      }),
+      async () => null
+    );
+    expect(chapter.html).toBe('<p>Text<img src=""></p>');
   });
 
   it("fails the book once its images pass its storage budget", async () => {

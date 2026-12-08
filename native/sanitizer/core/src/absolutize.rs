@@ -150,11 +150,10 @@ pub fn rewrite_urls(
     })
 }
 
-/// Hex digits of an image's name: its whole sha256, as `storeEntryImage`
-/// (`src/server/services/stored-objects.ts`) names the images it stores.
+/// Hex digits of an image's name ([`describe_image`]): its whole sha256.
 const IMAGE_HASH_HEX_LEN: usize = 64;
 
-/// The longest name [`extract_image`] gives an image: its hash and extension.
+/// The longest name [`describe_image`] gives an image: its hash and extension.
 const MAX_IMAGE_NAME_LEN: usize = IMAGE_HASH_HEX_LEN + ".webp".len();
 
 /// Moves an inlined raster image out (see [`rewrite_urls`]), returning the
@@ -173,13 +172,7 @@ fn extract_image(src: &str, url_prefix: &str, state: &mut State) -> Option<Strin
         return None;
     }
     let (data, _) = DataUrl::process(trimmed).ok()?.decode_to_vec().ok()?;
-    let (content_type, extension) = sniff_raster_image(&data)?;
-
-    let mut name = String::with_capacity(MAX_IMAGE_NAME_LEN);
-    for byte in Sha256::digest(&data) {
-        let _ = write!(name, "{byte:02x}");
-    }
-    name.push_str(extension);
+    let (name, content_type) = describe_image(&data)?;
 
     let stored_src = format!("{url_prefix}{name}");
     if state.image_names.insert(name.clone()) {
@@ -190,6 +183,20 @@ fn extract_image(src: &str, url_prefix: &str, state: &mut State) -> Option<Strin
         });
     }
     Some(stored_src)
+}
+
+/// The name an image is stored under in its entry's objects prefix (its
+/// sha256 plus the extension of its type, so storing it again is one object)
+/// and its content type, both from its bytes. `None` for anything that isn't a
+/// raster image we store, whatever its source claimed.
+pub fn describe_image(data: &[u8]) -> Option<(String, &'static str)> {
+    let (content_type, extension) = sniff_raster_image(data)?;
+    let mut name = String::with_capacity(MAX_IMAGE_NAME_LEN);
+    for byte in Sha256::digest(data) {
+        let _ = write!(name, "{byte:02x}");
+    }
+    name.push_str(extension);
+    Some((name, content_type))
 }
 
 /// The content type and extension of a raster image, from its magic bytes.
