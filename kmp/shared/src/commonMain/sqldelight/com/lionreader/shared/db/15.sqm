@@ -1,0 +1,5 @@
+-- Bodies downloaded before 14.sqm don't say whether they're the full content,
+-- so the article picker can't show which version is on screen. As in 9.sqm,
+-- they're marked out of date (entries' body_version starts at 1) for the
+-- background download to replace, and stay readable offline until it does.
+UPDATE entry_body SET body_version = 0 WHERE full_content_fetched IS NULL;

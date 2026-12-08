@@ -65,8 +65,12 @@ data class EntryDetail(
     val starred: Boolean,
     /** Sanitized HTML (the server sanitizes on every read); null until downloaded. */
     val content: String?,
-    /** Whether [content] is the article fetched from [url] rather than the feed's. */
-    val showsFullContent: Boolean,
+    /**
+     * Whether [content] is the article fetched from [url] rather than the feed's; null when not
+     * known: no body yet, or one that doesn't say (from before 14.sqm, until it's downloaded
+     * again).
+     */
+    val showsFullContent: Boolean?,
     /** The AI summary, sanitized HTML; null until the user asks for one. */
     val summary: String?,
     /** Null when there's no full content to turn on: no [url], or no subscription (Saved). */
@@ -88,7 +92,7 @@ data class FullContent(
 )
 
 /** A downloaded body: [content] empty when there's nothing to show. */
-private class Body(val content: String, val showsFullContent: Boolean)
+private class Body(val content: String, val showsFullContent: Boolean?)
 
 data class NavSubscription(
     val id: String,
@@ -305,7 +309,7 @@ class Reader(
                         withContext(context) {
                             Body(
                                 db.bodyQueries.content(id).executeAsOneOrNull() ?: "",
-                                it.full_content_shown == 1L,
+                                (it.full_content_shown == 1L).takeIf { _ -> !it.unknown },
                             )
                         }
                     }
@@ -323,7 +327,7 @@ class Reader(
                     read = it.effective_read == 1L,
                     starred = it.effective_starred == 1L,
                     content = body?.content,
-                    showsFullContent = body?.showsFullContent == true,
+                    showsFullContent = body?.showsFullContent,
                     summary = it.ai_summary,
                     fullContent =
                         fullContent

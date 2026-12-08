@@ -328,14 +328,21 @@ internal fun EntryScreen(
                 }
             }
         }
-        current.fullContent?.let { fullContent ->
+        // Only once it's known which version is on screen.
+        val shown = current.showsFullContent
+        val fullContent = current.fullContent
+        if (shown != null && fullContent != null) {
             ContentVersionButton(
+                shown,
                 fullContent,
-                fetching = articles.isFetchingFullContent(current.id),
+                fetchingFull =
+                    if (articles.isFetchingFullContent(current.id)) {
+                        articles.wantedBody(current.id) ?: shown
+                    } else null,
                 onSelect = { full ->
                     val id = current.id
                     // The body it reads is about to change.
-                    if (narration?.entryId == id) graph.narrator.stop()
+                    if (full != shown && narration?.entryId == id) graph.narrator.stop()
                     changeFullContent(id, showsFullContent = full) {
                         account.setFullContent(id, fullContent.subscriptionId, full)
                     }
@@ -686,7 +693,7 @@ private fun EntryPage(
             val header = ReaderHeader(entry.title ?: "Untitled", byline(context, entry), entry.url)
             val summary = entry.summary?.takeIf { showSummary }
             SummaryGoesToTop(visit, summary != null, position)
-            OtherBodyGoesToTop(visit, entry.showsFullContent, position)
+            OtherBodyGoesToTop(visit, entry.showsFullContent == true, position)
             // Not rebuilt on every recomposition (each narration step is one).
             remember(header, summary, body) { readerContent(header, summary, body) }
         }
@@ -867,6 +874,10 @@ internal fun rememberShownArticle(
                 read = latest.read,
                 starred = latest.starred,
                 summary = first.summary ?: latest.summary,
+                // Which version an old body is, once the same body arrives saying.
+                showsFullContent =
+                    first.showsFullContent
+                        ?: latest.showsFullContent.takeIf { latest.content == first.content },
                 fullContent = latest.fullContent,
             )
         }

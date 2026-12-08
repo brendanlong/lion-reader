@@ -23,7 +23,7 @@ class ShownArticleTest {
         summary: String? = null,
         read: Boolean = false,
         starred: Boolean = false,
-        showsFullContent: Boolean = false,
+        showsFullContent: Boolean? = false,
         fullContent: FullContent? = null,
     ) =
         EntryDetail(
@@ -125,5 +125,15 @@ class ShownArticleTest {
         update(entry(content = ""))
 
         assertEquals(entry(content = ""), shown())
+    }
+
+    /** A body from before the app kept track, downloaded again while it's open (15.sqm). */
+    @Test
+    fun anOldBodyLearnsItsVersionWhenTheSameBodyArrives() {
+        val (update, shown) = show(entry(showsFullContent = null))
+
+        update(entry(showsFullContent = false))
+
+        assertEquals(entry(showsFullContent = false), shown())
     }
 }
