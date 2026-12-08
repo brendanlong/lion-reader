@@ -62,6 +62,9 @@ export async function createConnectUrl(serverUrl, pendingSave) {
   return `${serverUrl}/extension/connect?state=${encodeURIComponent(state)}`;
 }
 
+/** States consumed by this service worker, so each is honoured at most once. */
+const claimedStates = new Set();
+
 /**
  * Consume the pending sign-in `state`. Returns its pending save (see
  * `createConnectUrl`) if this extension started it for `origin` and it hasn't
@@ -70,9 +73,12 @@ export async function createConnectUrl(serverUrl, pendingSave) {
 export async function consumeAuthState(state, origin) {
   const key = AUTH_STATE_KEY_PREFIX + state;
   const { [key]: entry } = await chrome.storage.session.get(key);
-  if (!entry) {
+  if (!entry || claimedStates.has(key)) {
     return null;
   }
+  // Claimed synchronously, before the remove's await, so a second callback
+  // for the same state (a quick reload) can't also make the pending save.
+  claimedStates.add(key);
   await chrome.storage.session.remove(key);
   return entry.origin === origin && entry.expiresAt > Date.now() ? entry.pendingSave : null;
 }

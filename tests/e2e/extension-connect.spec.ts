@@ -10,7 +10,7 @@ import { test, expect } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
 import { getDb, createConfirmedUser, loginAs, closeTestConnections } from "./helpers";
-import { apiTokens, entries } from "../../src/server/db/schema";
+import { apiTokens, entries, users } from "../../src/server/db/schema";
 
 test.afterAll(async () => {
   await closeTestConnections();
@@ -55,4 +55,23 @@ test("sends a signed-out user to log in, returning to connect", async ({ page })
   await expect(page).toHaveURL(
     `/login?redirect=${encodeURIComponent(`/extension/connect?state=${state}`)}`
   );
+});
+
+test("sends a user who hasn't finished signup to finish it, returning to connect", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const db = getDb();
+  const user = await createConfirmedUser(db);
+  await db.update(users).set({ tosAgreedAt: null }).where(eq(users.id, user.id));
+  await loginAs(context, user, baseURL!);
+  const state = crypto.randomUUID();
+
+  await page.goto(`/extension/connect?state=${state}`);
+
+  await expect(page).toHaveURL(
+    `/complete-signup?redirect=${encodeURIComponent(`/extension/connect?state=${state}`)}`
+  );
+  expect(await db.select().from(apiTokens).where(eq(apiTokens.userId, user.id))).toHaveLength(0);
 });

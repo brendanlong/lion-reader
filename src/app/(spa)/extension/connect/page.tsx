@@ -17,6 +17,7 @@
 
 import { redirect } from "next/navigation";
 import { getRequestSession } from "@/server/auth/request-session";
+import { isSignupConfirmed } from "@/server/auth/confirmation";
 import { ExtensionConnectClient } from "./client";
 
 interface PageProps {
@@ -26,10 +27,15 @@ interface PageProps {
 export default async function ExtensionConnectPage({ searchParams }: PageProps) {
   const { state } = await searchParams;
 
+  const returnUrl = `/extension/connect${state ? `?state=${encodeURIComponent(state)}` : ""}`;
   const current = await getRequestSession();
   if (!current) {
-    const returnUrl = `/extension/connect${state ? `?state=${encodeURIComponent(state)}` : ""}`;
     redirect(`/login?redirect=${encodeURIComponent(returnUrl)}`);
+  }
+  // Like every surface, send an unconfirmed user to finish signup first: the
+  // token would be refused for saving anyway.
+  if (!isSignupConfirmed(current.session.user)) {
+    redirect(`/complete-signup?redirect=${encodeURIComponent(returnUrl)}`);
   }
 
   return <ExtensionConnectClient state={state ?? null} email={current.session.user.email} />;

@@ -145,10 +145,7 @@ describe("SavePage Google Docs", () => {
 
   // Both come back UNAUTHORIZED, which must not read as our session expiring:
   // the browser extension sends a signed-in user here for exactly these.
-  it.each([
-    ["NEEDS_GOOGLE_SIGNIN", "Sign in with Google"],
-    ["NEEDS_GOOGLE_REAUTH", "Reconnect Google"],
-  ])("offers the Google step for %s, not a sign-in", async (code, button) => {
+  function renderFailingWith(code: string) {
     renderWithTrpc(<SavePage />, {
       handlers: {
         "saved.save": () => {
@@ -158,8 +155,22 @@ describe("SavePage Google Docs", () => {
         },
       },
     });
+  }
 
-    expect(await screen.findByRole("button", { name: button })).toBeInTheDocument();
+  it("sends a user with no linked Google account to link one", async () => {
+    renderFailingWith("NEEDS_GOOGLE_SIGNIN");
+
+    const link = await screen.findByRole("link", { name: "Settings → Security" });
+    expect(link).toHaveAttribute("href", "/settings/security");
+    // Requesting Docs access refuses an account with no Google link.
+    expect(screen.queryByRole("button", { name: /Google/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your session has expired/)).not.toBeInTheDocument();
+  });
+
+  it("offers to reconnect Google for NEEDS_GOOGLE_REAUTH", async () => {
+    renderFailingWith("NEEDS_GOOGLE_REAUTH");
+
+    expect(await screen.findByRole("button", { name: "Reconnect Google" })).toBeInTheDocument();
     expect(screen.queryByText(/Your session has expired/)).not.toBeInTheDocument();
   });
 });
