@@ -20,7 +20,7 @@ export interface PrerecordedChunk {
 }
 
 /**
- * What the browser narrates for `html` without an LLM (`htmlToClientNarration`),
+ * What the browser narrates for `html` (`htmlToClientNarration`),
  * from the browser's tree as the server builds it, ending as `useEntryNarration`
  * has it end.
  */

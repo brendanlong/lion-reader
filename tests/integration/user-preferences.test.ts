@@ -15,14 +15,12 @@ describe("users.me.updatePreferences", () => {
     const set = await caller.users["me.updatePreferences"]({
       showSpam: true,
       summarizationModel: "openai:gpt-test",
-      narrationModel: "openai:gpt-narrate",
       summarizationMaxWords: 120,
       summarizationPrompt: "Be brief.",
     });
     expect(set).toMatchObject({
       showSpam: true,
       summarizationModel: "openai:gpt-test",
-      narrationModel: "openai:gpt-narrate",
       summarizationMaxWords: 120,
       summarizationPrompt: "Be brief.",
     });
@@ -34,7 +32,6 @@ describe("users.me.updatePreferences", () => {
     expect(partial).toMatchObject({
       showSpam: true,
       summarizationModel: null,
-      narrationModel: "openai:gpt-narrate",
       summarizationMaxWords: null,
       summarizationPrompt: "Be brief.",
     });

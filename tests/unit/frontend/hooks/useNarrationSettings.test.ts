@@ -237,7 +237,6 @@ describe("useNarrationSettings", () => {
         highlightEnabled: false,
         autoScrollEnabled: false,
         continueToNextArticle: false,
-        useLlmNormalization: true,
         sentenceGapSeconds: 0.5,
         cloudPauseSeconds: 1,
       };

@@ -116,6 +116,8 @@ const previousEnv = Object.fromEntries(PROVIDER_ENV.map((name) => [name, process
  */
 const PROVIDER_REFUSAL = { status: 400, type: "invalid_request_error", message: "stub refused" };
 let providerAnswer = PROVIDER_REFUSAL;
+/** A key the stand-in refuses (401), whatever `providerAnswer` says. */
+let refusedKey: string | null = null;
 let providerRequests = 0;
 let providerStub: Server;
 
@@ -137,6 +139,16 @@ beforeAll(async () => {
     providerRequests++;
     req.resume();
     req.on("end", () => {
+      if (refusedKey && req.headers.authorization === `Bearer ${refusedKey}`) {
+        res.writeHead(401, { "Content-Type": "application/json", "x-should-retry": "false" });
+        res.end(
+          JSON.stringify({
+            type: "error",
+            error: { type: "authentication_error", message: "invalid key" },
+          })
+        );
+        return;
+      }
       res.writeHead(providerAnswer.status, {
         "Content-Type": "application/json",
         // Otherwise the SDK retries a 429/5xx itself, with backoff.
@@ -472,6 +484,28 @@ describe("summarization.generate provider failures", () => {
         await caller.summarization.generate({ entryId: other });
         expect(providerRequests).toBe(2);
       });
+    });
+
+    it("counts a failover from the user's refused key onto the server's", async () => {
+      providerAnswer = { status: 200, type: "", message: "Summary" };
+      const { caller, entryId, userId } = await onPlan("paid");
+      await caller.users["me.updatePreferences"]({ apiKeys: { anthropic: "sk-ant-user-key" } });
+      const other = await createVisibleEntry(userId, `hash-${generateUuidv7()}`);
+      refusedKey = "sk-ant-user-key";
+      vi.stubEnv("MODEL_FAILOVER", `${DEFAULT_SUMMARIZATION_MODELS.anthropic},anthropic:backup`);
+      try {
+        await withPlanLimits("paid", oneSummary, async () => {
+          // Refused on their key, then said on the server's, which counts.
+          await caller.summarization.generate({ entryId });
+          expect(providerRequests).toBe(2);
+          // Out of quota: no failover, just their key's refusal.
+          await expect(caller.summarization.generate({ entryId: other })).rejects.toThrow();
+          expect(providerRequests).toBe(3);
+        });
+      } finally {
+        refusedKey = null;
+        vi.unstubAllEnvs();
+      }
     });
 
     it("isn't available on the server's key to a plan without its models", async () => {

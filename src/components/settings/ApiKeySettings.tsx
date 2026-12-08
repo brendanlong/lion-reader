@@ -30,11 +30,6 @@ import {
   DEFAULT_SUMMARIZATION_MAX_WORDS,
   SUGGESTED_SUMMARIZATION_MODELS,
 } from "@/lib/summarization/constants";
-import {
-  DEFAULT_NARRATION_MODEL,
-  NARRATION_PROVIDERS,
-  SUGGESTED_NARRATION_MODELS,
-} from "@/lib/narration/constants";
 import type { PickerModel } from "@/lib/ai/model-picker";
 import { EditablePreferenceField } from "./EditablePreferenceField";
 import { ModelPicker } from "./ModelPicker";
@@ -48,11 +43,6 @@ const AI_FEATURES: {
   providers: readonly AiProvider[];
 }[] = [
   { key: "summaries", name: "summaries", providers: TEXT_AI_PROVIDERS },
-  {
-    key: "narrationTextProcessing",
-    name: "narration text processing",
-    providers: NARRATION_PROVIDERS,
-  },
   { key: "cloudVoices", name: "cloud voices", providers: SPEECH_PROVIDERS },
 ];
 
@@ -353,54 +343,5 @@ export function SummarizationSettings() {
         />
       </div>
     </SettingsSection>
-  );
-}
-
-/**
- * The model that prepares article text for narration, shown under narration's
- * "Use AI text processing" switch. Hidden where the server can't store API keys,
- * since then only the default model is available.
- */
-export function NarrationModelField() {
-  const preferencesQuery = trpc.users["me.preferences"].useQuery();
-  const modelsQuery = trpc.narration.listModels.useQuery(undefined, {
-    staleTime: 5 * 60 * 1000, // Cache for 5 minutes
-  });
-  const { update } = usePreferenceMutation();
-
-  const currentModel = preferencesQuery.data?.narrationModel ?? null;
-  const models = modelsQuery.data?.models ?? [];
-  const defaultModelId = modelsQuery.data?.defaultModelId ?? DEFAULT_NARRATION_MODEL;
-
-  const handleModelChange = useCallback(
-    (value: string | null) => {
-      void update(
-        { narrationModel: value ?? "" },
-        { success: "Model updated", error: "Failed to update model" }
-      );
-    },
-    [update]
-  );
-
-  if (!preferencesQuery.data?.canConfigureApiKeys) return null;
-
-  return (
-    <div>
-      <label htmlFor="narration-model" className="ui-text-sm text-body mb-1.5 block font-medium">
-        Text processing model
-      </label>
-      <FeatureModelPicker
-        id="narration-model"
-        currentModel={currentModel}
-        defaultModelId={defaultModelId}
-        models={models}
-        suggestedModelIds={SUGGESTED_NARRATION_MODELS}
-        isLoading={modelsQuery.isLoading}
-        onChange={handleModelChange}
-      />
-      <p className="ui-text-xs text-muted mt-1.5">
-        Only models that support JSON output are listed.
-      </p>
-    </div>
   );
 }

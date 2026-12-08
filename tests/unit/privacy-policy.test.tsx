@@ -17,7 +17,6 @@ import {
   TEXT_AI_PROVIDERS,
   type AiProvider,
 } from "@/lib/ai/providers";
-import { NARRATION_PROVIDERS } from "@/lib/narration/constants";
 
 function linksInSubsection(headingId: string): string[] {
   const { container } = render(<PrivacyPolicyPage />);
@@ -29,7 +28,7 @@ function linksInSubsection(headingId: string): string[] {
 describe("privacy policy AI providers", () => {
   it.each([
     ["article-summarization", TEXT_AI_PROVIDERS],
-    ["audio-narration", [...NARRATION_PROVIDERS, ...SPEECH_PROVIDERS]],
+    ["audio-narration", SPEECH_PROVIDERS],
   ] satisfies [string, readonly AiProvider[]][])(
     "#%s links the privacy policy of every provider it may send data to",
     (headingId, providers) => {

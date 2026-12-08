@@ -81,15 +81,6 @@ export interface NarrationSettings {
    */
   continueToNextArticle: boolean;
 
-  /**
-   * Whether to use LLM preprocessing for narration.
-   * When enabled, content is processed by an LLM to improve TTS quality
-   * (expanding abbreviations, formatting URLs, etc.).
-   * When disabled, uses simple HTML-to-text conversion.
-   * Default: false
-   */
-  useLlmNormalization: boolean;
-
   /** Silence between sentences with enhanced voices, in seconds (0 to 1). */
   sentenceGapSeconds: number;
 
@@ -110,7 +101,6 @@ export const DEFAULT_NARRATION_SETTINGS: NarrationSettings = {
   highlightEnabled: true,
   autoScrollEnabled: true,
   continueToNextArticle: true,
-  useLlmNormalization: false,
   sentenceGapSeconds: 0.1,
   cloudPauseSeconds: DEFAULT_CLOUD_SPEECH_PAUSE_SECONDS,
 };
@@ -137,7 +127,6 @@ const storedSettingsSchema: z.ZodType<NarrationSettings, unknown> = z
     highlightEnabled: z.boolean().catch(D.highlightEnabled),
     autoScrollEnabled: z.boolean().catch(D.autoScrollEnabled),
     continueToNextArticle: z.boolean().catch(D.continueToNextArticle),
-    useLlmNormalization: z.boolean().catch(D.useLlmNormalization),
     sentenceGapSeconds: z.number().min(0).max(1).catch(D.sentenceGapSeconds),
     cloudPauseSeconds: z
       .number()

@@ -53,7 +53,6 @@ function planResponse(plan: PlanId, gifted = false) {
         pageFetches: null,
         fileConversions: null,
         summaries: null,
-        narrationTextProcessing: null,
         speechCharacters: null,
       },
     },
@@ -79,8 +78,7 @@ describe("PlanSection", () => {
               pageFetches: { burst: 50, perDay: 200 },
               fileConversions: null,
               summaries: { burst: 3, perDay: 5 },
-              narrationTextProcessing: "excluded",
-              speechCharacters: null,
+              speechCharacters: "excluded",
             },
           },
           serverKeyModels: null,
@@ -93,7 +91,7 @@ describe("PlanSection", () => {
     expect(screen.getByText("12 of 150")).toBeTruthy();
     expect(screen.getByText("3 (no limit)")).toBeTruthy();
     expect(screen.getByText("200 a day, up to 50 at once")).toBeTruthy();
-    expect(screen.getAllByText("No limit")).toHaveLength(2);
+    expect(screen.getAllByText("No limit")).toHaveLength(1);
     expect(screen.getByText("5 a day, up to 3 at once")).toBeTruthy();
     // A feature the plan excludes works only on the user's own key.
     expect(screen.getByText("With your own API key only")).toBeTruthy();

@@ -25,7 +25,6 @@ import { EnhancedVoicesHelp } from "./EnhancedVoicesHelp";
 import { CloudVoiceSettings } from "./CloudVoiceSettings";
 import { trpc } from "@/lib/trpc/client";
 import { SwitchRow } from "@/components/ui/switch";
-import { NarrationModelField } from "@/components/settings/ApiKeySettings";
 
 // No-op subscribe function for static values (browser capabilities don't change)
 const noopSubscribe = () => () => {};
@@ -51,10 +50,6 @@ export function NarrationSettings() {
 
   // Track voice loading state separately (starts true, set false when voices load)
   const [isLoadingVoices, setIsLoadingVoices] = useState(true);
-
-  // Whether the narration model's provider has a user or server key
-  const { data: aiAvailability } = trpc.narration.isAiTextProcessingAvailable.useQuery();
-  const isAiTextProcessingAvailable = aiAvailability?.available ?? false;
 
   // With the picked voice, which the server lists while its provider has it,
   // even once the provider stops offering it.
@@ -412,25 +407,6 @@ export function NarrationSettings() {
               setSettings((prev) => ({ ...prev, autoScrollEnabled: !prev.autoScrollEnabled }))
             }
           />
-
-          {/* Processing Settings - only shown if AI text processing is available */}
-          {isAiTextProcessingAvailable && (
-            <div className="space-y-4">
-              <SwitchRow
-                id="narration-llm-label"
-                label="Use AI text processing"
-                description="Expand abbreviations and clean up text before reading it aloud."
-                checked={settings.useLlmNormalization}
-                onChange={() =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    useLlmNormalization: !prev.useLlmNormalization,
-                  }))
-                }
-              />
-              {settings.useLlmNormalization && <NarrationModelField />}
-            </div>
-          )}
 
           {/* Firefox Warning */}
           {isFirefoxBrowser && (

@@ -20,7 +20,6 @@ const PREFERENCES = {
   summarizationModel: null,
   summarizationMaxWords: null,
   summarizationPrompt: null,
-  narrationModel: null,
 };
 
 const MESSAGES = { success: "Saved", error: "Failed to save" };
@@ -31,8 +30,7 @@ function handlers(overrides: ProcedureHandlers = {}): ProcedureHandlers {
     "users.me.updatePreferences": () => ({ ...PREFERENCES, showSpam: true }),
     "summarization.isAvailable": () => ({ available: false }),
     "summarization.listModels": () => ({ models: [], defaultModelId: "m" }),
-    "narration.isAiTextProcessingAvailable": () => ({ available: false }),
-    "narration.listModels": () => ({ models: [], defaultModelId: "m" }),
+    "narration.listVoiceModels": () => ({ models: [], defaultModelId: "" }),
     "entries.list": () => ({ items: [] }),
     ...overrides,
   };
@@ -43,8 +41,7 @@ function useHookWithDependents() {
   const preferences = trpc.users["me.preferences"].useQuery();
   trpc.summarization.isAvailable.useQuery();
   trpc.summarization.listModels.useQuery();
-  trpc.narration.isAiTextProcessingAvailable.useQuery();
-  trpc.narration.listModels.useQuery();
+  trpc.narration.listVoiceModels.useQuery();
   trpc.entries.list.useQuery({});
   return { preferences: preferences.data, mutation: usePreferenceMutation() };
 }
@@ -75,22 +72,12 @@ describe("usePreferenceMutation", () => {
     [
       "an API key refetches every summarization and narration query",
       { apiKeys: { anthropic: "sk-test" } },
-      [
-        "summarization.isAvailable",
-        "summarization.listModels",
-        "narration.isAiTextProcessingAvailable",
-        "narration.listModels",
-      ],
+      ["summarization.isAvailable", "summarization.listModels", "narration.listVoiceModels"],
     ],
     [
       "the summarization model refetches summarization availability",
       { summarizationModel: "anthropic:claude" },
       ["summarization.isAvailable"],
-    ],
-    [
-      "the narration model refetches narration availability",
-      { narrationModel: "anthropic:claude" },
-      ["narration.isAiTextProcessingAvailable"],
     ],
     ["the spam preference refetches entry lists", { showSpam: true }, ["entries.list"]],
   ])("%s", async (_name, update, refetched) => {
@@ -100,8 +87,7 @@ describe("usePreferenceMutation", () => {
     const dependents = [
       "summarization.isAvailable",
       "summarization.listModels",
-      "narration.isAiTextProcessingAvailable",
-      "narration.listModels",
+      "narration.listVoiceModels",
       "entries.list",
     ];
     await waitFor(() => {

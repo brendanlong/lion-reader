@@ -194,12 +194,6 @@
   }
 
   // src/lib/narration/runs.ts
-  var DIRECT_TTS_VOICE = {
-    speakCodeBlocks: false,
-    structuralMarkers: false,
-    speakUndescribedImages: false
-  };
-  var SCRIPT_MARKER = /<\/?su[bp]>/g;
   var SCRIPTABLE = "0123456789+-\u2212=()";
   function scriptForms(scripts) {
     const forms = Array.from(scripts);
@@ -233,16 +227,16 @@
     if (tagName === "tr") return parent === "table" || ROW_GROUPS.has(parent);
     return parent === "table";
   }
-  function narrationRuns(root, voice) {
+  function narrationRuns(root) {
     const targets = /* @__PURE__ */ new Map();
     narrationTargets(root).forEach((el, index) => targets.set(el, index));
-    return collectRuns(root, { voice, targets, consumed: /* @__PURE__ */ new Set() }, 0);
+    return collectRuns(root, { targets, consumed: /* @__PURE__ */ new Set() }, 0);
   }
   function directNarration(root) {
-    return buildAlignedNarration(narrationRuns(root, DIRECT_TTS_VOICE));
+    return buildAlignedNarration(narrationRuns(root));
   }
   function collectRuns(root, ctx, depth) {
-    const { voice, targets, consumed } = ctx;
+    const { targets, consumed } = ctx;
     const runs = [];
     const pieces = [];
     let owner = root;
@@ -275,36 +269,20 @@
       if (words.trim()) spokeWords = true;
     };
     const appendImage = (img) => {
-      const value = imageText(img, voice);
+      const value = imageText(img);
       if (!value) return;
       images += 1;
       firstImage = images === 1 ? img : null;
       pieces.push(` ${value} `);
-    };
-    const markStructure = (el, tagName, start) => {
-      if (start >= runs.length) return;
-      if (tagName === "li") {
-        const carrier = runs.findIndex(
-          (run, index) => index >= start && !inNestedList(run.highlight, el)
-        );
-        if (carrier >= 0) runs[carrier].text = `${listItemMarker(el)}${runs[carrier].text}`;
-      } else if (tagName === "blockquote") {
-        runs[start].text = `Quote: ${runs[start].text}`;
-        runs[runs.length - 1].text += " End quote.";
-      }
     };
     const visitChildren = (el, depth2) => {
       el.childNodes.forEach((child) => visit(child, depth2 + 1));
     };
     const visitBlock = (el, tagName, depth2) => {
       flush();
-      if (tagName === "pre") {
-        const code = flatText(el, voice, consumed).trim();
-        if (voice.speakCodeBlocks && code) push(el, `Code block: ${code} End code block.`);
-        return;
-      }
+      if (tagName === "pre") return;
       if (depth2 >= MAX_DEPTH) {
-        push(el, flatText(el, voice, consumed));
+        push(el, flatText(el, consumed));
         return;
       }
       if (tagName === "table" && !isLayoutTable(el)) {
@@ -318,19 +296,17 @@
         if (caption) consumed.add(caption);
         push(el, figureText(image, caption, ctx, depth2));
       }
-      const start = runs.length;
       const enclosing = owner;
       owner = el;
       visitChildren(el, depth2);
       flush();
       owner = enclosing;
-      if (voice.structuralMarkers) markStructure(el, tagName, start);
     };
     const visitLink = (el, depth2) => {
       const href = el.getAttribute("href");
       const runsBefore = runs.length;
       const piecesBefore = pieces.length;
-      if (depth2 >= MAX_DEPTH) appendWords(flatText(el, voice, consumed));
+      if (depth2 >= MAX_DEPTH) appendWords(flatText(el, consumed));
       else visitChildren(el, depth2);
       if (!href) return;
       if (runs.length === runsBefore) {
@@ -351,13 +327,12 @@
         pieces.push(BREAK);
         return;
       }
-      if (tagName === "input") return;
       if (tagName === "a") {
         visitLink(el, depth2);
         return;
       }
       if (depth2 >= MAX_DEPTH) {
-        appendWords(flatText(el, voice, consumed));
+        appendWords(flatText(el, consumed));
         return;
       }
       if (tagName === "math") {
@@ -370,15 +345,15 @@
         );
         return;
       }
-      if (tagName === "sup" || tagName === "sub" || voice.structuralMarkers && tagName === "code") {
+      if (tagName === "sup" || tagName === "sub") {
         const before = pieces.length;
         const flushesBefore = flushes;
         visitChildren(el, depth2);
         if (flushes !== flushesBefore) return;
         const content = pieces.slice(before).join("").replaceAll(BREAK, " ");
         const inner = content.trim();
-        const wrapped = tagName === "code" ? !inner.includes("`") && `\`${inner}\`` : !voice.structuralMarkers ? spokenScript(tagName, inner) : inner.replace(SCRIPT_MARKER, "") === inner && `<${tagName}>${inner}</${tagName}>`;
-        if (inner && wrapped) {
+        if (inner) {
+          const wrapped = spokenScript(tagName, inner);
           const lead = content.slice(0, content.length - content.trimStart().length);
           const trail = content.slice(content.trimEnd().length);
           pieces.length = before;
@@ -416,13 +391,6 @@
     flush();
     return runs.map((run) => ({ o: targets.get(run.highlight) ?? -1, text: run.text }));
   }
-  function inNestedList(el, li) {
-    for (let parent = el; parent && parent !== li; parent = parent.parentElement) {
-      const tagName = parent.tagName.toLowerCase();
-      if (tagName === "ul" || tagName === "ol") return true;
-    }
-    return false;
-  }
   function isLayoutTable(table) {
     let holdsDocument = false;
     const paragraphs = /* @__PURE__ */ new Map();
@@ -450,7 +418,7 @@
   function subtreeText(el, ctx, depth) {
     return collectRuns(el, ctx, depth + 1).map((run) => run.text).join(" ");
   }
-  function flatText(el, voice, consumed) {
+  function flatText(el, consumed) {
     const parts = [];
     const stack = [el];
     while (stack.length > 0) {
@@ -468,9 +436,9 @@
       const child = node;
       const tagName = child.tagName.toLowerCase();
       if (isNonProseTag(tagName)) continue;
-      if (tagName === "pre" && !voice.speakCodeBlocks) continue;
+      if (tagName === "pre") continue;
       if (tagName === "img") {
-        parts.push(` ${imageText(child, voice)} `);
+        parts.push(` ${imageText(child)} `);
         continue;
       }
       if (tagName === "br") {
@@ -490,7 +458,6 @@
   }
   function tableText(el, ctx, depth) {
     const parts = [];
-    let pieces = 0;
     const readRow = (tr) => {
       const cells = [];
       tr.childNodes.forEach((node) => {
@@ -501,18 +468,12 @@
         if (node.nodeType !== ELEMENT_NODE2) return;
         cells.push(nodeText(node, ctx, depth));
       });
-      const spoken = cells.filter((cell) => cell.trim());
-      pieces += spoken.length;
-      return spoken.join(", ");
-    };
-    const addPart = (part) => {
-      if (part.trim()) pieces += 1;
-      parts.push(part);
+      return cells.filter((cell) => cell.trim()).join(", ");
     };
     const read = (parent) => {
       parent.childNodes.forEach((node) => {
         if (node.nodeType === TEXT_NODE2) {
-          addPart((node.textContent ?? "").trim());
+          parts.push((node.textContent ?? "").trim());
           return;
         }
         if (node.nodeType !== ELEMENT_NODE2) return;
@@ -526,18 +487,16 @@
           read(child);
           return;
         }
-        addPart(nodeText(child, ctx, depth));
+        parts.push(nodeText(child, ctx, depth));
       });
     };
     read(el);
-    const rows = parts.filter((part) => part.trim()).join(". ");
-    if (!rows) return "";
-    return ctx.voice.structuralMarkers && pieces > 1 ? `Table: ${rows} End table.` : rows;
+    return parts.filter((part) => part.trim()).join(". ");
   }
   function nodeText(el, ctx, depth) {
     const tagName = el.tagName.toLowerCase();
     if (isNonProseTag(tagName)) return "";
-    return tagName === "img" ? imageText(el, ctx.voice) : subtreeText(el, ctx, depth).trim();
+    return tagName === "img" ? imageText(el) : subtreeText(el, ctx, depth).trim();
   }
   function figureImage(el, tagName, consumed) {
     return tagName === "figure" ? figurePart(el, "img", consumed) : null;
@@ -559,20 +518,14 @@
     return null;
   }
   function figureText(image, caption, ctx, depth) {
-    const alt = image.getAttribute("alt");
+    const alt = image.getAttribute("alt")?.trim();
     const captionText = caption ? subtreeText(caption, ctx, depth).trim() : "";
-    if (alt?.trim()) {
-      return captionText ? `Image: ${alt.trim()}. ${captionText}` : `Image: ${alt.trim()}`;
-    }
-    if (captionText) {
-      return `Image: ${captionText}`;
-    }
-    return alt === null && ctx.voice.speakUndescribedImages ? "Image: no description" : "";
+    if (alt) return captionText ? `Image: ${alt}. ${captionText}` : `Image: ${alt}`;
+    return captionText ? `Image: ${captionText}` : "";
   }
-  function imageText(img, voice) {
-    const alt = img.getAttribute("alt");
-    if (alt === null) return voice.speakUndescribedImages ? "Image: image" : "";
-    return alt.trim() ? `Image: ${alt.trim()}` : "";
+  function imageText(img) {
+    const alt = img.getAttribute("alt")?.trim();
+    return alt ? `Image: ${alt}` : "";
   }
   function linkTarget(href) {
     try {
@@ -580,29 +533,6 @@
     } catch {
       return `(link to ${href})`;
     }
-  }
-  function listItemMarker(li) {
-    const checkbox = leadingTaskCheckbox(li);
-    if (!checkbox) {
-      return "- ";
-    }
-    return `- ${checkbox.hasAttribute("checked") ? "Done" : "Not done"}: `;
-  }
-  function leadingTaskCheckbox(li) {
-    const first = leadingElement(li);
-    const candidate = first?.tagName.toLowerCase() === "p" ? leadingElement(first) : first;
-    return candidate?.tagName.toLowerCase() === "input" && candidate.getAttribute("type")?.toLowerCase() === "checkbox" ? candidate : null;
-  }
-  function leadingElement(parent) {
-    for (const node of Array.from(parent.childNodes)) {
-      if (node.nodeType === TEXT_NODE2) {
-        if ((node.textContent ?? "").trim() === "") continue;
-        return null;
-      }
-      if (node.nodeType !== ELEMENT_NODE2) continue;
-      return node;
-    }
-    return null;
   }
 
   // src/lib/narration/seek-target.ts

@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="December 2, 2026">
+    <LegalPage title="Privacy Policy" lastUpdated="December 7, 2026">
       <LegalSection id="overview" title="Overview">
         <LegalParagraph>
           Lion Reader is committed to protecting your privacy. We collect only the data necessary to
@@ -218,23 +218,11 @@ export default function PrivacyPolicyPage() {
           <Card padding="md">
             <LegalSubsection
               id="audio-narration"
-              title="Audio Narration (Cerebras, OpenRouter, DeepInfra, BreezeBlue, Together AI)"
+              title="Audio Narration (OpenRouter, DeepInfra, BreezeBlue, Together AI)"
             >
               <LegalParagraph>
-                <strong>AI text processing is optional and disabled by default.</strong> When you
-                enable AI text processing in narration settings, article content is sent to the AI
-                provider you chose—Cerebras or OpenRouter—to convert it into speakable text. This
-                preprocessing expands abbreviations, formats numbers for speech, and improves
-                pronunciation. As with summaries, a request may go to another provider hosting the
-                same model when the one you chose is busy. The processed text is cached on our
-                servers to avoid repeated processing.
-              </LegalParagraph>
-              <LegalParagraph>
-                When AI processing is disabled, the article is converted to speakable text on your
-                device.
-              </LegalParagraph>
-              <LegalParagraph>
-                With built-in or downloaded voices, audio is generated entirely on your device.{" "}
+                The article is converted to speakable text on your device. With built-in or
+                downloaded voices, audio is generated entirely on your device.{" "}
                 <strong>Cloud Voices</strong> are the default when your account has them (otherwise
                 built-in voices are; you can switch in narration settings): the text being narrated
                 is sent to the provider of the speech model in use to generate the audio. The
@@ -255,13 +243,6 @@ export default function PrivacyPolicyPage() {
                 audio is cached only on your device.
               </LegalParagraph>
               <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                <TextLink
-                  href={AI_PROVIDER_INFO.cerebras.privacyPolicyUrl}
-                  external
-                  className="ui-text-sm"
-                >
-                  Cerebras&apos;s Privacy Policy &rarr;
-                </TextLink>
                 <TextLink
                   href={AI_PROVIDER_INFO.openrouter.privacyPolicyUrl}
                   external
@@ -692,7 +673,7 @@ export default function PrivacyPolicyPage() {
           </li>
           <li>
             <strong>Control features:</strong> Enable or disable optional features like article
-            summarization, AI text processing for narration, and the Discord bot at any time
+            summarization and the Discord bot at any time
           </li>
           <li>
             <strong>Delete:</strong> Delete your account and all associated data at any time from

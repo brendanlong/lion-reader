@@ -35,9 +35,7 @@ function stubSpeechSynthesis() {
   );
 }
 
-const handlers: ProcedureHandlers = {
-  "narration.isAiTextProcessingAvailable": () => ({ available: true }),
-};
+const handlers: ProcedureHandlers = {};
 
 describe("NarrationSettings switches", () => {
   beforeEach(() => {
@@ -45,10 +43,9 @@ describe("NarrationSettings switches", () => {
     stubSpeechSynthesis();
   });
 
-  // Narration defaults to enabled, so all four toggles render on first paint.
+  // Narration defaults to enabled, so all three toggles render on first paint.
   const names = [
     /enable narration/i,
-    /use ai text processing/i,
     /highlight current paragraph/i,
     /auto-scroll to current paragraph/i,
   ];

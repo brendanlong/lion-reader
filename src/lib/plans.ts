@@ -24,17 +24,12 @@ export const PLAN_QUOTAS = [
   "pageFetches",
   "fileConversions",
   "summaries",
-  "narrationTextProcessing",
   "speechCharacters",
 ] as const;
 export type PlanQuota = (typeof PLAN_QUOTAS)[number];
 
 /** The quotas that count calls on the server's AI keys (a user's own key costs us nothing). */
-export const AI_PLAN_QUOTAS: ReadonlySet<PlanQuota> = new Set([
-  "summaries",
-  "narrationTextProcessing",
-  "speechCharacters",
-]);
+export const AI_PLAN_QUOTAS: ReadonlySet<PlanQuota> = new Set(["summaries", "speechCharacters"]);
 
 export interface QuotaRate {
   burst: number;
@@ -55,8 +50,6 @@ export const PLAN_QUOTA_NAMES: Record<PlanQuota, string> = {
   fileConversions: "File uploads",
   /** Generating an article summary. */
   summaries: "AI summaries",
-  /** Preparing an article's text for narration with a language model. */
-  narrationTextProcessing: "Narration text cleanup",
   /** Characters spoken by cloud voices. */
   speechCharacters: "Cloud voice characters",
 };
@@ -104,7 +97,6 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
       pageFetches: { burst: 100, perDay: 200 },
       fileConversions: { burst: 20, perDay: 10 },
       summaries: { burst: 50, perDay: 5 },
-      narrationTextProcessing: "excluded",
       speechCharacters: { burst: 50_000, perDay: 100_000 },
     },
   },
@@ -117,7 +109,6 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
       pageFetches: { burst: 200, perDay: 2000 },
       fileConversions: { burst: 50, perDay: 100 },
       summaries: { burst: 100, perDay: 200 },
-      narrationTextProcessing: { burst: 50, perDay: 200 },
       // Cloud voices run on our own speech server, which costs us almost
       // nothing: paid listening isn't capped.
       speechCharacters: null,
@@ -132,7 +123,6 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
       pageFetches: null,
       fileConversions: null,
       summaries: null,
-      narrationTextProcessing: null,
       speechCharacters: null,
     },
   },

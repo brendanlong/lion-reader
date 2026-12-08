@@ -21,7 +21,6 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { ParagraphMapEntry } from "@/lib/narration/paragraph-map";
 import { replaceNul } from "./nul";
 import { temporalTimestamp } from "./temporal";
 import { SUBSCRIPTION_TYPES, type EntryType } from "@/lib/entry-types";
@@ -128,7 +127,6 @@ export const users = pgTable(
     summarizationModel: text("summarization_model"), // provider:model ref for summaries (legacy: bare Anthropic ID)
     summarizationMaxWords: integer("summarization_max_words"), // Override SUMMARIZATION_MAX_WORDS
     summarizationPrompt: text("summarization_prompt"), // Custom summarization prompt
-    narrationModel: text("narration_model"), // provider:model ref for narration preprocessing (JSON-mode providers)
 
     // Signup confirmation: each records when the user accepted the agreement
     tosAgreedAt: timestamp("tos_agreed_at", { withTimezone: true }),
@@ -1283,32 +1281,6 @@ export const websubHubStats = pgTable("websub_hub_stats", {
 });
 
 // ============================================================================
-// NARRATION
-// ============================================================================
-
-/**
- * Narration content table - stores LLM-processed text for text-to-speech.
- * Keyed by content hash for deduplication across entries and saved articles.
- */
-export const narrationContent = pgTable("narration_content", {
-  id: uuid("id").primaryKey(), // UUIDv7
-  contentHash: text("content_hash").unique().notNull(), // narrationContentHash (services/narration.ts)
-
-  contentNarration: text("content_narration"), // null until generated
-  // Paragraph map for highlighting (narration paragraph index -> data-para-id),
-  // persisted alongside the narration: it is the only map guaranteed to align
-  // with this exact text.
-  paragraphMap: nulSafeJsonb("paragraph_map").$type<ParagraphMapEntry[]>(),
-  generatedAt: timestamp("generated_at", { withTimezone: true }),
-
-  // Error tracking for retry logic
-  error: text("error"),
-  errorAt: timestamp("error_at", { withTimezone: true }),
-
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-// ============================================================================
 // AI SUMMARIZATION
 // ============================================================================
 
@@ -1516,9 +1488,6 @@ export type WebsubSubscription = typeof websubSubscriptions.$inferSelect;
 export type NewWebsubSubscription = typeof websubSubscriptions.$inferInsert;
 export type WebsubHubStats = typeof websubHubStats.$inferSelect;
 export type NewWebsubHubStats = typeof websubHubStats.$inferInsert;
-
-export type NarrationContent = typeof narrationContent.$inferSelect;
-export type NewNarrationContent = typeof narrationContent.$inferInsert;
 
 export type EntrySummary = typeof entrySummaries.$inferSelect;
 export type NewEntrySummary = typeof entrySummaries.$inferInsert;

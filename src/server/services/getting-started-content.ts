@@ -169,7 +169,7 @@ Lion Reader can read articles aloud to you, and summarize them so you can decide
 
 Press **Listen** (the speaker icon) in the action bar at the bottom of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
 
-Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all. You can also have an AI model tidy up the text before it's read, so "Dr." is read as "Doctor" and "5 ms" as "5 milliseconds".
+Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all.
 
 ## Get a summary
 
@@ -177,7 +177,7 @@ Press **Summarize** (the sparkles icon) on any article for a short overview of i
 
 ## Your own API key
 
-Summaries and cloud voices work without any setup, within your plan's limits, which you can see under [Settings → Account → Plan](/settings#plan). If you run out, want models your plan doesn't include, or want AI text cleanup for narration on a plan that doesn't include it, add your own key from an AI provider like Anthropic or OpenRouter under [AI Provider API Keys](/settings/ai#ai-provider-keys). Calls on your own key don't count against your plan.
+Summaries and cloud voices work without any setup, within your plan's limits, which you can see under [Settings → Account → Plan](/settings#plan). If you run out or want models your plan doesn't include, add your own key from an AI provider like Anthropic or OpenRouter under [AI Provider API Keys](/settings/ai#ai-provider-keys). Calls on your own key don't count against your plan.
 
 Don't want narration at all? Turn it off on the same page.
 `.trim(),

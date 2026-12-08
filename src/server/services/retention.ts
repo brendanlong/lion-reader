@@ -10,11 +10,11 @@
  *
  * Terminal OPML imports are the exception to "dead credential": they remain
  * valid history but hold the full parsed OPML as JSONB, so they're aged out
- * after a retention window. The content-hash-keyed caches (`narration_content`,
- * `entry_summaries`) are deliberately NOT swept here: they're deduplicated
- * across entries by content hash, so a row "orphaned" by one hard-deleted saved
- * article may still back another entry with identical content — deleting it by
- * back-reference would be unsafe. They're accepted as append-only.
+ * after a retention window. The content-hash-keyed `entry_summaries` cache is
+ * deliberately NOT swept here: it's deduplicated across entries by content
+ * hash, so a row "orphaned" by one hard-deleted saved article may still back
+ * another entry with identical content — deleting it by back-reference would
+ * be unsafe. It's accepted as append-only.
  */
 
 import { and, eq, inArray, lt, notExists, or, sql } from "drizzle-orm";

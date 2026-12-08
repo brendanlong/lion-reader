@@ -97,12 +97,10 @@ describe("without server keys", () => {
     const userId = await createTestUser();
     const caller = createCaller(await createAuthContext(userId));
     expect((await caller.summarization.isAvailable()).available).toBe(false);
-    expect((await caller.narration.isAiTextProcessingAvailable()).available).toBe(false);
 
     await caller.users["me.updatePreferences"]({ apiKeys: { cerebras: "csk-a" } });
 
     expect((await caller.summarization.isAvailable()).available).toBe(true);
-    expect((await caller.narration.isAiTextProcessingAvailable()).available).toBe(true);
   });
 
   it("has no cloud voices without a cloud voice provider key", async () => {
@@ -232,14 +230,12 @@ describe("users.me.serverAiFeatures", () => {
 
     expect(await caller.users["me.serverAiFeatures"]()).toEqual({
       summaries: true,
-      narrationTextProcessing: true,
       cloudVoices: false,
     });
 
     process.env.SERVER_KEY_MODELS = "cerebras:some-other-model";
     expect(await caller.users["me.serverAiFeatures"]()).toEqual({
       summaries: false,
-      narrationTextProcessing: false,
       cloudVoices: false,
     });
   });
@@ -252,7 +248,6 @@ describe("users.me.serverAiFeatures", () => {
     try {
       expect(await caller.users["me.serverAiFeatures"]()).toEqual({
         summaries: false,
-        narrationTextProcessing: false,
         cloudVoices: false,
       });
     } finally {

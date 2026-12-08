@@ -24,7 +24,6 @@ const PREFERENCES = {
   summarizationModel: null,
   summarizationMaxWords: 120,
   summarizationPrompt: null,
-  narrationModel: null,
 };
 
 function handlers(overrides: ProcedureHandlers = {}): ProcedureHandlers {
@@ -123,7 +122,7 @@ describe("EditablePreferenceField (summarization max words)", () => {
 });
 
 describe("AiProviderKeySettings", () => {
-  const ALL_FEATURES = { summaries: true, narrationTextProcessing: true, cloudVoices: true };
+  const ALL_FEATURES = { summaries: true, cloudVoices: true };
   const renderWithServerFeatures = (features: Partial<typeof ALL_FEATURES>) =>
     renderWithTrpc(<AiProviderKeySettings />, {
       handlers: handlers({
@@ -133,8 +132,8 @@ describe("AiProviderKeySettings", () => {
 
   it.each([
     [
-      { summaries: false, narrationTextProcessing: false, cloudVoices: false },
-      "You need your own key for summaries, narration text processing, and cloud voices, or to use models that aren't available by default.",
+      { summaries: false, cloudVoices: false },
+      "You need your own key for summaries and cloud voices, or to use models that aren't available by default.",
     ],
     [
       { cloudVoices: false },
@@ -151,9 +150,8 @@ describe("AiProviderKeySettings", () => {
 
   it("says what each provider is used for", async () => {
     renderWithServerFeatures({});
-    expect(
-      await screen.findByText("(summaries, narration text processing, cloud voices)")
-    ).toBeInTheDocument();
-    expect(screen.getByText("(summaries)")).toBeInTheDocument();
+    expect(await screen.findByText("(summaries, cloud voices)")).toBeInTheDocument();
+    // Anthropic and Cerebras.
+    expect(screen.getAllByText("(summaries)")).toHaveLength(2);
   });
 });

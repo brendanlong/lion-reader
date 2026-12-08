@@ -10,8 +10,7 @@
  * For highlighting to stay in sync, the map MUST have exactly one entry per
  * paragraph the player sees — i.e. per `\n\n`-delimited segment of the narration
  * text, in order. A block element's narration text can itself contain blank-line
- * breaks (source newlines around `<br><br>`, or an LLM that reflows a run-on
- * block into multiple paragraphs), so "one map entry per block element" is NOT
+ * breaks (source newlines around `<br><br>`), so "one map entry per block element" is NOT
  * the same as "one map entry per player paragraph". When they diverge, every
  * highlight after the first multi-paragraph block lands on the wrong element
  * (issue: highlighting desynced on `<br><br>`-formatted articles while clean
@@ -20,8 +19,7 @@
  * `buildAlignedNarration` is the single place that derives the narration text and
  * its map together so the invariant `splitNarrationParagraphs(narrationText)[i]`
  * ↔ `paragraphMap[i]` holds by construction, regardless of how the source text
- * is chunked. Every generation path (client-side, server LLM, server fallback)
- * goes through it, and every player's narration then through `withEndOfArticle`,
+ * is chunked. Narration is derived through it (`directNarration`), and every player's narration then through `withEndOfArticle`,
  * which keeps the invariant.
  *
  * @module narration/paragraph-map
@@ -118,8 +116,7 @@ export const NO_MORE_ARTICLES = "No more articles.";
  * (`o: -1`) but is otherwise a paragraph like any other, to skip to and back
  * from. An article with nothing speakable stays silent.
  *
- * Added where a player is handed the narration, not where it is generated, so
- * the LLM never sees it and narration cached before it existed still ends with it.
+ * Added where a player is handed the narration, not where it is generated.
  */
 export function withEndOfArticle(
   narration: {

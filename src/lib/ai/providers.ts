@@ -1,8 +1,7 @@
 /**
  * The AI providers, and what the rest of the app needs to know about each.
  * Adding one is an entry here plus its implementation on the server: text in
- * `src/server/services/ai-providers.ts` (and `NARRATION_PROVIDERS` if it can
- * do narration's JSON preprocessing), cloud voices in
+ * `src/server/services/ai-providers.ts`, cloud voices in
  * `src/server/services/speech.ts`. Key storage, the settings page and
  * availability follow from the entry; the privacy policy needs updating too
  * (`tests/unit/privacy-policy.test.tsx` checks it links a third party's policy).
@@ -22,7 +21,7 @@ export interface AiProviderInfo {
    * null for the operator's own.
    */
   privacyPolicyUrl: string | null;
-  /** Used for text: summaries and narration text processing. */
+  /** Used for text: summaries. */
   text: boolean;
   /** Used for cloud voices. */
   speech: boolean;
@@ -95,7 +94,7 @@ type ProviderWith<Flag extends "text" | "speech"> = {
   [P in AiProvider]: (typeof AI_PROVIDER_INFO)[P][Flag] extends true ? P : never;
 }[AiProvider];
 
-/** Providers used for text generation (summaries, narration preprocessing). */
+/** Providers used for text generation (summaries). */
 export type TextAiProvider = ProviderWith<"text">;
 /** Providers of cloud voices. */
 export type SpeechProvider = ProviderWith<"speech">;

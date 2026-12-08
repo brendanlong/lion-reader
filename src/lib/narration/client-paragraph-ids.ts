@@ -3,9 +3,8 @@
  *
  * Runs in the browser (`DOMParser`, not linkedom) and does two things with the
  * already-sanitized entry HTML: mark the elements narration can highlight with
- * `data-para-id`, and — when there is no LLM in the loop — derive the text the
- * TTS engine speaks. Both come from the shared walk in `./runs`, so the
- * paragraph indices match the server's (see `./html-to-narration-input`).
+ * `data-para-id`, and derive the text the TTS engine speaks. Both number
+ * elements with `narrationTargets`, so a paragraph's `o` names its element.
  *
  * @module narration/client-paragraph-ids
  */
@@ -18,7 +17,7 @@ export type { ParagraphMapEntry };
 
 /**
  * Parsed into a document with an explicit `<body>`, exactly as the server
- * parses it, rather than into a wrapper element: a `</div>` with no opening tag
+ * parses the demo's narration (`./parse-html`), rather than into a wrapper element: a `</div>` with no opening tag
  * (which the sanitizer passes through, being a streaming rewriter rather than a
  * tree builder) closes a wrapper early, and everything after it would be
  * dropped from the article.
@@ -35,7 +34,7 @@ function parseBody(html: string): HTMLElement {
  * `data-para-id="para-{index}"`, numbered in document order, and returns the
  * HTML to render.
  *
- * The numbering is `narrationTargets`, which the server uses too — that is what
+ * The numbering is `narrationTargets`, which narration uses too — that is what
  * makes a narration paragraph's `o` name the same element here.
  *
  * @example
@@ -49,7 +48,7 @@ export function processHtmlForHighlighting(html: string): string {
 }
 
 /**
- * Result of converting HTML to narration input on the client side.
+ * Narration text and the elements it highlights.
  */
 export interface ClientNarrationResult {
   /** Plain text narration content split by paragraph */
@@ -60,10 +59,6 @@ export interface ClientNarrationResult {
 
 /**
  * Converts HTML to narration-ready text with paragraph mapping.
- *
- * The client-side counterpart of the server's `htmlToNarrationInput`: the same
- * walk over the same elements, in the plain voice a TTS engine speaks verbatim
- * rather than the annotated one the LLM is fed.
  *
  * @example
  * const result = htmlToClientNarration('<p>Hello</p><img src="x" alt="photo">');

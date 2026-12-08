@@ -2,13 +2,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { htmlToNarrationInput } from "@/lib/narration/html-to-narration-input";
+import { narrationOf } from "../utils/narration";
 import { htmlToPlainText } from "@/server/html/strip-html";
 import { sanitizeEntryHtml, sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
 
 /** What the narration would say, in order. */
-function narrated(result: ReturnType<typeof htmlToNarrationInput>): string[] {
-  return result.paragraphs.map((paragraph) => paragraph.text);
+function narrated(result: ReturnType<typeof narrationOf>): string[] {
+  return result.map((paragraph) => paragraph.text);
 }
 
 describe("sanitizeEntryHtml", () => {
@@ -304,7 +304,7 @@ describe("sanitizeEntryHtml", () => {
     // lol_html can only remove an end tag it can pair with an open element, so
     // a stray `</body>`/`</html>` used to pass straight through — and every
     // server-side tree build of the output then stopped there, silently
-    // truncating LLM narration and AI summaries. The allow-list has to cover
+    // truncating narration and AI summaries. The allow-list has to cover
     // end tags too.
     it("drops end tags for tags the allow-list doesn't keep", () => {
       expect(sanitizeEntryHtml("<p>a</p></body><p>b</p></html><p>c</p>")).toBe(
@@ -329,7 +329,7 @@ describe("sanitizeEntryHtml", () => {
       // The user-visible symptom: narration and summaries parse the sanitized
       // HTML with linkedom, which ends the body at a `</body>`.
       const html = sanitizeEntryHtml("<p>a</p></body><p>b</p><p>c</p>") ?? "";
-      expect(narrated(htmlToNarrationInput(html))).toEqual(["a", "b", "c"]);
+      expect(narrated(narrationOf(html))).toEqual(["a", "b", "c"]);
       expect(htmlToPlainText(html)).toBe("a\n\nb\n\nc");
     });
   });

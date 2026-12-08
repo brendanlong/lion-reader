@@ -151,10 +151,6 @@ export const SETTINGS_SEARCH_INDEX = [
       "pitch",
       "highlight paragraph",
       "auto-scroll",
-      "ai text processing",
-      "narration model",
-      "llm",
-      "abbreviations",
     ],
   },
   {
@@ -177,8 +173,7 @@ export const SETTINGS_SEARCH_INDEX = [
     id: "ai-provider-keys",
     page: "/settings/ai",
     title: "AI Provider API Keys",
-    description:
-      "Use your own AI provider key for summaries, narration text processing, and cloud voices.",
+    description: "Use your own AI provider key for summaries and cloud voices.",
     keywords: [...USER_KEY_PROVIDERS.map(aiProviderName), "api key", "llm", "byok"],
     requiresApiKeys: true,
   },
