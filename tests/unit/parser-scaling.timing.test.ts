@@ -235,16 +235,9 @@ const HTML_PARSERS: Record<string, Parser> = {
   cleanContent: (s) => cleanContent(s),
 };
 
-/** Shapes a parser is known to be superlinear on; each has a fix in flight. */
-const KNOWN_SUPERLINEAR: Partial<Record<string, string[]>> = {
-  cleanContent: ["half entities"],
-};
-
 const cases = (parsers: Record<string, Parser>, shapes: Record<string, Shape>) =>
   Object.entries(parsers).flatMap(([parser, parse]) =>
-    Object.entries(shapes)
-      .filter(([shape]) => !KNOWN_SUPERLINEAR[parser]?.includes(shape))
-      .map(([shape, make]) => [parser, shape, parse, make] as const)
+    Object.entries(shapes).map(([shape, make]) => [parser, shape, parse, make] as const)
   );
 
 describe("parsers stay linear in their input", () => {
