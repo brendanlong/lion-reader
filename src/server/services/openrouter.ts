@@ -10,7 +10,7 @@ import { USER_AGENT } from "@/server/http/user-agent";
 import { appUrl } from "@/server/config/env";
 import type { ChatCompletionOptions } from "@/server/services/ai-providers";
 import type { ModelPrice } from "@/server/services/server-key-models";
-import type { PcmStream } from "@/server/services/speech-encoding";
+import { pcmOrWav, type PcmStream } from "@/server/services/speech-encoding";
 import { providerError } from "@/server/services/provider-errors";
 import { CatalogCache } from "@/server/services/catalog-cache";
 
@@ -222,7 +222,8 @@ async function fetchOpenRouterModels(outputModality: string): Promise<OpenRouter
 
 /**
  * Speech as PCM via the OpenAI-compatible speech endpoint, streamed as it's
- * generated. Its format is in the content type (`audio/pcm;rate=24000;channels=1`).
+ * generated, answered once the first audio is in ({@link pcmOrWav}). Its
+ * format is in the content type (`audio/pcm;rate=24000;channels=1`).
  */
 export async function openRouterSpeech(
   apiKey: string,
@@ -255,7 +256,7 @@ export async function openRouterSpeech(
     await response.body.cancel();
     throw new Error(`OpenRouter speech in an unknown format: ${contentType}`);
   }
-  return { sampleRate, channels: param("channels") || 1, data: response.body };
+  return pcmOrWav(response.body, { sampleRate, channels: param("channels") || 1 });
 }
 
 /**

@@ -625,10 +625,11 @@ export const speechRequestSchema = z.object({
 const SPEECH_TIMEOUT_MS = 120_000;
 
 /**
- * Longest one host gets to start speaking, after which it counts as busy and
- * the next host is asked. A healthy host starts within seconds (the
- * self-hosted server sheds a request it can't start within one), so one this
- * slow has hung and would otherwise use up all of {@link SPEECH_TIMEOUT_MS}.
+ * Longest one host gets to start answering with audio, after which it counts
+ * as busy and the next host is asked. A healthy host starts within seconds
+ * (the self-hosted server sheds a request it can't start within a second), so
+ * one this slow has hung and would otherwise use up all of
+ * {@link SPEECH_TIMEOUT_MS}.
  * @testonly
  */
 export const FIRST_AUDIO_TIMEOUT_MS = 15_000;
@@ -706,9 +707,10 @@ async function failoverStandIns(
 }
 
 /**
- * `candidate` speaking `text`, once its first audio is in (as every adapter's
- * `speak` answers). A host with none after {@link FIRST_AUDIO_TIMEOUT_MS} is
- * busy; once audio has started, only `signal` stops it.
+ * `candidate` speaking `text`, once its first audio bytes are in (when every
+ * adapter's `speak` answers, through `pcmOrWav`). A host with none after
+ * {@link FIRST_AUDIO_TIMEOUT_MS} is busy; once audio has started, only
+ * `signal` stops it.
  */
 async function speakBeforeDeadline(
   { model, voice, apiKey }: SpeechCandidate,
@@ -899,7 +901,7 @@ export async function streamSpeech(
   return encodeSpeech(pcm, { pauseSeconds: options.pauseSeconds });
 }
 
-/** How long a busy provider is asked again before the client is told to come back later. */
+/** How long a busy provider is waited for before the client is told to come back later. */
 const BUSY_RETRY_MS = 15_000;
 export const BUSY_FIRST_WAIT_MS = 500;
 const BUSY_MAX_WAIT_MS = 5_000;
@@ -907,9 +909,11 @@ const BUSY_MAX_WAIT_MS = 5_000;
 /**
  * `speak`, asked again while the provider is busy ({@link classifyProviderError}:
  * a plan's concurrency limit, say, which several listeners on the server's key
- * can hit together, or an overloaded or unreachable provider), waiting as long
- * as it asks, within reason. Past {@link BUSY_RETRY_MS} the last busy error is
- * thrown, for the client to retry later.
+ * can hit together, or an overloaded, unreachable or silent provider), waiting
+ * as long as it asks, within reason. Past {@link BUSY_RETRY_MS} of waits the
+ * last busy error is thrown, for the client to retry later. Only the waits
+ * count: a round that took {@link FIRST_AUDIO_TIMEOUT_MS} on a silent host
+ * would otherwise leave none for the others.
  */
 export async function speakWhenFree<T>(
   speak: () => Promise<T>,
@@ -918,7 +922,7 @@ export async function speakWhenFree<T>(
   sleep: (ms: number, signal: AbortSignal) => Promise<unknown> = (ms, abort) =>
     setTimeout(ms, undefined, { signal: abort })
 ): Promise<T> {
-  const deadline = Date.now() + budgetMs;
+  let waited = 0;
   let wait = BUSY_FIRST_WAIT_MS;
   for (;;) {
     try {
@@ -928,8 +932,9 @@ export async function speakWhenFree<T>(
       const askedSeconds = error instanceof ProviderBusyError ? error.retryAfterSeconds : null;
       const asked = askedSeconds === null ? wait : askedSeconds * 1000;
       const delay = jittered(Math.min(Math.max(asked, BUSY_FIRST_WAIT_MS), BUSY_MAX_WAIT_MS));
-      if (Date.now() + delay > deadline) throw error;
+      if (waited + delay > budgetMs) throw error;
       await sleep(delay, signal);
+      waited += delay;
       wait = Math.min(wait * 2, BUSY_MAX_WAIT_MS);
     }
   }

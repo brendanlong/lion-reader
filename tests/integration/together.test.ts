@@ -334,15 +334,17 @@ describe("speech failover", () => {
     );
   });
 
-  it("moves on from a host that sends no audio in time, as from a busy one (#2207)", async () => {
+  it("gives up on a host that sends no audio in time and waits it out as busy (#2207)", async () => {
+    process.env.MODEL_FAILOVER = `${ORPHEUS},${BREEZE}`;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     stalling.set(KOKORO, "silent");
     const before = requests.length;
     const said = speak({ plan: null });
     await vi.waitFor(() => expect(requests.length).toBe(before + 1));
+    stalling.clear();
     await vi.advanceTimersByTimeAsync(FIRST_AUDIO_TIMEOUT_MS);
     vi.useRealTimers();
-    expect(modelsOf(await said)).toEqual([KOKORO, ORPHEUS]);
+    expect(modelsOf(await said)).toEqual([KOKORO, KOKORO]);
     await vi.waitFor(() => expect(abandoned).toBe(1));
   });
 

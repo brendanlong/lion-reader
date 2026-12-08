@@ -28,7 +28,7 @@ describe("speakWhenFree", () => {
     vi.useRealTimers();
   });
 
-  /** Waits by moving the clock the deadline is measured on. */
+  /** Waits by moving the clock. */
   const advance = async (ms: number) => {
     vi.setSystemTime(Date.now() + ms);
   };
@@ -75,6 +75,22 @@ describe("speakWhenFree", () => {
         advance
       )
     ).rejects.toBe(busy);
+  });
+
+  it("counts only its waits against the budget, not time spent asking (#2207)", async () => {
+    let calls = 0;
+    const result = await speakWhenFree(
+      async () => {
+        // As long as the whole budget: a host that never started speaking.
+        await advance(2 * BUSY_FIRST_WAIT_MS);
+        if (++calls < 2) throw new ProviderBusyError("busy", null);
+        return "speech";
+      },
+      signal(),
+      2 * BUSY_FIRST_WAIT_MS,
+      advance
+    );
+    expect(result).toBe("speech");
   });
 
   it("gives up on a provider that stays unreachable within the same budget", async () => {
