@@ -1,11 +1,9 @@
 /**
  * NarrationControls Component
  *
- * Provides playback controls for article narration:
- * - Play/pause button
- * - Skip forward/backward buttons
- * - Current paragraph indicator
- * - Loading state
+ * The Listen toggle that turns article narration on and off and, while it's
+ * on, its transport: play/pause, skip forward/backward and the current
+ * paragraph.
  *
  * Only renders if narration is supported in the current browser.
  *
@@ -66,7 +64,7 @@ export interface NarrationControlsProps {
  * if the Web Speech API is supported in the current browser.
  */
 export function NarrationControlsImpl({ narration, startsAtMark = false }: NarrationControlsProps) {
-  const { state, play, pause, skipForward, skipBackward, isSupported, isCheckingVoices } =
+  const { state, play, pause, stop, skipForward, skipBackward, isSupported, isCheckingVoices } =
     narration;
   const phase = getNarrationPhase(state);
   const { enabled: shortcutsEnabled } = useKeyboardShortcutsContext();
@@ -85,116 +83,116 @@ export function NarrationControlsImpl({ narration, startsAtMark = false }: Narra
   }
 
   const { currentNarrationParagraph, totalParagraphs } = state;
-  const {
-    isPlaying,
-    isPaused,
-    isBuffering,
-    isGenerating,
-    isActive,
-    shouldPause,
-    canSkipBackward,
-    canSkipForward,
-  } = phase;
+  const { isPlaying, isBuffering, isGenerating, isActive, shouldPause } = phase;
+  const { canSkipBackward, canSkipForward } = phase;
+  const isOn = isActive || isGenerating;
 
-  // Determine the main button label and icon
-  let mainButtonLabel: string;
-  let mainButtonIcon: React.ReactNode;
-
+  let playPauseLabel: string;
+  let playPauseIcon: React.ReactNode;
   if (isGenerating) {
-    mainButtonLabel = "Generating...";
-    mainButtonIcon = <SpinnerIcon className="h-5 w-5" />;
+    playPauseLabel = "Generating...";
+    playPauseIcon = <SpinnerIcon className="h-5 w-5" />;
   } else if (isBuffering) {
     // A chunk is generating, but playback is active — keep the spinner as an
     // activity indicator while letting the button pause.
-    mainButtonLabel = "Pause";
-    mainButtonIcon = <SpinnerIcon className="h-5 w-5" />;
+    playPauseLabel = "Pause";
+    playPauseIcon = <SpinnerIcon className="h-5 w-5" />;
   } else if (isPlaying) {
-    mainButtonLabel = "Pause";
-    mainButtonIcon = <PauseIcon className="h-5 w-5" />;
-  } else if (isPaused) {
-    mainButtonLabel = "Resume";
-    mainButtonIcon = <PlayIcon className="h-5 w-5" />;
+    playPauseLabel = "Pause";
+    playPauseIcon = <PauseIcon className="h-5 w-5" />;
   } else {
-    mainButtonLabel = "Listen";
-    mainButtonIcon = <NarrationIcon />;
+    playPauseLabel = "Resume";
+    playPauseIcon = <PlayIcon className="h-5 w-5" />;
   }
-  const isListen = mainButtonLabel === "Listen";
   const listenDescription = startsAtMark
     ? "Listen from the highlighted paragraph"
     : "Listen to this article";
 
   return (
-    <div
-      className={`flex items-center justify-center gap-1 ${isActive ? "max-sm:basis-full" : ""}`}
-    >
-      {/* Skip backward button - only show when active */}
-      {isActive && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={skipBackward}
-          disabled={!canSkipBackward}
-          aria-label="Previous paragraph"
-          title={entryActionTitle("Previous paragraph", {
-            hotkey: SHORTCUTS.previousParagraph.hotkey,
-            enabled: shortcutsEnabled,
-          })}
-          className="min-w-[36px] px-2"
-        >
-          <SkipBackwardIcon />
-        </Button>
-      )}
-
-      {/* Main play/pause button */}
+    <>
+      {/* Stays where it is while narration is on, to turn it off again. */}
       <Button
-        variant="ghost"
+        variant={isOn ? "primary" : "ghost"}
         size="sm"
-        onClick={shouldPause ? pause : play}
-        disabled={isGenerating || (isCheckingVoices && !shouldPause)}
-        aria-label={isListen && startsAtMark ? listenDescription : mainButtonLabel}
-        title={entryActionTitle(isListen ? listenDescription : mainButtonLabel, {
-          hotkey: SHORTCUTS.playPause.hotkey,
-          enabled: shortcutsEnabled,
-        })}
+        onClick={isOn ? stop : play}
+        disabled={isCheckingVoices && !isOn}
+        aria-pressed={isOn}
+        aria-label={!isOn && startsAtMark ? listenDescription : "Listen"}
+        title={
+          isOn
+            ? "Stop listening"
+            : entryActionTitle(listenDescription, {
+                hotkey: SHORTCUTS.playPause.hotkey,
+                enabled: shortcutsEnabled,
+              })
+        }
       >
-        {mainButtonIcon}
-        {/* Once narration starts, the skip buttons and counter join this one, so
-            the transport goes icon-only to keep the action bar on one row. */}
-        <span className={isListen ? ENTRY_ACTION_LABEL_CLASSES : "sr-only"}>{mainButtonLabel}</span>
+        <NarrationIcon />
+        <span className={ENTRY_ACTION_LABEL_CLASSES}>Listen</span>
       </Button>
 
-      {/* Skip forward button - only show when active */}
-      {isActive && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={skipForward}
-          disabled={!canSkipForward}
-          aria-label="Next paragraph"
-          title={entryActionTitle("Next paragraph", {
-            hotkey: SHORTCUTS.nextParagraph.hotkey,
-            enabled: shortcutsEnabled,
-          })}
-          className="min-w-[36px] px-2"
-        >
-          <SkipForwardIcon />
-        </Button>
-      )}
+      {/* Icon-only, and on phones a row of its own, to keep the action bar's first row as it was. */}
+      {isOn && (
+        <div className="flex items-center justify-center gap-1 max-sm:basis-full">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={skipBackward}
+            disabled={!canSkipBackward}
+            aria-label="Previous paragraph"
+            title={entryActionTitle("Previous paragraph", {
+              hotkey: SHORTCUTS.previousParagraph.hotkey,
+              enabled: shortcutsEnabled,
+            })}
+            className="min-w-[36px] px-2"
+          >
+            <SkipBackwardIcon />
+          </Button>
 
-      {/* Paragraph indicator - only show when active */}
-      {isActive && totalParagraphs > 0 && (
-        <span
-          className="ui-text-xs text-muted pr-1 tabular-nums"
-          title="Click a paragraph to narrate from there"
-        >
-          <span aria-hidden="true">
-            {currentNarrationParagraph + 1}/{totalParagraphs}
-          </span>
-          <span className="sr-only">
-            Paragraph {currentNarrationParagraph + 1} of {totalParagraphs}
-          </span>
-        </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={shouldPause ? pause : play}
+            disabled={isGenerating || (isCheckingVoices && !shouldPause)}
+            aria-label={playPauseLabel}
+            title={entryActionTitle(playPauseLabel, {
+              hotkey: SHORTCUTS.playPause.hotkey,
+              enabled: shortcutsEnabled,
+            })}
+          >
+            {playPauseIcon}
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={skipForward}
+            disabled={!canSkipForward}
+            aria-label="Next paragraph"
+            title={entryActionTitle("Next paragraph", {
+              hotkey: SHORTCUTS.nextParagraph.hotkey,
+              enabled: shortcutsEnabled,
+            })}
+            className="min-w-[36px] px-2"
+          >
+            <SkipForwardIcon />
+          </Button>
+
+          {totalParagraphs > 0 && (
+            <span
+              className="ui-text-xs text-muted pr-1 tabular-nums"
+              title="Click a paragraph to narrate from there"
+            >
+              <span aria-hidden="true">
+                {currentNarrationParagraph + 1}/{totalParagraphs}
+              </span>
+              <span className="sr-only">
+                Paragraph {currentNarrationParagraph + 1} of {totalParagraphs}
+              </span>
+            </span>
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }

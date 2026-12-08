@@ -9,14 +9,14 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Press Listen and Lion Reader reads any article aloud in a natural voice, highlighting along as it goes, and can keep playing with your screen locked.",
-  publishedAt: new Date("2026-12-07T23:00:00Z"),
+  publishedAt: new Date("2026-12-08T23:00:00Z"),
   score: 220,
   starred: true,
   summaryHtml: `<p>Press <strong>Listen</strong> on any article to hear it read aloud with paragraph highlighting, skipping, speed control, lock-screen controls, and automatic continuation to the next article. Voices are Cloud, Downloaded (offline) or Built-in. Privacy details vary by voice type.</p>`,
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-12-06"),
   contentHtml: `
-    <p>Sometimes you want to listen instead of read &mdash; while cooking, commuting, or just giving your eyes a rest. Press <strong>Listen</strong> (the speaker icon) in the action bar at the bottom of any article &mdash; including newsletters and saved pages &mdash; and Lion Reader reads it aloud in a natural-sounding voice, highlighting each paragraph as it goes. Try it on this one.</p>
+    <p>Sometimes you want to listen instead of read &mdash; while cooking, commuting, or just giving your eyes a rest. Press <strong>Listen</strong> (the speaker icon) in the action bar at the bottom of any article &mdash; including newsletters and saved pages &mdash; and Lion Reader reads it aloud in a natural-sounding voice, highlighting each paragraph as it goes. Press it again to turn narration off. Try it on this one.</p>
 
     <h3>Follow Along or Put Your Phone Away</h3>
 

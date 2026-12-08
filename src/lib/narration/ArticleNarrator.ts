@@ -210,9 +210,10 @@ export class ArticleNarrator {
       return;
     }
 
+    const wasPaused = this.status === "paused";
     // Set status BEFORE cancel to prevent handleUtteranceEnd from auto-advancing
     this.setStatus("idle");
-    this.cancelUtterance();
+    this.cancelPausedOrSpeaking(wasPaused);
     this.currentIndex = 0;
   }
 
@@ -314,9 +315,13 @@ export class ArticleNarrator {
    * Cancels the current utterance so a skip can speak another paragraph.
    */
   private cancelForSkip(): void {
+    this.cancelPausedOrSpeaking(this.status === "paused");
+  }
+
+  private cancelPausedOrSpeaking(wasPaused: boolean): void {
     // Engines can stay paused across cancel(), silently queueing the next
     // utterance (Firefox never paused the engine; see pause()).
-    if (this.status === "paused" && !this.isFirefoxBrowser) {
+    if (wasPaused && !this.isFirefoxBrowser) {
       speechSynthesis.resume();
     }
     this.cancelUtterance();
