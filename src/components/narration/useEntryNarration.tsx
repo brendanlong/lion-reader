@@ -26,7 +26,8 @@ import {
   type UseNarrationReturn,
 } from "./useNarrationTypes";
 import { useNarrationSettings } from "@/lib/narration/settings";
-import { seekTargetElement } from "@/lib/narration/seek-target";
+import { firstVisibleElement, seekTargetElement } from "@/lib/narration/seek-target";
+import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import { NEXT_ARTICLE, NO_MORE_ARTICLES } from "@/lib/narration/paragraph-map";
 import { processHtmlForHighlighting } from "@/lib/narration/client-paragraph-ids";
 import {
@@ -185,6 +186,24 @@ export function useEntryNarration({
     [isNarrationActive, isGenerating, isSupported, canMark, content, mark, playFromElement]
   );
 
+  // The part of the screen the article shows in, clear of the action bar.
+  const scrollContainerRef = useScrollContainer();
+  const readerView = useCallback(() => {
+    const box = scrollContainerRef?.current?.getBoundingClientRect();
+    return {
+      top: box?.top ?? 0,
+      bottom: (box?.bottom ?? window.innerHeight) - ACTION_BAR_CLEARANCE_PX,
+    };
+  }, [scrollContainerRef]);
+
+  // Listen starts from the marked paragraph or, with none, the first one on screen.
+  const startElement = useCallback(() => {
+    if (markedElement !== null) return markedElement;
+    if (!contentRef.current) return null;
+    const { top, bottom } = readerView();
+    return firstVisibleElement(contentRef.current, top, bottom);
+  }, [markedElement, contentRef, readerView]);
+
   // Marked in the browser (DOMParser), so server rendering shows `content` as is.
   const inBrowser = useSyncExternalStore(
     () => () => {},
@@ -212,14 +231,9 @@ export function useEntryNarration({
 
     if (!element) return;
 
-    // Check if element is already in viewport
     const rect = element.getBoundingClientRect();
-    // Account for the header (scroll-margin-top is 100px in CSS)
-    const headerHeight = 100;
-    const isInViewport =
-      rect.top >= headerHeight && rect.bottom <= window.innerHeight - ACTION_BAR_CLEARANCE_PX;
-
-    if (!isInViewport) {
+    const view = readerView();
+    if (rect.top < view.top || rect.bottom > view.bottom) {
       element.scrollIntoView({
         behavior: "smooth",
         block: "center",
@@ -227,6 +241,7 @@ export function useEntryNarration({
     }
   }, [
     contentRef,
+    readerView,
     highlightedParagraph,
     isSupported,
     narrationSettings.autoScrollEnabled,
@@ -244,7 +259,7 @@ export function useEntryNarration({
         showOriginal={showOriginal}
         prerecordedVoice={prerecordedVoice}
         following={following}
-        startElement={markedElement}
+        startElement={startElement}
         onFinished={goOn}
         onNothingToSay={onNothingToSay}
         onChange={setNarrationEngine}

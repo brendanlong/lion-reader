@@ -60,3 +60,24 @@ export function selectionStartElement(
     Array.from(root.querySelectorAll("[data-para-id]")).find((el) => range.intersectsNode(el))
   );
 }
+
+/**
+ * The narration element index (`data-para-id`) "Listen" starts from with
+ * nothing marked: the first numbered element in `root` whose top is on screen,
+ * between `top` and `bottom` (viewport coordinates), or, with none starting
+ * there (one long element fills the screen), the one across `top`. Null when
+ * no element is on screen.
+ */
+export function firstVisibleElement(root: ParentNode, top: number, bottom: number): number | null {
+  let across: Element | undefined;
+  for (const element of root.querySelectorAll("[data-para-id]")) {
+    const box = element.getBoundingClientRect();
+    // Not rendered (hidden, or an image yet to load).
+    if (box.width === 0 && box.height === 0) continue;
+    // In document order, so everything after this is below the screen too.
+    if (box.top >= bottom) break;
+    if (box.top >= top) return narrationElementIndex(element);
+    if (box.bottom > top) across = element;
+  }
+  return narrationElementIndex(across);
+}

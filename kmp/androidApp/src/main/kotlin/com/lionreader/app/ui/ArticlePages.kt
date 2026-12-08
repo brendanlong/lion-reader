@@ -14,8 +14,8 @@ import com.lionreader.shared.data.EntryDetail
 /**
  * What the article screen knows of each of its pages, changed only through the functions here: the
  * article as its page loaded it (so the bars can follow the page a swipe is heading to), the text
- * its reader extracted to narrate, the paragraph the reader marked in it, whether its end is on
- * screen, and its summary's and full content's state.
+ * its reader extracted to narrate, the paragraph the reader marked in it and the first one on
+ * screen, whether its end is on screen, and its summary's and full content's state.
  */
 @Stable
 internal class ArticlePages(
@@ -25,6 +25,8 @@ internal class ArticlePages(
     private val entries = mutableStateMapOf<String, EntryDetail>()
     private val spoken = mutableStateMapOf<String, List<String>>()
     private val marks = mutableStateMapOf<String, Int>()
+    /** Read only as Listen is pressed, so not state: scrolling recomposes nothing. */
+    private val visible = mutableMapOf<String, Int>()
     private var endsShown by mutableStateOf(emptySet<String>())
     /**
      * Summaries the user asked to see; hidden until then, like on the web. Kept across rotation.
@@ -49,8 +51,11 @@ internal class ArticlePages(
 
     fun paragraphs(id: String): List<String>? = spoken[id]
 
-    /** The paragraph (of [paragraphs]) the reader marked in [id], where Listen starts. */
+    /** The paragraph (of [paragraphs]) the reader marked in [id]. */
     fun marked(id: String): Int? = marks[id]
+
+    /** Where Listen starts in [id]: the marked paragraph, else the first one on screen. */
+    fun listenStart(id: String): Int = marks[id] ?: visible[id] ?: 0
 
     fun endShown(id: String): Boolean = id in endsShown
 
@@ -60,6 +65,7 @@ internal class ArticlePages(
             entries.remove(id)
             spoken.remove(id)
             marks.remove(id)
+            visible.remove(id)
             endsShown -= id
         } else {
             entries[id] = entry
@@ -77,6 +83,11 @@ internal class ArticlePages(
      */
     fun tapped(id: String, paragraph: Int) {
         if (marks[id] == paragraph) marks.remove(id) else marks[id] = paragraph
+    }
+
+    /** The first paragraph of [id] on screen, if any is. */
+    fun scrolledTo(id: String, paragraph: Int?) {
+        if (paragraph == null) visible.remove(id) else visible[id] = paragraph
     }
 
     /** Narration is on: it has its own place, and marks none when it stops. */

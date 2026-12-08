@@ -278,7 +278,7 @@ internal fun EntryScreen(
                         articles.keepBody(current.id)
                         graph.narrator.narrate(
                             NarratedArticle.of(current, paragraphs),
-                            fromParagraph = articles.marked(current.id) ?: 0,
+                            fromParagraph = articles.listenStart(current.id),
                         )
                     }
                 }
@@ -508,6 +508,9 @@ internal fun EntryScreen(
                                 autoScroll = settings.narrationAutoScroll && narration != null,
                                 onParagraphs = { paragraphs ->
                                     pageId?.let { articles.extracted(it, paragraphs) }
+                                },
+                                onVisible = { paragraph ->
+                                    pageId?.let { articles.scrolledTo(it, paragraph) }
                                 },
                                 onListenFrom = { paragraph ->
                                     pageId?.let { listenFrom(graph, articles, it, paragraph) }

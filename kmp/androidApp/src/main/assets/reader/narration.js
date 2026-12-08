@@ -561,6 +561,17 @@
       Array.from(root.querySelectorAll("[data-para-id]")).find((el) => range.intersectsNode(el))
     );
   }
+  function firstVisibleElement(root, top, bottom) {
+    let across;
+    for (const element of root.querySelectorAll("[data-para-id]")) {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      if (box.top >= bottom) break;
+      if (box.top >= top) return narrationElementIndex(element);
+      if (box.bottom > top) across = element;
+    }
+    return narrationElementIndex(across);
+  }
 
   // src/lib/narration/app-reader.ts
   var HIGHLIGHT_CLASS = "lr-narrating";
@@ -586,6 +597,17 @@
     }
   }
   var paragraphMap = prepare();
+  var lastVisible;
+  function reportVisible() {
+    const element = firstVisibleElement(document, 0, window.innerHeight);
+    const paragraph = element === null ? null : narrationParagraphForElement(paragraphMap, element);
+    if (paragraph === lastVisible) return;
+    lastVisible = paragraph;
+    window.lionReader?.postMessage(JSON.stringify({ type: "visible", paragraph }));
+  }
+  reportVisible();
+  document.addEventListener("scroll", reportVisible, { passive: true });
+  window.addEventListener("resize", reportVisible);
   window.lionNarration = {
     highlight(paragraph, scroll, smooth = true) {
       document.querySelectorAll(`.${HIGHLIGHT_CLASS}`).forEach((el) => el.classList.remove(HIGHLIGHT_CLASS));
@@ -614,6 +636,8 @@
       paragraphMap = prepare();
       const again = id ? document.querySelector(`[data-para-id="${id}"]`) : null;
       if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
+      lastVisible = void 0;
+      reportVisible();
     }
   };
   var hadSelectionAtPointerDown = false;

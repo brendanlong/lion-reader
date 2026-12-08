@@ -6,8 +6,9 @@
  * `htmlToClientNarration` does on the web.
  *
  * Talks to the app over its `lionReader` message channel: it sends each
- * article's narration (`{type: "narration"}`) and the paragraph the user
- * tapped (`{type: "tap"}`), and the app calls `lionNarration.highlight`,
+ * article's narration (`{type: "narration"}`), the paragraph the user
+ * tapped (`{type: "tap"}`) and the first one on screen, where Listen starts
+ * with none marked (`{type: "visible"}`, as that changes), and the app calls `lionNarration.highlight`,
  * `lionNarration.selectedParagraph` (for "Listen" on a selection) and
  * `lionNarration.replaceArticle` (to show another article in the same page).
  *
@@ -22,7 +23,7 @@ import {
   type ParagraphMapEntry,
 } from "./paragraph-map";
 import { directNarration } from "./runs";
-import { seekTargetElement, selectionStartElement } from "./seek-target";
+import { firstVisibleElement, seekTargetElement, selectionStartElement } from "./seek-target";
 
 interface AppChannel {
   postMessage(message: string): void;
@@ -78,6 +79,19 @@ function prepare(): ParagraphMapEntry[] {
 
 let paragraphMap = prepare();
 
+let lastVisible: number | null | undefined;
+function reportVisible() {
+  const element = firstVisibleElement(document, 0, window.innerHeight);
+  const paragraph = element === null ? null : narrationParagraphForElement(paragraphMap, element);
+  if (paragraph === lastVisible) return;
+  lastVisible = paragraph;
+  window.lionReader?.postMessage(JSON.stringify({ type: "visible", paragraph }));
+}
+reportVisible();
+// Content loading above the screen doesn't move what's on it (scroll anchoring).
+document.addEventListener("scroll", reportVisible, { passive: true });
+window.addEventListener("resize", reportVisible);
+
 window.lionNarration = {
   highlight(paragraph, scroll, smooth = true) {
     document
@@ -113,6 +127,9 @@ window.lionNarration = {
     paragraphMap = prepare();
     const again = id ? document.querySelector(`[data-para-id="${id}"]`) : null;
     if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
+    // Its paragraphs are another article's, whichever is on screen.
+    lastVisible = undefined;
+    reportVisible();
   },
 };
 

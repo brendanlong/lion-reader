@@ -68,6 +68,22 @@ class ArticlePagesTest {
     }
 
     @Test
+    fun listenStartsAtTheMarkElseTheFirstParagraphOnScreenElseTheTop() {
+        val pages = ArticlePages()
+        pages.extracted("a", listOf("One.", "Two.", "Three."))
+        assertEquals(0, pages.listenStart("a"))
+
+        pages.scrolledTo("a", 2)
+        assertEquals(2, pages.listenStart("a"))
+        pages.tapped("a", 1)
+        assertEquals(1, pages.listenStart("a"))
+
+        pages.tapped("a", 1)
+        pages.scrolledTo("a", null)
+        assertEquals(0, pages.listenStart("a"))
+    }
+
+    @Test
     fun summarizingStartsOnceAndShowsTheSummary() {
         val pages = ArticlePages()
         assertTrue(pages.startSummarizing("a"))
