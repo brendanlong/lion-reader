@@ -1,23 +1,25 @@
 /**
- * Lion Reader Custom Service Worker Extensions
+ * Lion Reader service worker, bundled to public/sw.js by
+ * scripts/build-service-worker.mjs.
  *
- * This file extends the auto-generated service worker from next-pwa.
- * It handles the Share Target API for URLs and files.
+ * It exists for the Share Target API (URLs and files) and PWA installability,
+ * and deliberately caches nothing. Offline wouldn't work anyway (navigations
+ * aren't intercepted and no HTML or data is cached), and caching assets here
+ * only duplicated the browser's HTTP cache, added a worker round-trip for
+ * assets the browser could serve from memory (an image-paint flash), and let a
+ * freshly activated worker serve newer chunks to a tab still running older
+ * HTML. Static assets are already immutable and content-hashed, or CDN-served
+ * with long cache-control headers.
  *
  * For URL shares, the service worker redirects to /save which handles
  * saving the article and auto-closes itself.
  *
  * File shares store the file in IndexedDB and redirect to /save for processing.
- *
- * Note: The main caching of Next.js static assets is handled by next-pwa's
- * Workbox configuration in next.config.ts. This file only adds custom handlers.
  */
 
 import { putSharedFile } from "../src/lib/share-store";
 
-// Service worker global scope - 'self' refers to the service worker context
-// Use 'any' to bypass strict type checking for service worker-specific APIs
-// that aren't fully typed in the standard lib.webworker
+// 'self' is the service worker global scope here.
 const sw = self as unknown as ServiceWorkerGlobalScope & typeof globalThis;
 
 // FetchEvent type for service workers
@@ -37,6 +39,16 @@ async function fileToBase64(file: File | Blob): Promise<string> {
   }
   return btoa(binary);
 }
+
+// A new worker takes over open tabs immediately instead of waiting for them all
+// to close.
+sw.addEventListener("install", () => {
+  void sw.skipWaiting();
+});
+
+sw.addEventListener("activate", (event) => {
+  (event as ExtendableEvent).waitUntil(sw.clients.claim());
+});
 
 // Handle share target POST requests
 sw.addEventListener("fetch", ((event: SWFetchEvent) => {
@@ -111,9 +123,8 @@ sw.addEventListener("fetch", ((event: SWFetchEvent) => {
     return; // Don't continue to other handlers
   }
 
-  // Navigation requests are NOT intercepted. Letting the browser handle them
-  // natively preserves streaming SSR without any service worker overhead.
-  // Non-navigation assets are handled by Workbox's precaching and runtime caching.
+  // Everything else, navigations included, is left to the browser, which
+  // preserves streaming SSR and the browser's own HTTP cache.
 }) as EventListener);
 
 export {};

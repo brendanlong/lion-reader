@@ -5,7 +5,7 @@
  *
  * - The strict per-request policy (`buildContentSecurityPolicy`), built around
  *   a random nonce so `script-src` can be locked down while still allowing the
- *   app's own inline scripts (the theme/text-appearance/service-worker scripts
+ *   app's own inline scripts (the theme/text-appearance scripts
  *   in `src/app/root-document.tsx`, plus next-themes' theme script). Entry
  *   bodies render untrusted-but-sanitized HTML via `dangerouslySetInnerHTML`,
  *   so this CSP is the backstop that turns a sanitizer regression from an XSS
