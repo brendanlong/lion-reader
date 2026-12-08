@@ -11,6 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { convertUploadedFile } from "@/server/file/process-upload";
 import { createDocxConverter } from "@/server/file/docx-to-html";
 import { createConversionSlot } from "@/server/file/conversion-slot";
+import { maxDocumentImageBytes } from "@/server/file/image-budget";
 import { usageLimitsConfig } from "@/server/config/env";
 import { getAppErrorCode } from "@/server/errors";
 import { buildMinimalDocx, buildZip, buildDocxWithRepeatedImage } from "../utils/docx";
@@ -82,6 +83,18 @@ describe("docx conversion bounds", () => {
     const docx = buildDocxWithRepeatedImage({ imageBytes: 1024, references: 2 });
     const converted = await convertUploadedFile(docx, "images.docx");
     expect(converted.html.match(/<img src="data:image\/png;base64,/g)).toHaveLength(2);
+  });
+
+  it("converts images whose data URIs alone pass the saved-article limit", async () => {
+    // Saving moves them to storage, so only the rest of the HTML must fit.
+    const imageBytes = Math.ceil(usageLimitsConfig.maxSavedArticleSizeBytes * 0.8);
+    expect(imageBytes).toBeLessThan(maxDocumentImageBytes());
+    const docx = buildDocxWithRepeatedImage({ imageBytes, references: 1 });
+
+    const converted = await convertUploadedFile(docx, "photos.docx");
+
+    expect(converted.html.length).toBeGreaterThan(usageLimitsConfig.maxSavedArticleSizeBytes);
+    expect(converted.html).toContain('<img src="data:image/png;base64,');
   });
 
   it("converts uploads that arrive together", async () => {

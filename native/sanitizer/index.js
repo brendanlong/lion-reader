@@ -52,6 +52,7 @@ exports.embedCanonicalHostnames = nativeBinding.embedCanonicalHostnames;
 exports.normalizeEmbed = nativeBinding.normalizeEmbed;
 exports.absolutizeUrls = nativeBinding.absolutizeUrls;
 exports.absolutizeUrlsAsync = nativeBinding.absolutizeUrlsAsync;
+exports.describeImage = nativeBinding.describeImage;
 
 // Drift guard: every name re-exported above must resolve to a real symbol in
 // the binary. A re-export that comes out `undefined` means sanitizer.node has

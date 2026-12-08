@@ -41,7 +41,6 @@ import { processMarkdown } from "@/server/markdown";
 import { detectFileType, getSupportedTypesDescription } from "@/server/file/process-upload";
 import { type SupportedFileType } from "@/lib/upload-file-types";
 import { usageLimitsConfig } from "@/server/config/env";
-import { sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
 import { stripHtml } from "@/server/html/strip-html";
 import { escapeHtml } from "@/lib/plain-text-html";
 import { logger } from "@/lib/logger";
@@ -121,6 +120,15 @@ export interface SaveArticleResult extends SavedArticle {
   outcome: SaveArticleOutcome;
 }
 
+/**
+ * The unread counts of the lists the article is in after a save or upload
+ * (the global ones and its collections), as {@link deleteSavedArticle} returns
+ * those of the lists it left.
+ */
+interface SavedArticleCounts {
+  counts: BulkUnreadCounts;
+}
+
 export interface UploadArticleParams extends CollectionsParam {
   /** Article content in Markdown format */
   content: string;
@@ -160,14 +168,7 @@ export const savedArticleMetadataSchema = z.object({
   savedAt: z.date(),
 });
 
-export type SavedArticle = z.infer<typeof savedArticleMetadataSchema> & {
-  /**
-   * Sanitized article body. The Wallabag POST response sends it to clients as
-   * `content` (via `formatSavedArticle`), so raw fetched HTML must never appear
-   * here.
-   */
-  contentCleaned: string | null;
-};
+export type SavedArticle = z.infer<typeof savedArticleMetadataSchema>;
 
 /**
  * A newly inserted saved article, with the list item its `new_entry` event
@@ -306,11 +307,6 @@ async function insertSavedEntry(
     entry: listItem.entry,
   });
 
-  // Sanitize the body for the returned SavedArticle: callers like the Wallabag
-  // POST response send it to clients, so raw fetched HTML must not leave the
-  // service layer here either.
-  const contentCleaned = await sanitizeEntryHtmlAsync(params.contentCleaned);
-
   return {
     article: {
       id: entryId,
@@ -319,7 +315,6 @@ async function insertSavedEntry(
       siteName: params.siteName,
       author: params.author,
       imageUrl: values.imageUrl,
-      contentCleaned,
       excerpt: params.summary,
       read: false,
       starred: false,
@@ -427,16 +422,11 @@ async function selectExistingSavedRow(db: typeof dbType, userId: string, normali
   return row;
 }
 
-/**
- * Shape an already-saved row into a {@link SavedArticle}, sanitizing the stored
- * raw body per read off the event loop (raw content must not leave the service
- * layer).
- */
-async function savedArticleFromRow({
+/** Shape an already-saved row into a {@link SavedArticle}. */
+function savedArticleFromRow({
   entry,
   userState,
-}: NonNullable<Awaited<ReturnType<typeof selectExistingSavedRow>>>): Promise<SavedArticle> {
-  const cleaned = await sanitizeEntryHtmlAsync(entry.contentCleaned);
+}: NonNullable<Awaited<ReturnType<typeof selectExistingSavedRow>>>): SavedArticle {
   return {
     id: entry.id,
     url: entry.url,
@@ -444,7 +434,6 @@ async function savedArticleFromRow({
     siteName: entry.siteName,
     author: entry.author,
     imageUrl: entry.imageUrl,
-    contentCleaned: cleaned,
     excerpt: entry.summary,
     read: userState.read,
     starred: userState.starred,
@@ -453,10 +442,10 @@ async function savedArticleFromRow({
 }
 
 /** An already-saved row as a {@link SaveArticleResult} with outcome `"existing"`. */
-async function toExistingSavedArticle(
+function toExistingSavedArticle(
   row: NonNullable<Awaited<ReturnType<typeof selectExistingSavedRow>>>
-): Promise<SaveArticleResult> {
-  return { ...(await savedArticleFromRow(row)), outcome: "existing" };
+): SaveArticleResult {
+  return { ...savedArticleFromRow(row), outcome: "existing" };
 }
 
 const UPLOAD_ROW = { userId: userEntries.userId, entryId: userEntries.entryId };
@@ -486,12 +475,9 @@ async function selectInsertedSavedArticle(
     .limit(1);
   if (!row?.subscriptionId) return null;
   const { entry, userState } = row;
-  const [article, tagLists] = await Promise.all([
-    savedArticleFromRow(row),
-    listEntryTagLists(db, userId, [entry.id]),
-  ]);
+  const tagLists = await listEntryTagLists(db, userId, [entry.id]);
   return {
-    article,
+    article: savedArticleFromRow(row),
     listItem: {
       entryId: entry.id,
       subscriptionId: row.subscriptionId,
@@ -552,10 +538,19 @@ export async function saveArticle(
   db: typeof dbType,
   userId: string,
   params: SaveArticleParams
-): Promise<SaveArticleResult> {
-  return withCollections(db, userId, params.collectionIds, () =>
+): Promise<SaveArticleResult & SavedArticleCounts> {
+  const saved = await withCollections(db, userId, params.collectionIds, () =>
     saveArticleContent(db, userId, params)
   );
+  return { ...saved, counts: await savedArticleCounts(db, userId, saved.id) };
+}
+
+function savedArticleCounts(
+  db: typeof dbType,
+  userId: string,
+  articleId: string
+): Promise<BulkUnreadCounts> {
+  return getBulkEntryRelatedCounts(db, userId, [{ id: articleId, subscriptionId: null }]);
 }
 
 /**
@@ -727,8 +722,6 @@ async function saveArticleContent(
       siteName: finalSiteName,
       author: finalAuthor,
       imageUrl,
-      // Sanitize the body for the response (raw must not leave the service layer).
-      contentCleaned: await sanitizeEntryHtmlAsync(finalContentCleaned),
       excerpt,
       read: false, // Marked unread since content was updated
       starred: userState.starred,
@@ -811,7 +804,7 @@ export async function savePlaceholderArticle(
 
   // The placeholder body is our own short, trusted text; escape the reason (it
   // embeds the failing URL / upstream message) so it can't inject markup. It's
-  // sanitized again at write time by insertSavedEntry regardless.
+  // sanitized again on every read regardless.
   const body = `<p>Lion Reader couldn't save this page.</p><p>${escapeHtml(params.reason)}</p>`;
   const contentHash = generateContentHash(params.url, body);
 
@@ -1055,7 +1048,7 @@ export async function uploadFile(
   db: typeof dbType,
   userId: string,
   params: UploadFileParams
-): Promise<InsertedSavedArticle> {
+): Promise<InsertedSavedArticle & SavedArticleCounts> {
   const { filename } = params;
   const fileType = detectFileType(filename);
   if (!fileType) {
@@ -1090,13 +1083,17 @@ export async function uploadFile(
     );
     return insertUploadedArticle(db, userId, fields, guid, entryId);
   });
-  if (!params.collectionIds?.length) return uploaded;
-  // Filed into its collections after the insert, so read the list item again:
-  // the client stores the response's over what the collections' events wrote,
-  // so it must name them and be as fresh as filing it.
-  return (
-    (await selectInsertedSavedArticle(db, userId, eq(entries.id, uploaded.article.id))) ?? uploaded
-  );
+  const id = uploaded.article.id;
+  const [counts, refiled] = await Promise.all([
+    savedArticleCounts(db, userId, id),
+    // Filed into its collections after the insert, so read the list item
+    // again: the client stores the response's over what the collections'
+    // events wrote, so it must name them and be as fresh as filing it.
+    params.collectionIds?.length
+      ? selectInsertedSavedArticle(db, userId, eq(entries.id, id))
+      : null,
+  ]);
+  return { ...(refiled ?? uploaded), counts };
 }
 
 /**

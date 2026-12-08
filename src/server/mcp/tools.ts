@@ -121,18 +121,6 @@ export function toMcpError(error: unknown): unknown {
   return error;
 }
 
-/**
- * Drops the article body from save/upload results: agents need the id and
- * metadata, and a long page's body can exceed client tool-output limits
- * (#1835). `get_entry` returns the full content.
- */
-function withoutContent<T extends savedService.SavedArticle>(
-  article: T
-): Omit<T, "contentCleaned"> {
-  const { contentCleaned, ...rest } = article;
-  return rest;
-}
-
 type ContentVersion = NonNullable<z.infer<typeof getEntryArgs>["contentVersion"]>;
 
 /**
@@ -634,7 +622,8 @@ function buildTools(): Tool[] {
       },
       args: saveArticleArgs,
       handler: async (db, user, params) => {
-        const article = await savedService.saveArticle(db, user.id, {
+        // Agents don't keep list counts (delete_saved_article drops them too).
+        const { counts, ...article } = await savedService.saveArticle(db, user.id, {
           url: params.url,
           title: params.title,
           author: params.author,
@@ -648,7 +637,7 @@ function buildTools(): Tool[] {
           // can't run the interactive consent flow).
           userAuth: "non-interactive",
         });
-        return withoutContent(article);
+        return article;
       },
     }),
 
@@ -683,7 +672,7 @@ function buildTools(): Tool[] {
       },
       args: uploadArticleArgs,
       handler: async (db, user, params) => {
-        const article = await savedService.uploadArticle(db, user.id, {
+        return savedService.uploadArticle(db, user.id, {
           content: params.content,
           title: params.title,
           author: params.author,
@@ -691,7 +680,6 @@ function buildTools(): Tool[] {
           idempotencyKey: params.idempotencyKey,
           collectionIds: params.collectionIds,
         });
-        return withoutContent(article);
       },
     }),
 

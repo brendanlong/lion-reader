@@ -93,13 +93,15 @@ const HEADING = /^h[1-6]$/;
 /** One of the book's images, as {@link ImageStore} receives it. */
 export interface EpubImage {
   data: Buffer;
+  /** Its type by the manifest or file extension, which only tells an SVG apart. */
   mediaType: string;
-  /** The file extension for its type, dot included. */
-  extension: string;
 }
 
-/** Stores a book image, returning the URL to show it at. */
-export type ImageStore = (image: EpubImage) => Promise<string>;
+/**
+ * Stores a book's raster image, returning the URL to show it at, or null when
+ * its bytes aren't an image (the chapter then leaves it out).
+ */
+export type ImageStore = (image: EpubImage) => Promise<string | null>;
 
 export interface EpubChapter {
   /** The table of contents' label, else the chapter's first heading. */
@@ -704,10 +706,6 @@ const IMAGE_MEDIA_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
-function imageExtension(mediaType: string): string {
-  return Object.entries(IMAGE_MEDIA_TYPES).find(([, type]) => type === mediaType)![0];
-}
-
 function imageMediaType(manifestType: string | undefined, path: string): string | null {
   const allowed = Object.values(IMAGE_MEDIA_TYPES);
   if (manifestType && allowed.includes(manifestType)) return manifestType;
@@ -737,7 +735,7 @@ async function resolveImages(
   let remaining =
     usageLimitsConfig.maxSavedArticleSizeBytes -
     segments.reduce((sum, segment, i) => sum + (i % 2 === 0 ? Buffer.byteLength(segment) : 0), 0);
-  const urls = new Map<number, string>();
+  const urls = new Map<number, string | null>();
   let resolved = "";
   for (const [i, segment] of segments.entries()) {
     if (i % 2 === 0) {
@@ -757,6 +755,7 @@ async function resolveImages(
       }
       urls.set(index, url);
     }
+    if (url === null) continue;
     if (url.length > Math.min(remaining, text.remaining)) continue;
     remaining -= url.length;
     text.charge(url.length);
@@ -825,10 +824,7 @@ class ImageReader {
     if (!this.images.has(index)) {
       const mediaType = imageMediaType(this.mediaTypes.get(path), path);
       const data = mediaType ? await this.zip.read(path) : null;
-      this.images.set(
-        index,
-        mediaType && data ? { data, mediaType, extension: imageExtension(mediaType) } : null
-      );
+      this.images.set(index, mediaType && data ? { data, mediaType } : null);
     }
     return this.images.get(index) ?? null;
   }

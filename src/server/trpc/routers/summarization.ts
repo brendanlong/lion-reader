@@ -6,7 +6,6 @@
  */
 
 import { z } from "zod";
-import { eq, and } from "drizzle-orm";
 
 import {
   createTRPCRouter,
@@ -14,85 +13,16 @@ import {
   expensiveScopedProtectedProcedure,
   scopedProtectedProcedure,
 } from "../trpc";
-import { errors, getAppErrorCode, markReported } from "@/server/errors";
 import { aiModelListSchema, uuidSchema } from "../validation";
-import { entrySummaries } from "@/server/db/schema";
-import { generateUuidv7 } from "@/lib/uuidv7";
-import { getOwnedEntryRawContent } from "@/server/services/entry-reads";
 import {
-  generateSummary,
-  isSummarizationAvailable,
-  isSummarizationModelUsable,
-  prepareContentForSummarization,
-  CURRENT_PROMPT_VERSION,
+  getEntrySummary,
   getSummarizationModelId,
-  getMaxWords,
-  hashPrompt,
+  isSummarizationAvailable,
   DEFAULT_SUMMARIZATION_PROMPT,
-  sanitizeSummaryHtml,
 } from "@/server/services/summarization";
-import {
-  isModelAllowed,
-  listAllModels,
-  TextGenerationError,
-  UnreadableApiKeyError,
-} from "@/server/services/ai-providers";
-import { normalizeModelRef } from "@/lib/ai/model-ref";
+import { isModelAllowed, listAllModels } from "@/server/services/ai-providers";
 import { getUserApiKeys, getUserKeyAvailability } from "@/server/services/user-api-keys";
-import { aiProviderName } from "@/lib/ai/providers";
-import { sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
-import { logger } from "@/lib/logger";
 import { OAUTH_SCOPES } from "@/server/oauth/utils";
-import type { TRPCError } from "@trpc/server";
-import * as Sentry from "@sentry/nextjs";
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/**
- * The error to answer a failed generation with, and whether it's ours to look
- * into (reported to Sentry, with the provider's error, which the client never
- * sees). The provider's own message is shown only when the user's key made the
- * call — on the server's key it may describe the operator's account.
- */
-function summaryFailure(error: unknown): { error: TRPCError; report: boolean } {
-  if (getAppErrorCode(error) === "QUOTA_EXCEEDED") {
-    return { error: error as TRPCError, report: false };
-  }
-  if (error instanceof UnreadableApiKeyError) {
-    // Reported when the key failed to decrypt.
-    return { error: errors.aiProviderKeyUnreadable(error.message), report: false };
-  }
-  if (!(error instanceof TextGenerationError)) {
-    // Our own (e.g. no key configured, an empty response).
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return {
-      error: errors.internal(`Failed to generate summary: ${message}`),
-      report: true,
-    };
-  }
-  const provider = aiProviderName(error.provider);
-  if (error.failure === "busy") {
-    return { error: errors.aiProviderBusy(provider), report: false };
-  }
-  if (!error.usedUserKey) {
-    return {
-      error: errors.internal("Failed to generate summary. Please try again later."),
-      report: true,
-    };
-  }
-  if (error.failure === "rejected") {
-    return {
-      error: errors.aiProviderRejected(provider, error.providerMessage),
-      report: false,
-    };
-  }
-  return {
-    error: errors.internal(`Failed to generate summary: ${error.providerMessage}`),
-    report: true,
-  };
-}
 
 // ============================================================================
 // Validation Schemas
@@ -139,10 +69,7 @@ const generateOutputSchema = z.object({
 
 export const summarizationRouter = createTRPCRouter({
   /**
-   * Generate a summary for an entry.
-   *
-   * Looks up existing summary by content hash for deduplication.
-   * If not found or stale, calls LLM to generate summary.
+   * Generate a summary for an entry (`getEntrySummary`).
    *
    * @param entryId - The entry ID
    * @returns Summary text, whether it was cached, model ID, and generation time
@@ -161,210 +88,9 @@ export const summarizationRouter = createTRPCRouter({
     })
     .input(generateInputSchema)
     .output(generateOutputSchema)
-    .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
-      const userSummarizationModel = ctx.session.user.summarizationModel;
-      const userMaxWords = ctx.session.user.summarizationMaxWords;
-      const userPrompt = ctx.session.user.summarizationPrompt;
-
-      // Fetch API keys from DB on demand (not loaded with the session user)
-      const keys = await getUserApiKeys(userId);
-
-      const currentModelId = await getSummarizationModelId(userSummarizationModel, keys);
-      const currentMaxWords = getMaxWords(userMaxWords);
-      const currentPromptHash = hashPrompt(userPrompt);
-
-      /**
-       * Whether the settings used to generate a cached summary differ from the
-       * user's current settings. `maxWords`/`promptHash` are only compared when
-       * present so summaries cached before these columns existed (null) aren't
-       * reported as stale. See #824.
-       */
-      const isSettingsChanged = (record: {
-        promptVersion: number;
-        modelId: string | null;
-        maxWords: number | null;
-        promptHash: string | null;
-      }): boolean => {
-        const promptVersionChanged = record.promptVersion !== CURRENT_PROMPT_VERSION;
-        // Compare as normalized provider:model refs so summaries cached under
-        // a legacy bare Anthropic ID (e.g. "claude-sonnet-5") aren't reported
-        // stale against the same model's new prefixed form.
-        const modelChanged =
-          record.modelId !== null &&
-          normalizeModelRef(record.modelId) !== normalizeModelRef(currentModelId);
-        const maxWordsChanged = record.maxWords !== null && record.maxWords !== currentMaxWords;
-        const promptChanged = record.promptHash !== null && record.promptHash !== currentPromptHash;
-        return promptVersionChanged || modelChanged || maxWordsChanged || promptChanged;
-      };
-
-      const selectSummary = async (hash: string) =>
-        (
-          await ctx.db
-            .select()
-            .from(entrySummaries)
-            .where(and(eq(entrySummaries.userId, userId), eq(entrySummaries.contentHash, hash)))
-            .limit(1)
-        )[0];
-
-      const toCachedResult = (
-        record: typeof entrySummaries.$inferSelect,
-        settingsChanged: boolean
-      ) => ({
-        // Sanitize on read with the *current* rules. Cached summaries are
-        // stored already-sanitized, but re-sanitizing here means a rules
-        // change (e.g. one that closes a sanitizer hole) reaches every
-        // stored summary on the next read, with no version column or
-        // migration — unlike large entry bodies, summaries are small enough
-        // that re-sanitizing on each read is cheaper than tracking staleness.
-        summary: record.summaryText ? sanitizeSummaryHtml(record.summaryText) : "",
-        cached: true,
-        modelId: record.modelId || "unknown",
-        generatedAt: record.generatedAt,
-        settingsChanged,
-      });
-
-      // Check if summarization is available (user key or server key, any provider)
-      if (!(await isSummarizationModelUsable(currentModelId, keys))) {
-        throw errors.aiNotConfigured();
-      }
-
-      // Fetch the entry with the same visibility rule the entry list applies
-      const entry = await getOwnedEntryRawContent(ctx.db, userId, input.entryId);
-
-      // Determine which content version and hash to use based on useFullContent param:
-      // - true: use full content (error if not available)
-      // - false: use feed content only
-      // - undefined: return any cached summary, or generate from feed content
-      let sourceContent: string;
-      let contentHash: string;
-      /**
-       * The `(userId, contentHash)` row the `undefined` branch already looked
-       * up, carried forward so the generation path below doesn't re-run the
-       * byte-identical query.
-       */
-      let cachedFeedSummary: { record: typeof entrySummaries.$inferSelect | undefined } | undefined;
-
-      if (input.useFullContent === true) {
-        // Explicit full content request
-        if (!entry.fullContentCleaned) {
-          throw errors.validation("Full content has not been fetched for this entry");
-        }
-        if (!entry.fullContentHash) {
-          throw errors.validation("Full content hash is not available for this entry");
-        }
-        sourceContent = entry.fullContentCleaned;
-        contentHash = entry.fullContentHash;
-      } else if (input.useFullContent === false) {
-        // Explicit feed content request
-        sourceContent = entry.contentCleaned || entry.contentOriginal || "";
-        contentHash = entry.contentHash;
-      } else {
-        // undefined: try to return whichever cached summary exists, preferring
-        // full content. `regenerate` means the caller explicitly asked to skip
-        // the cache, so don't serve (or even look up) a stored summary here —
-        // fall through to generating from feed content.
-        // Check full content summary first (if available)
-        if (!input.regenerate && entry.fullContentHash) {
-          const fullRecord = await selectSummary(entry.fullContentHash);
-          if (fullRecord?.summaryText) {
-            return toCachedResult(fullRecord, isSettingsChanged(fullRecord));
-          }
-        }
-
-        // Check feed content summary
-        const feedRecord = await selectSummary(entry.contentHash);
-        if (!input.regenerate && feedRecord?.summaryText) {
-          return toCachedResult(feedRecord, isSettingsChanged(feedRecord));
-        }
-
-        // No usable cached summary — generate from feed content
-        sourceContent = entry.contentCleaned || entry.contentOriginal || "";
-        contentHash = entry.contentHash;
-        cachedFeedSummary = { record: feedRecord };
-      }
-
-      const summaryRecord = cachedFeedSummary
-        ? cachedFeedSummary.record
-        : await selectSummary(contentHash);
-
-      // Serve the stored summary unless a built-in prompt change made it stale
-      // or the caller asked to regenerate.
-      if (
-        summaryRecord?.summaryText &&
-        summaryRecord.promptVersion === CURRENT_PROMPT_VERSION &&
-        !input.regenerate
-      ) {
-        return toCachedResult(summaryRecord, isSettingsChanged(summaryRecord));
-      }
-
-      // Summarize what the reader sees: sanitized the way the read path
-      // sanitizes it (the raw columns hold markup the page never shows), as
-      // plain text. Content with nothing left isn't worth a model call.
-      const preparedContent = prepareContentForSummarization(
-        (await sanitizeEntryHtmlAsync(sourceContent)) ?? ""
-      );
-      if (!preparedContent) {
-        throw errors.validation("Entry has no content to summarize");
-      }
-
-      // A failure stores nothing: summaries are only generated when the user
-      // asks (and this is rate-limited), so asking again simply tries again.
-      try {
-        // Generate via LLM
-        const summaryText = await generateSummary(preparedContent, entry.title ?? "", {
-          keys,
-          modelId: currentModelId,
-          userMaxWords: userMaxWords,
-          userPrompt: userPrompt,
-        });
-
-        const summary = {
-          summaryText,
-          modelId: currentModelId,
-          promptVersion: CURRENT_PROMPT_VERSION,
-          maxWords: currentMaxWords,
-          promptHash: currentPromptHash,
-          generatedAt: new Date(),
-        };
-        // Two requests for the same (user, content) at once — a double-click,
-        // or the web client and MCP together — both get here; the
-        // `(user_id, content_hash)` unique constraint keeps one row.
-        await ctx.db
-          .insert(entrySummaries)
-          .values({ id: generateUuidv7(), userId, contentHash, createdAt: new Date(), ...summary })
-          .onConflictDoUpdate({
-            target: [entrySummaries.userId, entrySummaries.contentHash],
-            set: summary,
-          });
-
-        return {
-          summary: summaryText,
-          cached: false,
-          modelId: currentModelId,
-          generatedAt: new Date(),
-          settingsChanged: false,
-        };
-      } catch (error) {
-        const failure = summaryFailure(error);
-        if (failure.report || getAppErrorCode(error) !== "QUOTA_EXCEEDED") {
-          logger.error("Summary generation failed", {
-            contentHash,
-            modelId: currentModelId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-        if (failure.report) {
-          // The tRPC error carries only our code; the provider's error is here.
-          Sentry.captureException(error, {
-            tags: { source: "summarization" },
-            extra: { userId, modelId: currentModelId },
-          });
-          markReported(failure.error);
-        }
-        throw failure.error;
-      }
-    }),
+    .mutation(({ ctx, input }) =>
+      getEntrySummary(ctx.db, ctx.session.user.id, ctx.session.user, input)
+    ),
 
   /**
    * Check if AI summarization is available.

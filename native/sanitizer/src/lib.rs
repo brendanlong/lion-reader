@@ -117,6 +117,23 @@ pub struct ExtractedImage {
 }
 
 #[napi(object)]
+pub struct DescribedImage {
+    pub name: String,
+    pub content_type: String,
+}
+
+/// An image's stored name and content type, sniffed from its bytes (see
+/// `describe_image` in `core/src/absolutize.rs`); null if it isn't a raster
+/// image we store.
+#[napi]
+pub fn describe_image(data: Buffer) -> Option<DescribedImage> {
+    core::absolutize::describe_image(&data).map(|(name, content_type)| DescribedImage {
+        name,
+        content_type: content_type.to_string(),
+    })
+}
+
+#[napi(object)]
 pub struct AbsolutizeOutput {
     pub html: String,
     pub images: Vec<ExtractedImage>,

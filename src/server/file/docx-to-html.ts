@@ -26,6 +26,7 @@ import { logger } from "@/lib/logger";
 import { usageLimitsConfig } from "@/server/config/env";
 import { errors } from "@/server/errors";
 import { loadZip, type ZipArchiveEntry } from "@/server/file/zip-reader";
+import { maxDocumentImageBytes } from "@/server/file/image-budget";
 import {
   documentConversionSlot,
   QueueTimeoutError,
@@ -65,30 +66,27 @@ function youngGenerationMb(maxHeapMb: number): number {
 /** Counted from when the conversion is queued, not from when it starts. */
 const CONVERSION_DEADLINE_MS = 20_000;
 
-/**
- * mammoth reads and base64-encodes an image once per reference, not once per
- * file, so this counts every read. Images are inlined as base64 data URIs, so
- * past 3/4 of the saved-article limit they could never be saved anyway.
- */
-function imageBudgetBytes(): number {
-  return Math.floor((usageLimitsConfig.maxSavedArticleSizeBytes * 3) / 4);
-}
-
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { createRequire } = require("node:module");
 const mammoth = createRequire(workerData.resolveFrom)("mammoth");
 
-// mammoth turns a convertImage error into a warning and carries on, so the
-// overrun is remembered here and reported once conversion finishes.
+// mammoth reads and base64-encodes an image once per reference, not once per
+// file, so every read counts against the image budget. It turns a
+// convertImage error into a warning and carries on, so the overrun is
+// remembered here and reported once conversion finishes.
 let imageBytes = 0;
 let imageBudgetExceeded = false;
+// The inlined images' share of the HTML, which saving moves to storage.
+let imageSrcLength = 0;
 const convertImage = mammoth.images.imgElement(async (image) => {
   if (!imageBudgetExceeded) {
     const data = await image.readAsBuffer();
     imageBytes += data.length;
     if (imageBytes <= workerData.imageBudget) {
-      return { src: "data:" + image.contentType + ";base64," + data.toString("base64") };
+      const src = "data:" + image.contentType + ";base64," + data.toString("base64");
+      imageSrcLength += src.length;
+      return { src };
     }
     imageBudgetExceeded = true;
   }
@@ -102,7 +100,7 @@ mammoth
       parentPort.postMessage(
         imageBudgetExceeded
           ? { ok: false, imageBudgetExceeded, message: "image budget exceeded" }
-          : result.value.length > workerData.maxHtmlLength
+          : result.value.length - imageSrcLength > workerData.maxHtmlLength
             ? { ok: false, htmlTooLarge: true, message: "html too large" }
             : { ok: true, html: result.value, messages: result.messages.map((m) => m.message) }
       ),
@@ -233,8 +231,9 @@ export function createDocxConverter(options: DocxConverterOptions): DocxConverte
       workerData: {
         buffer,
         styleMap: STYLE_MAP,
-        imageBudget: imageBudgetBytes(),
-        // Checked in the worker so an unsaveable result is never copied back.
+        imageBudget: maxDocumentImageBytes(),
+        // Checked in the worker, images left out, so an unsaveable result is
+        // never copied back.
         maxHtmlLength: usageLimitsConfig.maxSavedArticleSizeBytes,
         resolveFrom: options.resolveFrom,
       },
@@ -333,7 +332,7 @@ export function createDocxConverter(options: DocxConverterOptions): DocxConverte
 
     if (!result.ok) {
       if (result.imageBudgetExceeded) {
-        throw errors.contentTooLarge("Document images", imageBudgetBytes());
+        throw errors.contentTooLarge("Document images", maxDocumentImageBytes());
       }
       if (result.htmlTooLarge) {
         throw errors.contentTooLarge(

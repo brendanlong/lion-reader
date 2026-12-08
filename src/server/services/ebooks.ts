@@ -62,9 +62,10 @@ async function saveChapter(
   meta: { author: string | null; title: string; siteName: string }
 ): Promise<SavedArticle> {
   const entryId = generateUuidv7();
+  const objectsPrefix = entryObjectsPrefix(userId, entryId);
   const store: ImageStore = async (image) => {
     try {
-      return await storeEntryImage(userId, entryId, image);
+      return await storeEntryImage(objectsPrefix, image.data);
     } catch (error) {
       logger.error("Couldn't store an ebook image", {
         userId,
@@ -83,7 +84,7 @@ async function saveChapter(
       preCleanedContent: { title: chapter.title, summary: null, author: meta.author },
     },
     { providedTitle: meta.title, siteName: meta.siteName },
-    { objectsPrefix: entryObjectsPrefix(userId, entryId) }
+    { objectsPrefix }
   );
   return (await insertUploadedArticle(db, userId, fields, guid, entryId)).article;
 }

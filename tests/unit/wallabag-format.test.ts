@@ -6,38 +6,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import {
-  formatEntryFull,
-  formatEntryListItem,
-  formatSavedArticle,
-  formatTag,
-} from "../../src/server/wallabag/format";
+import { formatEntryFull, formatEntryListItem, formatTag } from "../../src/server/wallabag/format";
 import type { EntryFull } from "../../src/server/services/entry-reads";
-import type { SavedArticle } from "../../src/server/services/saved";
-
-describe("formatSavedArticle", () => {
-  it("uses the caller-supplied Wallabag id (SavedArticle carries no serial)", () => {
-    const article: SavedArticle = {
-      id: "01912345-0000-7000-8000-000000000002",
-      url: "https://example.com/saved",
-      title: "Saved",
-      siteName: null,
-      author: null,
-      imageUrl: null,
-      contentCleaned: "<p>Body</p>",
-      excerpt: null,
-      read: false,
-      starred: true,
-      savedAt: new Date("2026-01-01T00:00:00Z"),
-    };
-
-    const formatted = formatSavedArticle(article, 123, []);
-
-    expect(formatted.id).toBe(123);
-    expect(formatted.uid).toBe(article.id);
-    expect(formatted.is_starred).toBe(1);
-  });
-});
 
 describe("formatTag", () => {
   it("exposes the stored serial as a JSON number and slugs the label", () => {
@@ -81,6 +51,13 @@ function makeFullEntry(overrides: Partial<EntryFull> = {}): EntryFull {
 }
 
 describe("formatEntryFull", () => {
+  it("uses the caller-supplied Wallabag id and keeps the UUID as uid", () => {
+    const entry = makeFullEntry();
+    const formatted = formatEntryFull(entry, 123, []);
+    expect(formatted.id).toBe(123);
+    expect(formatted.uid).toBe(entry.id);
+  });
+
   // Issue #1787: clients got the feed teaser when the full article was fetched.
   it("serves the fetched full article over the feed content", () => {
     expect(formatEntryFull(makeFullEntry({ fullContent: "<p>full</p>" }), 42, []).content).toBe(
@@ -103,52 +80,16 @@ describe("plain-text fallbacks are escaped into content", () => {
     const entry = makeFullEntry({ summary: text, contentCleaned: null, contentOriginal: null });
     expect(formatEntryFull(entry, 1, []).content).toBe(escaped);
   });
-
-  it("in saved articles with no content", () => {
-    const article: SavedArticle = {
-      id: "01912345-0000-7000-8000-000000000002",
-      url: "https://example.com/saved",
-      title: "Saved",
-      siteName: null,
-      author: null,
-      imageUrl: null,
-      contentCleaned: null,
-      excerpt: text,
-      read: false,
-      starred: false,
-      savedAt: new Date("2026-01-01T00:00:00Z"),
-    };
-    expect(formatSavedArticle(article, 1, []).content).toBe(escaped);
-  });
 });
 
 // Pages and feeds choose these URLs, and clients render them outside our CSP.
 describe("links", () => {
-  it("drops javascript: entry and preview URLs", () => {
-    const article: SavedArticle = {
-      id: "01912345-0000-7000-8000-000000000002",
-      url: "javascript:alert(1)",
-      title: "Saved",
-      siteName: null,
-      author: null,
-      imageUrl: "javascript:alert(2)",
-      contentCleaned: "<p>Body</p>",
-      excerpt: null,
-      read: false,
-      starred: false,
-      savedAt: new Date("2026-01-01T00:00:00Z"),
-    };
-    const formatted = formatSavedArticle(article, 1, []);
+  it("drops javascript: entry URLs", () => {
+    const formatted = formatEntryFull(makeFullEntry({ url: "javascript:alert(1)" }), 1, []);
     expect(formatted.url).toBeNull();
-    expect(formatted.preview_picture).toBeNull();
     expect(formatted.domain_name).toBeNull();
 
-    const ok = formatSavedArticle(
-      { ...article, url: "https://example.com/a", imageUrl: "https://example.com/a.png" },
-      1,
-      []
-    );
+    const ok = formatEntryFull(makeFullEntry({ url: "https://example.com/a" }), 1, []);
     expect(ok.url).toBe("https://example.com/a");
-    expect(ok.preview_picture).toBe("https://example.com/a.png");
   });
 });

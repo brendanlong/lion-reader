@@ -15,7 +15,6 @@ import { escapeHtml } from "@/lib/plain-text-html";
 import { linkableUrl } from "@/server/http/linkable-url";
 import type { EntryFull } from "@/server/services/entry-reads";
 import type { EntryListItem } from "@/server/services/entries";
-import type { SavedArticle } from "@/server/services/saved";
 
 // ============================================================================
 // Entry Formatting
@@ -95,14 +94,13 @@ interface WallabagEntryInput {
   createdAt: Date | null;
   updatedAt: Date | null;
   publishedAt: Date | null;
-  previewPicture: string | null;
   tags: WallabagTag[];
 }
 
 /**
  * Builds a Wallabag entry from the varying fields, deriving the constant and
  * computed ones (archived/starred flags, domain, reading time). This is the
- * single place the Wallabag entry shape is assembled, so the three format*
+ * single place the Wallabag entry shape is assembled, so the format*
  * helpers below can't drift.
  */
 function buildWallabagEntry(input: WallabagEntryInput): WallabagEntry {
@@ -122,7 +120,7 @@ function buildWallabagEntry(input: WallabagEntryInput): WallabagEntry {
     published_by: input.author ? [input.author] : null,
     domain_name: extractDomain(url),
     reading_time: estimateReadingTime(input.content),
-    preview_picture: linkableUrl(input.previewPicture),
+    preview_picture: null,
     mimetype: "text/html",
     language: null,
     uid: input.id,
@@ -154,7 +152,6 @@ export function formatEntryFull(
     createdAt: entry.fetchedAt,
     updatedAt: entry.updatedAt,
     publishedAt: entry.publishedAt,
-    previewPicture: null,
     tags,
   });
 }
@@ -179,32 +176,6 @@ export function formatEntryListItem(
     createdAt: entry.fetchedAt,
     updatedAt: entry.updatedAt,
     publishedAt: entry.publishedAt,
-    previewPicture: null,
-    tags,
-  });
-}
-
-/**
- * Formats a saved article as a Wallabag entry.
- */
-export function formatSavedArticle(
-  article: SavedArticle,
-  wallabagId: number,
-  tags: WallabagTag[]
-): WallabagEntry {
-  return buildWallabagEntry({
-    id: article.id,
-    wallabagId,
-    url: article.url,
-    title: article.title,
-    content: article.contentCleaned ?? textAsHtml(article.excerpt),
-    read: article.read,
-    starred: article.starred,
-    author: article.author,
-    createdAt: article.savedAt,
-    updatedAt: article.savedAt,
-    publishedAt: null,
-    previewPicture: article.imageUrl,
     tags,
   });
 }
