@@ -25,8 +25,9 @@ test.afterAll(async () => {
   await closeTestConnections();
 });
 
-async function fakeSpeech(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+/** Speech that `finishes` each utterance at once, or never does. */
+async function fakeSpeech(page: Page, finishes = true): Promise<void> {
+  await page.addInitScript((finishes) => {
     if (!localStorage.getItem("lion-reader-narration-settings")) {
       localStorage.setItem(
         "lion-reader-narration-settings",
@@ -60,7 +61,7 @@ async function fakeSpeech(page: Page): Promise<void> {
       getVoices: () => [voice],
       speak(utterance: Utterance) {
         spoken.push(utterance.text);
-        setTimeout(() => utterance.onend?.(), 10);
+        if (finishes) setTimeout(() => utterance.onend?.(), 10);
       },
       cancel() {},
       pause() {},
@@ -71,7 +72,7 @@ async function fakeSpeech(page: Page): Promise<void> {
       value: Utterance,
       configurable: true,
     });
-  });
+  }, finishes);
 }
 
 const spoken = (page: Page) =>
@@ -81,7 +82,13 @@ const spoken = (page: Page) =>
  * Opens the first of `titles` listed (newest first), each an article saying
  * "Content for <title>" unless `silent` says it has nothing to say.
  */
-async function openFirst(page: Page, baseURL: string, titles: string[], silent: string[] = []) {
+async function openFirst(
+  page: Page,
+  baseURL: string,
+  titles: string[],
+  silent: string[] = [],
+  speechFinishes = true
+) {
   const db = getDb();
   const user = await createConfirmedUser(db);
   const feed = await createSubscribedFeed(db, user.id);
@@ -95,7 +102,7 @@ async function openFirst(page: Page, baseURL: string, titles: string[], silent: 
     }
   }
 
-  await fakeSpeech(page);
+  await fakeSpeech(page, speechFinishes);
   await loginAs(page.context(), user, baseURL);
   await page.goto("/all");
   const rows = page.locator("[data-entry-id]");
@@ -161,4 +168,23 @@ test("narration stops at the end of the article with the setting off", async ({
   await page.waitForTimeout(500);
   expect(await spoken(page)).toEqual(["Content for Alpha", END_OF_ARTICLE]);
   await expect(page).toHaveURL(new RegExp(`entry=${first}$`));
+});
+
+test("Listen stays in the action bar to turn narration off again", async ({ page, baseURL }) => {
+  await openFirst(page, baseURL!, ["Alpha"], [], false);
+  const listen = page.getByRole("button", { name: "Listen" });
+  const pause = page.getByRole("button", { name: "Pause" });
+  await expect(listen).toHaveAttribute("aria-pressed", "false");
+
+  await listen.click();
+  await expect(listen).toHaveAttribute("aria-pressed", "true");
+  await expect(pause).toBeVisible();
+
+  await listen.click();
+  await expect(listen).toHaveAttribute("aria-pressed", "false");
+  await expect(pause).toBeHidden();
+
+  // Off, not paused: it starts over.
+  await listen.click();
+  await expect.poll(() => spoken(page)).toEqual(["Content for Alpha", "Content for Alpha"]);
 });
