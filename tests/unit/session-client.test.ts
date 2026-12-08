@@ -36,7 +36,20 @@ describe("describeSessionClient", () => {
     expect(client.label).toContain("Unknown browser");
   });
 
+  it("shows the raw user agent when only the platform is recognized", () => {
+    const userAgent = "okhttp/4.12.0 (Linux; Android 14)";
+    expect(describeSessionClient({ userAgent, isGoogleReaderApp: false })).toEqual({
+      label: "Unknown browser on Android",
+      detail: userAgent,
+      isMobile: true,
+    });
+  });
+
   it("handles a session with no user agent", () => {
-    expect(describeSessionClient({ userAgent: null, isGoogleReaderApp: false }).detail).toBeNull();
+    expect(describeSessionClient({ userAgent: null, isGoogleReaderApp: false })).toEqual({
+      label: "Unknown browser on unknown device",
+      detail: null,
+      isMobile: false,
+    });
   });
 });
