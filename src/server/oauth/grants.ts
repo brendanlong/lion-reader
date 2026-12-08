@@ -3,7 +3,7 @@
  * and the Settings → Connected Apps listing and revocation.
  */
 
-import { eq, and, desc, isNotNull, max } from "drizzle-orm";
+import { eq, and, desc, max } from "drizzle-orm";
 import { db, type DbOrTx } from "@/server/db";
 import { oauthClients, oauthConsentGrants, oauthTokenGrants } from "@/server/db/schema";
 import { generateUuidv7 } from "@/lib/uuidv7";
@@ -115,7 +115,7 @@ export async function getUserClientsLastUsed(userId: string): Promise<Map<string
       lastUsedAt: max(oauthTokenGrants.lastUsedAt),
     })
     .from(oauthTokenGrants)
-    .where(and(eq(oauthTokenGrants.userId, userId), isNotNull(oauthTokenGrants.lastUsedAt)))
+    .where(eq(oauthTokenGrants.userId, userId))
     .groupBy(oauthTokenGrants.clientId);
 
   const lastUsed = new Map<string, Date>();

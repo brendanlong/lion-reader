@@ -1,6 +1,7 @@
 -- Access tokens live about an hour and are reaped soon after, taking their
--- last_used_at with them, so a grant records its own. The backfill row-locks
--- only oauth_token_grants.
+-- last_used_at with them, so a grant records its own. The ALTER holds
+-- oauth_token_grants exclusively through the backfill, which only reads
+-- oauth_access_tokens, so this locks one table.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE oauth_token_grants ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
