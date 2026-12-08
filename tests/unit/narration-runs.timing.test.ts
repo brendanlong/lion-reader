@@ -54,12 +54,14 @@ describe("markup nested too deep to parse", () => {
   });
 
   it("moves a misnested block's children at once", () => {
-    // The adoption agency moves every <br> into a new <b>; one at a time
-    // from the front, each move shifted all the rest.
+    // The adoption agency moves every <br> into a new <b>. Detached one at a
+    // time from the front, each move searched for and shifted all the rest:
+    // 19-26 s here. Moved at once it takes 0.3-1.2 s on a loaded host and up
+    // to 0.6 s on CI.
     const html = `<p>before</p><b><div>${"<br>".repeat(120_000)}</b>after</div>`;
     const start = performance.now();
     expect(narrated(narrationOf(html))).toEqual(["before", "after"]);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 });
 
