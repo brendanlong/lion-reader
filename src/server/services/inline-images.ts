@@ -8,7 +8,7 @@ import type { ExtractedImage } from "@lion-reader/sanitizer";
 import { logger } from "@/lib/logger";
 import { errors } from "@/server/errors";
 import { getPublicObjectUrl, isStorageAvailable } from "@/server/storage/s3";
-import { storeEntryImage } from "./stored-objects";
+import { uploadEntryImage } from "./stored-objects";
 
 /**
  * The URL prefix the absolutize pass rewrites an entry's inlined images to
@@ -36,8 +36,8 @@ export async function storeExtractedImages(
   const queue = [...images];
   const upload = async (): Promise<void> => {
     for (let image = queue.pop(); image; image = queue.pop()) {
-      // Names it as the pass did (both name it from its bytes).
-      await storeEntryImage(objectsPrefix, image.data);
+      // The pass already named it (`describeImage`), off the event loop.
+      await uploadEntryImage(objectsPrefix, image);
     }
   };
   try {

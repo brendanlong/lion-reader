@@ -1083,12 +1083,16 @@ export async function uploadFile(
     );
     return insertUploadedArticle(db, userId, fields, guid, entryId);
   });
-  const counts = await savedArticleCounts(db, userId, uploaded.article.id);
-  if (!params.collectionIds?.length) return { ...uploaded, counts };
-  // Filed into its collections after the insert, so read the list item again:
-  // the client stores the response's over what the collections' events wrote,
-  // so it must name them and be as fresh as filing it.
-  const refiled = await selectInsertedSavedArticle(db, userId, eq(entries.id, uploaded.article.id));
+  const id = uploaded.article.id;
+  const [counts, refiled] = await Promise.all([
+    savedArticleCounts(db, userId, id),
+    // Filed into its collections after the insert, so read the list item
+    // again: the client stores the response's over what the collections'
+    // events wrote, so it must name them and be as fresh as filing it.
+    params.collectionIds?.length
+      ? selectInsertedSavedArticle(db, userId, eq(entries.id, id))
+      : null,
+  ]);
   return { ...(refiled ?? uploaded), counts };
 }
 
