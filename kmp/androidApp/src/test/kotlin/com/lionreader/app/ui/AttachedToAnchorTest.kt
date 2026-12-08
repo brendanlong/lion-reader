@@ -36,6 +36,16 @@ class AttachedToAnchorTest {
     }
 
     @Test
+    fun aMenuTooTallForEitherSideStaysInsideTheWindow() {
+        val short = IntSize(1000, 300)
+        val button = IntRect(left = 300, top = 20, right = 430, bottom = 150)
+
+        val y = AttachedToAnchor.calculatePosition(button, short, LayoutDirection.Ltr, menu).y
+
+        assertEquals(short.height - menu.height, y)
+    }
+
+    @Test
     fun rightToLeftItLinesUpWithTheButtonsRightEdge() {
         val button = IntRect(left = 500, top = 1850, right = 630, bottom = 1980)
 

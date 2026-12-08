@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -166,12 +168,20 @@ private fun AttachedMenu(
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation,
         ) {
-            Column(Modifier.padding(vertical = 8.dp).width(IntrinsicSize.Max), content = content)
+            Column(
+                Modifier.padding(vertical = 8.dp)
+                    .width(IntrinsicSize.Max)
+                    .verticalScroll(rememberScrollState()),
+                content = content,
+            )
         }
     }
 }
 
-/** Below the anchor where there's room (a top bar's button), otherwise above it. */
+/**
+ * Below the anchor where there's room (a top bar's button), otherwise above it; over the anchor
+ * only when neither side has room.
+ */
 internal object AttachedToAnchor : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -182,10 +192,12 @@ internal object AttachedToAnchor : PopupPositionProvider {
         val x =
             if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left
             else anchorBounds.right - popupContentSize.width
-        val fitsBelow = anchorBounds.bottom + popupContentSize.height <= windowSize.height
+        val roomBelow = windowSize.height - anchorBounds.bottom
+        val below = popupContentSize.height <= roomBelow || roomBelow >= anchorBounds.top
+        val y = if (below) anchorBounds.bottom else anchorBounds.top - popupContentSize.height
         return IntOffset(
             x.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width)),
-            if (fitsBelow) anchorBounds.bottom else anchorBounds.top - popupContentSize.height,
+            y.coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height)),
         )
     }
 }
