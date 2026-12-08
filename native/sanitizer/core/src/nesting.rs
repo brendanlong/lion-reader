@@ -268,26 +268,62 @@ impl State {
         }
     }
 
-    /// Whether the current node is a table whose start tag isn't written yet
-    /// and the next thing isn't table structure, which then goes before the
-    /// table, as a browser foster-parents it. Table structure writes the
-    /// start tag. Content after the first row goes into an implied cell instead
-    /// (it's too late to put it before the table).
-    fn foster_before_table(&mut self, table_part: bool) -> bool {
-        let Some(top) = self.stack.last_mut() else {
-            return false;
+    /// A `<table>`'s start tag waits for its first table part. Content before
+    /// that goes before the table, where a browser foster-parents it, so the
+    /// table stays off the stack meanwhile and that content nests where it
+    /// lands. (Content after the first row gets an implied cell instead: it's
+    /// too late to put it before the table.)
+    pub(crate) fn defer_table(&mut self, start_tag: Box<str>) {
+        self.deferred_table = Some((self.stack.len(), start_tag));
+    }
+
+    /// Write the deferred table's start tag where it waited, closing what
+    /// went before it, as table structure does in a browser.
+    fn open_deferred_table(&mut self) {
+        let Some((depth, start)) = self.deferred_table.take() else {
+            return;
         };
-        if top.unwritten.is_none() {
+        self.pop_through(depth);
+        self.out.push_str(&start);
+        self.output_pre_fresh = false;
+        self.push(LocalName::from("table"), Ns::Html, false);
+    }
+
+    /// `</table>` for a deferred table: an empty table. False if none.
+    pub(crate) fn close_deferred_table(&mut self) -> bool {
+        if self.deferred_table.is_none() {
             return false;
         }
-        if !table_part {
-            return true;
+        self.open_deferred_table();
+        let index = self.stack.len() - 1;
+        self.pop_through(index);
+        true
+    }
+
+    /// About to pop the frame at `index`: if a deferred table waits above it,
+    /// an end tag (or the end of input) ends that table here, empty, while an
+    /// implied close carries it down to open at `index` instead.
+    pub(crate) fn before_popping_below_deferred_table(&mut self, index: usize) {
+        let Some((depth, _)) = &mut self.deferred_table else {
+            return;
+        };
+        if *depth <= index {
+            return;
         }
-        if let Some(start) = top.unwritten.take() {
+        if self.closing_explicitly {
+            self.end_deferred_table();
+        } else {
+            *depth = index;
+        }
+    }
+
+    /// Write a deferred table that never got a table part: empty.
+    pub(crate) fn end_deferred_table(&mut self) {
+        if let Some((_, start)) = self.deferred_table.take() {
             self.out.push_str(&start);
+            self.out.push_str("</table>");
             self.output_pre_fresh = false;
         }
-        false
     }
 
     fn push_implied(&mut self, name: &str) {
@@ -317,10 +353,10 @@ impl State {
     /// emitting any end tags and implied elements. False when the browser
     /// would ignore the tag (a table part outside any table).
     pub(crate) fn place_html_start(&mut self, name: &str) -> bool {
+        if is_table_part(name) || name == "table" {
+            self.open_deferred_table();
+        }
         loop {
-            if self.foster_before_table(is_table_part(name) || name == "table") {
-                break;
-            }
             match self.top_html_name() {
                 Some("table" | "tbody" | "thead" | "tfoot" | "tr") => {
                     let top = self.top_html_name().unwrap_or_default().to_string();
@@ -379,8 +415,7 @@ impl State {
                 let cache = self.top_cache();
                 match (cache.cell_or_caption, cache.table) {
                     (Some(cell), _) => self.pop_through(cell),
-                    // Content put before the table (foster-parented) is still
-                    // open; table structure closes it, as in a browser.
+                    // Table structure clears back to its table, as in a browser.
                     (None, Some(table)) => self.pop_through(table + 1),
                     (None, None) => return false,
                 }
@@ -434,9 +469,6 @@ impl State {
     /// Make room for text; false when it can't go anywhere.
     pub(crate) fn place_text(&mut self, text: &str) -> bool {
         loop {
-            if self.foster_before_table(false) {
-                return true;
-            }
             match self.top_html_name() {
                 Some("table" | "tbody" | "thead" | "tfoot" | "tr") => {
                     if is_html_whitespace(text) {
@@ -545,10 +577,10 @@ impl State {
         // Not in foreign content, and not where only table structure goes
         // (whitespace there is kept without reconstructing).
         if self.stack.last().is_some_and(|f| f.ns != Ns::Html)
-            || (matches!(
+            || matches!(
                 self.top_html_name(),
                 Some("table" | "tbody" | "thead" | "tfoot" | "tr" | "colgroup")
-            ) && self.stack.last().is_some_and(|f| f.unwritten.is_none()))
+            )
         {
             return;
         }

@@ -12,9 +12,10 @@
 //! 2. **Every element and attribute is safe in every namespace** a browser
 //!    could put it in (`allowlist.rs`): URL attributes are checked on every
 //!    element that carries them, and `name` is namespaced like `id`.
-//! 3. **Memory is O(depth + largest token):** the stack is capped at
-//!    [`MAX_DOM_DEPTH`] (plus at most three implied table elements); deeper
-//!    elements are unwrapped. Nothing is ever refused.
+//! 3. **Memory is O(depth + largest token + largest MathJax container):**
+//!    the stack is capped at [`MAX_DOM_DEPTH`] (plus at most three implied
+//!    table elements), and deeper elements are unwrapped. Nothing is ever
+//!    refused.
 //!
 //! Our stack of emitted elements follows the tree builder's nesting rules for
 //! the allow-listed elements (`nesting.rs`), so the output is well-formed: a
@@ -73,9 +74,6 @@ pub(crate) struct Frame {
     /// For an HTML formatting element: the start tag we wrote, to reopen it
     /// where the browser would reconstruct it.
     pub start_tag: Option<Box<str>>,
-    /// A `<table>` start tag not written yet: content before the first row
-    /// goes before the table, where a browser foster-parents it.
-    pub unwritten: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -119,6 +117,12 @@ pub(crate) struct State {
     pub dropped_counts: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
     /// The frame an end tag named, while `pop_through` pops down to it.
     pub explicit_close: Option<usize>,
+    /// A `<table>` whose start tag waits for its first table part, and the
+    /// stack depth it will open at (`nesting.rs`, "foster parenting").
+    pub deferred_table: Option<(usize, Box<str>)>,
+    /// Whether pops come from an end tag or the end of input (which end a
+    /// deferred table) rather than an implied close (which carries it down).
+    pub closing_explicitly: bool,
     /// The `<mjx-container>` being collected, if any.
     pub mathjax: Option<MathJaxCapture>,
     /// Converted MathML waiting to be fed back into the tokenizer.
@@ -129,10 +133,12 @@ pub(crate) struct State {
 /// A MathJax container's markup, re-serialized from its tokens.
 pub(crate) struct MathJaxCapture {
     html: String,
-    /// Whether the container's start tag opened it (wasn't self-closed), and
-    /// the open `mjx-assistive-mml`s (whose MathML may hold any element name).
+    /// Whether the container's start tag was seen, and the open
+    /// `mjx-assistive-mml`s and `mjx-math`s (which may hold other elements:
+    /// MathML, and `<a>` for `\href`).
     open: bool,
     assistive: usize,
+    math: usize,
     /// Where content an unclosed container absorbed starts in `html`.
     recover_from: usize,
 }
@@ -175,15 +181,19 @@ pub fn sanitize(html: &str, warnings: &mut Vec<String>) -> String {
             explicit_close: None,
             dropped_open: Vec::new(),
             dropped_counts: HashMap::default(),
+            deferred_table: None,
+            closing_explicitly: false,
             mathjax: None,
             injection: None,
             warnings: Vec::new(),
         }),
     };
-    let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
-    let queue = BufferQueue::default();
-    queue.push_back(StrTendril::from_slice(html));
+    let mut sink = sink;
+    let mut input = StrTendril::from_slice(html);
     loop {
+        let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
+        let queue = BufferQueue::default();
+        queue.push_back(input);
         // `Script` is html5ever's `document.write` hook: the sink stops the
         // tokenizer after a MathJax container so its MathML can go in front.
         while let TokenizerResult::Script(()) = tokenizer.feed(&queue) {
@@ -192,19 +202,20 @@ pub fn sanitize(html: &str, warnings: &mut Vec<String>) -> String {
                 queue.push_front(StrTendril::from(mathml));
             }
         }
-        // A container still open at the end of the input ends there.
-        let mut state = tokenizer.sink.state.borrow_mut();
-        let Some(mathml) = state.finish_mathjax(true, "") else {
-            break;
-        };
-        drop(state);
-        if !mathml.is_empty() {
-            queue.push_front(StrTendril::from(mathml));
+        tokenizer.end();
+        sink = tokenizer.sink;
+        // A container still open at the end of the input ends there. Its
+        // MathML goes to a fresh tokenizer: the input may have ended partway
+        // through a token, which would otherwise swallow it.
+        match sink.state.borrow_mut().finish_mathjax(true, "") {
+            Some(mathml) if !mathml.is_empty() => input = StrTendril::from(mathml),
+            _ => break,
         }
     }
-    tokenizer.end();
-    let mut state = tokenizer.sink.state.into_inner();
+    let mut state = sink.state.into_inner();
+    state.closing_explicitly = true;
     state.pop_through(0);
+    state.end_deferred_table();
     warnings.append(&mut state.warnings);
     state.out
 }
@@ -401,6 +412,7 @@ impl State {
                 html: String::new(),
                 open: false,
                 assistive: 0,
+                math: 0,
                 recover_from: 0,
             });
             return self.capture_mathjax(Token::TagToken(tag));
@@ -505,6 +517,13 @@ impl State {
             self.reconstruct_formatting();
         }
         let tag_start = self.out.len();
+        if name == *"table" {
+            let start = self.out.len();
+            self.emit_start(ns, &tag);
+            let tag = self.out.split_off(start).into();
+            self.defer_table(tag);
+            return TokenSinkResult::Continue;
+        }
         self.emit_start(ns, &tag);
         if self_closing {
             if ns != Ns::Html {
@@ -516,11 +535,6 @@ impl State {
                 let written = self.out[tag_start..].into();
                 if let Some(frame) = self.stack.last_mut() {
                     frame.start_tag = Some(written);
-                }
-            } else if name == *"table" {
-                let start = self.out.split_off(tag_start).into();
-                if let Some(frame) = self.stack.last_mut() {
-                    frame.unwritten = Some(start);
                 }
             }
             if name == *"pre" {
@@ -559,10 +573,15 @@ impl State {
             self.pop_through(index);
         }
         self.forget_formatting(name);
+        if name == "table" && self.close_deferred_table() {
+            return;
+        }
         let top = self.stack.len();
         if let Some(target) = self.end_tag_target(name, top) {
             self.explicit_close = Some(target);
+            self.closing_explicitly = true;
             self.pop_through(target);
+            self.closing_explicitly = false;
             self.explicit_close = None;
         } else if name == "br" && matches!(self.context(Some("br")), Context::Html) {
             // `</br>` is parsed as `<br>`.
@@ -576,9 +595,9 @@ impl State {
     // ---- MathJax ----
 
     /// Collect one token of an `<mjx-container>`. MathJax writes only `mjx-*`
-    /// elements there (any name inside its assistive MathML) and never nests
-    /// containers, so any other tag, or another container, means this one was
-    /// left unclosed. It then ends before that tag, and whatever it collected
+    /// elements there outside its `mjx-math` and assistive MathML, and never
+    /// nests containers, so any other tag there, or another container, means
+    /// this one was left unclosed. It then ends before that tag, and whatever it collected
     /// after its last `</mjx-math>` or `</mjx-assistive-mml>` (content it
     /// absorbed) goes back in after the MathML. Nothing fed back can start a
     /// container, so every input byte is tokenized at most twice.
@@ -591,7 +610,8 @@ impl State {
                 let name: &str = &tag.name;
                 let another_container =
                     name == "mjx-container" && tag.kind == TagKind::StartTag && capture.open;
-                if (capture.assistive == 0 && !name.starts_with("mjx-")) || another_container {
+                let outside_math = capture.assistive == 0 && capture.math == 0;
+                if (outside_math && !name.starts_with("mjx-")) || another_container {
                     let mut rest = String::new();
                     write_raw_tag(&tag, &mut rest);
                     self.injection = self.finish_mathjax(true, &rest);
@@ -600,11 +620,14 @@ impl State {
                 write_raw_tag(&tag, &mut capture.html);
                 let opens = tag.kind == TagKind::StartTag && !tag.self_closing;
                 match (name, tag.kind) {
-                    ("mjx-container", TagKind::StartTag) if opens => {
+                    // A self-closed one is open too: `/>` means nothing on an
+                    // HTML element (and what's fed back must not hold it).
+                    ("mjx-container", TagKind::StartTag) => {
                         capture.open = true;
                         capture.recover_from = capture.html.len();
                     }
                     ("mjx-assistive-mml", TagKind::StartTag) if opens => capture.assistive += 1,
+                    ("mjx-math", TagKind::StartTag) if opens => capture.math += 1,
                     ("mjx-container", TagKind::EndTag) => {
                         self.injection = self.finish_mathjax(false, "");
                         return TokenSinkResult::Script(());
@@ -612,6 +635,8 @@ impl State {
                     ("mjx-math" | "mjx-assistive-mml", TagKind::EndTag) => {
                         if name == "mjx-assistive-mml" {
                             capture.assistive = capture.assistive.saturating_sub(1);
+                        } else {
+                            capture.math = capture.math.saturating_sub(1);
                         }
                         if capture.assistive == 0 {
                             capture.recover_from = capture.html.len();
@@ -678,7 +703,6 @@ impl State {
             dropped,
             cache,
             start_tag: None,
-            unwritten: None,
         });
     }
 
@@ -686,6 +710,7 @@ impl State {
     /// including `index`.
     pub(crate) fn pop_through(&mut self, index: usize) {
         while self.stack.len() > index {
+            self.before_popping_below_deferred_table(self.stack.len() - 1);
             let frame = self.stack.pop().expect("non-empty");
             if let Some(list) = self.positions.get_mut(&(frame.ns, frame.name.clone())) {
                 list.pop();
@@ -694,9 +719,6 @@ impl State {
                 self.dropped_open.clear();
                 self.dropped_counts.clear();
             } else {
-                if let Some(start) = &frame.unwritten {
-                    self.out.push_str(start);
-                }
                 self.emit_end(frame.ns, &frame.name);
             }
             let explicit = self.explicit_close == Some(self.stack.len());
@@ -1795,6 +1817,40 @@ mod tests {
             // breakout would drop the rest into HTML.
             "<font color=red>",
             r#"<svg><desc><font color=red></font></desc><image name="x" href="https://e.com/a.png"></image></svg>"#,
+            "/",
+            "=",
+            " ",
+            "</p>",
+            "</foo>",
+            r#"<p class="fixed footnote-content" class="absolute katex-html">"#,
+            r#"<p class=" katex-html  hidden ">"#,
+            "<!doctype html>",
+            "<center>",
+            "<mi>",
+            "</mi>",
+            "<mtext>",
+            "<annotation>",
+            "</annotation>",
+            r#"<annotation-xml encoding="text/html">"#,
+            "</annotation-xml>",
+            "<table>",
+            "<script>alert(1)</script>",
+            "<title>",
+            "</title>",
+            "a href=javascript:alert(1)>",
+            r#"<img src=q alt /=" title="x onerror=alert(1) ">"#,
+            "<math =x>",
+            "<mi =x>",
+            "<mtext =x>",
+            "<p =x>",
+            "<math><math></p>",
+            r#"<a title="</iframe><img src=q onerror=alert(1)>">"#,
+            "<mjx-container/>",
+            r#"<mjx-container><mjx-math><a href="/x">"#,
+            "<!-- x",
+            "<table><p>",
+            "<table><tr>",
+            "<li><table><li>",
         ];
         let mut seed = 0x0DDB_1A5E_5BAD_5EEDu64;
         let mut next = move || {
@@ -1865,6 +1921,8 @@ mod tests {
         // up to well past MAX_DOM_DEPTH, between payloads whose survival the
         // oracle would notice.
         const REPEATED: &[&str] = &[
+            "<mjx-container/>",
+            "<table><p>",
             "<g>",
             "<svg>",
             "<svg><g/></svg>",
@@ -1984,6 +2042,7 @@ mod tests {
             "<frameset><style><img src=x onerror=alert(1)></style>",
             "<svg><style><img src=x onerror=alert(1)></style></svg>",
             "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>",
+            "<p>&lt;img src=x onerror=alert(1)</body>&gt;</p>",
         ] {
             {
                 let out = sanitize(input);
@@ -2094,6 +2153,46 @@ mod tests {
             sanitize("<table><tr><td>A</td></tr>x</table>"),
             "<table><tbody><tr><td>A</td></tr><tr><td>x</td></tr></tbody></table>"
         );
+    }
+
+    #[test]
+    fn mathjax_containers_end_where_their_markup_does() {
+        let x = r#"<mjx-mi><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi>"#;
+        // A self-closed container (`/>` means nothing in HTML) once looped
+        // forever by feeding itself back in.
+        assert_eq!(
+            sanitize("<p>See <mjx-container/> here</p>"),
+            "<p>See  here</p>"
+        );
+        // `\href` puts an `<a>` inside `mjx-math`; the math after it stays.
+        let out = sanitize(&format!(
+            r#"<mjx-container><mjx-math>{x}<a href="/y">{x}</a><mjx-mn><mjx-c class="mjx-c31"></mjx-c></mjx-mn></mjx-math></mjx-container> B"#
+        ));
+        assert!(out.contains("<mn>1</mn>"), "{out}");
+        assert!(out.ends_with("</math> B"), "{out}");
+        // An unclosed container at the end of input keeps its math, however
+        // the input ends.
+        for tail in ["<!-- truncated", "<b", r#"<mjx-x title="abc"#] {
+            let out = sanitize(&format!(
+                "<p>a<mjx-container><mjx-math>{x}</mjx-math>{tail}"
+            ));
+            assert!(out.contains("<mi>𝑥</mi>"), "{tail}: {out}");
+        }
+    }
+
+    #[test]
+    fn misnested_content_before_a_table_stays_well_formed() {
+        // Found by review: hoisted content sat above the table on our stack
+        // while the output had no table between them.
+        for input in [
+            "<a href=https://e.com><table><p>link text<tr><td>c</td></tr></table>",
+            "<b><table><pre>x</pre><tr><td>c</table>after",
+            "<ul><li><table><li>x</table>",
+        ] {
+            let once = sanitize(input);
+            assert_eq!(sanitize(&once), once, "{input}");
+            assert!(!once.contains("<li><li>"), "{once}");
+        }
     }
 
     #[test]

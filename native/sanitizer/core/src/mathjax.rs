@@ -6,7 +6,7 @@
 //! whose character is encoded in the class name (`mjx-c1D465` → U+1D465 `𝑥`).
 //! The sanitizer drops `<mjx-*>` and `<style>`, so without this transform the
 //! math vanishes. MathML is on the allow-list and renders natively, so the
-//! CHTML tree is rewritten to MathML before sanitization. When the container
+//! CHTML tree is rewritten to MathML, which is then sanitized. When the container
 //! carries MathJax's assistive MathML (`<mjx-assistive-mml>`), that exact
 //! MathML is used verbatim — it is the ground truth the CHTML was rendered
 //! from. Otherwise the tree is reconstructed structurally from the semantic
