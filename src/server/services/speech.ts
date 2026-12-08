@@ -621,8 +621,18 @@ export const speechRequestSchema = z.object({
   waiting: z.boolean().default(false),
 });
 
-/** Longest a provider gets to finish a chunk. */
+/** Longest a chunk may take in all, every host and busy retry included. */
 const SPEECH_TIMEOUT_MS = 120_000;
+
+/**
+ * Longest one host gets to start answering with audio, after which it counts
+ * as busy and the next host is asked. A healthy host starts within seconds
+ * (the self-hosted server sheds a request it can't start within a second), so
+ * one this slow has hung and would otherwise use up all of
+ * {@link SPEECH_TIMEOUT_MS}.
+ * @testonly
+ */
+export const FIRST_AUDIO_TIMEOUT_MS = 15_000;
 
 /** A model and voice to say a chunk in, and the key that pays for it. */
 interface SpeechCandidate {
@@ -697,61 +707,110 @@ async function failoverStandIns(
 }
 
 /**
- * The first of `candidates` to start speaking `text`, each failure (a key
- * that's out of credit too) moving on to the next. If none answers, the
- * first candidate's error is thrown: a busy one is then waited out
- * ({@link speakWhenFree}), and a refusal is the user's to act on.
+ * `candidate` speaking `text`, once its first audio bytes are in (when every
+ * adapter's `speak` answers, through `pcmOrWav`). A host with none after
+ * {@link FIRST_AUDIO_TIMEOUT_MS} is busy; once audio has started, only
+ * `signal` stops it.
  */
-async function speakWithFirstFree(
-  candidates: SpeechCandidate[],
+async function speakBeforeDeadline(
+  { model, voice, apiKey }: SpeechCandidate,
+  text: string,
+  signal: AbortSignal,
+  urgency: SpeechUrgency
+): Promise<PcmStream> {
+  const deadline = new AbortController();
+  const timer = globalThis.setTimeout(() => deadline.abort(), FIRST_AUDIO_TIMEOUT_MS);
+  try {
+    return await SPEECH_PROVIDER_ADAPTERS[model.provider].speak(
+      apiKey,
+      parseModelRef(model.id).model,
+      voice,
+      text,
+      AbortSignal.any([signal, deadline.signal]),
+      urgency
+    );
+  } catch (error) {
+    if (deadline.signal.aborted && !signal.aborted) {
+      throw new ProviderBusyError(
+        `${aiProviderName(model.provider)} sent no audio within ${FIRST_AUDIO_TIMEOUT_MS / 1000} s`,
+        null
+      );
+    }
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+/**
+ * Asks `primary`, then each of `failovers` (only fetched once `primary` has
+ * failed, so a request that needs none doesn't wait on their catalogs), to
+ * speak `text`, the first to start answering. Each call is a round for
+ * {@link speakWhenFree} to repeat while hosts are busy; a host that fails
+ * any other way (a key out of credit too) is left out of later rounds. A
+ * round in which any host was busy throws the first busy error, to be waited
+ * out; one where every host failed otherwise throws the first host's error,
+ * so a refusal of the user's own key is theirs to act on.
+ */
+function firstFreeSpeaker(
+  primary: SpeechCandidate | null,
+  failovers: () => Promise<SpeechCandidate[]>,
   text: string,
   signal: AbortSignal,
   urgency: SpeechUrgency,
   chargeServerKey: () => Promise<void>
-): Promise<PcmStream> {
-  let firstError: unknown = null;
-  for (const [index, candidate] of candidates.entries()) {
-    signal.throwIfAborted();
-    const { model, voice, apiKey } = candidate;
-    // Out of quota, the user's own key's failure is what they hear.
-    if (!candidate.onUserKey && index > 0) {
-      try {
-        await chargeServerKey();
-      } catch {
-        break;
-      }
-    }
-    try {
-      const pcm = await SPEECH_PROVIDER_ADAPTERS[model.provider].speak(
-        apiKey,
-        parseModelRef(model.id).model,
-        voice,
-        text,
-        signal,
-        urgency
-      );
-      if (index > 0) {
-        logger.info("Speech failed over", {
-          model: candidates[0].model.id,
-          failoverModel: model.id,
-          error: firstError instanceof Error ? firstError.message : String(firstError),
-        });
-      }
-      return pcm;
-    } catch (error) {
-      signal.throwIfAborted();
-      const failure = classifyProviderError(error);
-      if (index === 0) {
-        firstError = error;
-      } else if (failure !== "busy") {
-        logger.warn("Speech failover model failed", {
-          model: model.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+): () => Promise<PcmStream> {
+  const failed = new Map<SpeechCandidate, unknown>();
+  async function* candidates(): AsyncGenerator<SpeechCandidate> {
+    if (primary) yield primary;
+    yield* await failovers();
   }
-  throw firstError;
+  return async () => {
+    let first: { candidate: SpeechCandidate; error: unknown } | null = null;
+    let busy: unknown = null;
+    for await (const candidate of candidates()) {
+      const isFirst = first === null;
+      if (failed.has(candidate)) {
+        first ??= { candidate, error: failed.get(candidate) };
+        continue;
+      }
+      signal.throwIfAborted();
+      // Out of quota, the user's own key's failure is what they hear.
+      if (!candidate.onUserKey && !isFirst) {
+        try {
+          await chargeServerKey();
+        } catch {
+          break;
+        }
+      }
+      try {
+        const pcm = await speakBeforeDeadline(candidate, text, signal, urgency);
+        if (first) {
+          logger.info("Speech failed over", {
+            model: first.candidate.model.id,
+            failoverModel: candidate.model.id,
+            error: first.error instanceof Error ? first.error.message : String(first.error),
+          });
+        }
+        return pcm;
+      } catch (error) {
+        signal.throwIfAborted();
+        first ??= { candidate, error };
+        if (classifyProviderError(error) === "busy") {
+          busy ??= error;
+        } else {
+          failed.set(candidate, error);
+          if (!isFirst) {
+            logger.warn("Speech failover model failed", {
+              model: candidate.model.id,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+    }
+    throw busy ?? first?.error;
+  };
 }
 
 /**
@@ -761,7 +820,7 @@ async function speakWithFirstFree(
  * so this can't be used to run arbitrary (or arbitrarily expensive) models.
  * Aborting `signal` (the client went away) stops the provider's request. A
  * provider that fails is passed over for another host of the same model and
- * voice at once ({@link failoverCandidates}, {@link speakWithFirstFree}).
+ * voice at once ({@link failoverCandidates}, {@link firstFreeSpeaker}).
  */
 export async function streamSpeech(
   keys: AiProviderKeys,
@@ -792,22 +851,25 @@ export async function streamSpeech(
   // A host whose catalog couldn't be fetched isn't asked; its model is a
   // stand-in, said by the others.
   const hostDown = catalog.unavailable.some(({ provider }) => provider === model.provider);
-  const candidates: SpeechCandidate[] = await failoverCandidates(model, voice, keys);
+  let primary: SpeechCandidate | null = null;
   if (!hostDown) {
     const apiKey = getProviderApiKey(model.provider, keys);
     if (!apiKey) {
       throw new SpeechRequestError(`Speech model not available: ${model.id}`);
     }
-    candidates.unshift({ model, voice, apiKey, onUserKey: isOnUserKey(model.provider, keys) });
+    primary = { model, voice, apiKey, onUserKey: isOnUserKey(model.provider, keys) };
   }
-  if (candidates.length === 0) throw voicesUnavailable(model.provider);
+  let failovers: Promise<SpeechCandidate[]> | null = null;
+  const getFailovers = () => (failovers ??= failoverCandidates(model, voice, keys));
+  const first = primary ?? (await getFailovers())[0];
+  if (!first) throw voicesUnavailable(model.provider);
   // Counted once per request, before the first call on the server's keys
   // (up front, or when the user's own key fails over to them), however many
   // times a busy provider is asked again.
   let charge: Promise<void> | null = null;
   const chargeServerKey = () =>
     (charge ??= chargeServerKeyUse(keys, "speechCharacters", options.text.length));
-  if (!candidates[0].onUserKey) await chargeServerKey();
+  if (!first.onUserKey) await chargeServerKey();
   const urgency: SpeechUrgency = {
     waiting: options.waiting ?? false,
     // The operator's own calls: the demo's recordings, made while a visitor listens.
@@ -818,12 +880,11 @@ export async function streamSpeech(
   let pcm: PcmStream;
   try {
     pcm = await speakWhenFree(
-      () => speakWithFirstFree(candidates, options.text, combined, urgency, chargeServerKey),
+      firstFreeSpeaker(primary, getFailovers, options.text, combined, urgency, chargeServerKey),
       combined
     );
   } catch (error) {
     if (error instanceof ProviderRejectedError) {
-      const [first] = candidates;
       logger.warn("Speech provider refused", { model: first.model.id, error: error.message });
       // Nothing the user can do about a fallback's key, so it's the outage
       // they're told of, which passes.
@@ -840,7 +901,7 @@ export async function streamSpeech(
   return encodeSpeech(pcm, { pauseSeconds: options.pauseSeconds });
 }
 
-/** How long a busy provider is asked again before the client is told to come back later. */
+/** How long a busy provider is waited for before the client is told to come back later. */
 const BUSY_RETRY_MS = 15_000;
 export const BUSY_FIRST_WAIT_MS = 500;
 const BUSY_MAX_WAIT_MS = 5_000;
@@ -848,9 +909,11 @@ const BUSY_MAX_WAIT_MS = 5_000;
 /**
  * `speak`, asked again while the provider is busy ({@link classifyProviderError}:
  * a plan's concurrency limit, say, which several listeners on the server's key
- * can hit together, or an overloaded or unreachable provider), waiting as long
- * as it asks, within reason. Past {@link BUSY_RETRY_MS} the last busy error is
- * thrown, for the client to retry later.
+ * can hit together, or an overloaded, unreachable or silent provider), waiting
+ * as long as it asks, within reason. Past {@link BUSY_RETRY_MS} of waits the
+ * last busy error is thrown, for the client to retry later. Only the waits
+ * count: a round that took {@link FIRST_AUDIO_TIMEOUT_MS} on a silent host
+ * would otherwise leave none for the others.
  */
 export async function speakWhenFree<T>(
   speak: () => Promise<T>,
@@ -859,7 +922,7 @@ export async function speakWhenFree<T>(
   sleep: (ms: number, signal: AbortSignal) => Promise<unknown> = (ms, abort) =>
     setTimeout(ms, undefined, { signal: abort })
 ): Promise<T> {
-  const deadline = Date.now() + budgetMs;
+  let waited = 0;
   let wait = BUSY_FIRST_WAIT_MS;
   for (;;) {
     try {
@@ -869,8 +932,9 @@ export async function speakWhenFree<T>(
       const askedSeconds = error instanceof ProviderBusyError ? error.retryAfterSeconds : null;
       const asked = askedSeconds === null ? wait : askedSeconds * 1000;
       const delay = jittered(Math.min(Math.max(asked, BUSY_FIRST_WAIT_MS), BUSY_MAX_WAIT_MS));
-      if (Date.now() + delay > deadline) throw error;
+      if (waited + delay > budgetMs) throw error;
       await sleep(delay, signal);
+      waited += delay;
       wait = Math.min(wait * 2, BUSY_MAX_WAIT_MS);
     }
   }
