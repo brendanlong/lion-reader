@@ -73,7 +73,7 @@ pub struct RawOpmlFeed {
     pub xml_url: String,
     pub title: Option<String>,
     pub html_url: Option<String>,
-    pub category: Option<Vec<String>>,
+    pub folder: Option<String>,
 }
 
 #[napi(object)]
@@ -138,7 +138,7 @@ fn convert_opml(result: core::types::OpmlResult) -> RawOpmlResult {
                 xml_url: feed.xml_url,
                 title: feed.title,
                 html_url: feed.html_url,
-                category: feed.category,
+                folder: feed.folder,
             })
             .collect(),
         has_opml: result.has_opml,

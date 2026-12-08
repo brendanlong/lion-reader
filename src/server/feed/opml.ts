@@ -31,8 +31,8 @@ export interface OpmlFeed {
   xmlUrl: string;
   /** URL to the feed's website */
   htmlUrl?: string;
-  /** Category path as array (e.g., ["Tech", "Programming"]) */
-  category?: string[];
+  /** Outermost enclosing folder, which the import turns into a tag */
+  folder?: string;
 }
 
 /**
@@ -82,7 +82,7 @@ function toOpmlFeeds(raw: RawOpmlResult): OpmlFeed[] {
     xmlUrl: feed.xmlUrl,
     title: feed.title,
     htmlUrl: feed.htmlUrl,
-    category: feed.category,
+    folder: feed.folder,
   }));
 }
 

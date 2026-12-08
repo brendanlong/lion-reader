@@ -92,13 +92,11 @@ export async function importOpml(
   for (const feed of opmlFeeds) {
     const existing = feedsByUrl.get(feed.xmlUrl);
     if (existing) {
-      // Merge categories (use first level of category path as tag).
-      if (feed.category && feed.category.length > 0) {
-        const tagName = feed.category[0];
+      if (feed.folder) {
         if (!existing.category) {
-          existing.category = [tagName];
-        } else if (!existing.category.includes(tagName)) {
-          existing.category.push(tagName);
+          existing.category = [feed.folder];
+        } else if (!existing.category.includes(feed.folder)) {
+          existing.category.push(feed.folder);
         }
       }
       // Keep the title from the first occurrence.
@@ -107,7 +105,7 @@ export async function importOpml(
         xmlUrl: feed.xmlUrl,
         title: feed.title,
         htmlUrl: feed.htmlUrl,
-        category: feed.category && feed.category.length > 0 ? [feed.category[0]] : undefined,
+        category: feed.folder ? [feed.folder] : undefined,
       });
     }
   }

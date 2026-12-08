@@ -66,7 +66,7 @@ const opmlPreviewFeedSchema = z.object({
   xmlUrl: z.string(),
   title: z.string().optional(),
   htmlUrl: z.string().optional(),
-  category: z.array(z.string()).optional(),
+  folder: z.string().optional(),
 });
 
 // ============================================================================

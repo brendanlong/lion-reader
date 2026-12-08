@@ -377,9 +377,7 @@ function ImportPreview({ feeds, onImport, onCancel }: ImportPreviewProps) {
             <li key={`${feed.xmlUrl}-${index}`} className="px-4 py-3">
               <p className="ui-text-sm text-body font-medium">{feed.title || "Untitled Feed"}</p>
               <p className="ui-text-xs text-muted mt-0.5 truncate">{feed.xmlUrl}</p>
-              {feed.category && feed.category.length > 0 && (
-                <p className="ui-text-xs text-faint mt-1">Folder: {feed.category.join(" / ")}</p>
-              )}
+              {feed.folder && <p className="ui-text-xs text-faint mt-1">Folder: {feed.folder}</p>}
             </li>
           ))}
         </ul>
