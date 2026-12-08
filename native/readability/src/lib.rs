@@ -9,9 +9,12 @@
 #[macro_use]
 extern crate napi_derive;
 
+mod parse_guard;
+
 use dom_smoothie::{Config, Readability};
 use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Error, Result, Status, Task};
+use parse_guard::{parse_is_pathological, MAX_DOM_DEPTH};
 
 #[napi(object)]
 pub struct ExtractOptions {
@@ -48,16 +51,10 @@ fn build_config(options: Option<&ExtractOptions>) -> Config {
     cfg
 }
 
-/// Maximum DOM nesting depth handed to the extractor. dom_smoothie's scoring
-/// passes are super-linear in nesting depth (measured: depth 2000 ≈ 7s,
-/// 3000 ≈ 22s, 5000 doesn't finish in a minute) and extraction runs on
-/// attacker-controlled feed HTML, so pathological nesting must fail fast to
-/// the raw-content fallback. Real articles
-/// nest a few dozen levels; Blink flattens the tree beyond 512.
-const MAX_DOM_DEPTH: usize = 512;
-
 /// Iterative max-depth walk over the parsed document (recursion here would
-/// hit the same stack problem we're guarding against).
+/// hit the same stack problem we're guarding against). [`parse_guard::parse_is_pathological`]
+/// already bounded the parse; this sees the finished tree, which the tree
+/// builder's reparenting can leave deeper than that check recorded.
 fn exceeds_max_depth(reader: &Readability) -> bool {
     let mut stack: Vec<(_, usize)> = vec![(reader.doc.root(), 1)];
     while let Some((node, depth)) = stack.pop() {
@@ -89,6 +86,9 @@ fn extract_inner(html: &str, options: Option<&ExtractOptions>) -> Result<Option<
     // No document URL: relative-URL resolution (including <base href>) is done
     // by the caller's absolutizeUrls post-pass, so URL policy stays in one
     // place.
+    if parse_is_pathological(html) {
+        return Ok(None);
+    }
     let mut reader = Readability::new(html, None, Some(build_config(options))).map_err(|e| {
         Error::new(
             Status::GenericFailure,

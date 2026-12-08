@@ -4,16 +4,49 @@ import { describe, it, expect } from "vitest";
 import { cleanContent, extractBaseHref } from "@/server/feed/content-cleaner";
 
 describe("cleanContent", () => {
-  it("should reject pathologically nested HTML quickly (CPU-exhaustion guard)", () => {
-    // Extraction cost grows super-linearly with DOM nesting depth, and this
-    // runs on attacker-controlled feed HTML — the native module caps depth
-    // at 512 and fails fast to the raw-content fallback. Unguarded, this
-    // input takes minutes; guarded it returns null in tens of milliseconds.
-    const bomb = "<div>".repeat(5000) + "some text content here" + "</div>".repeat(5000);
+  // Untrusted input, and html5ever's tree builder is quadratic on each of
+  // these shapes (tens of seconds at this size): see
+  // native/readability/src/parse_guard.rs.
+  it.each([
+    ["unclosed divs", "<div>".repeat(200_000) + "x"],
+    ["closed divs", "<div>".repeat(100_000) + "x" + "</div>".repeat(100_000)],
+    ["formatting reopened by stray </p>", "<b><i><u>".repeat(40_000) + "x" + "</p>".repeat(40_000)],
+    ["nested tables", "<table><tr><td>".repeat(60_000) + "x"],
+    ["adoption-agency nesting", "<b><i><div></b>".repeat(60_000) + "x"],
+    ["stray end tags under a deep stack", "<span>".repeat(505) + "</x>".repeat(200_000)],
+    [
+      "a formatting element with many attributes, then many more of its name",
+      "<b " +
+        Array.from({ length: 10_000 }, (_, i) => `a${i}=1`).join(" ") +
+        ">" +
+        "<b></b>".repeat(50_000),
+    ],
+  ])("rejects %s quickly", (_, bomb) => {
     const start = performance.now();
-    const result = cleanContent(bomb);
-    expect(result).toBeNull();
-    expect(performance.now() - start).toBeLessThan(5000);
+    expect(cleanContent(bomb)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("doesn't multiply attribute-heavy formatting elements across blocks", () => {
+    const open = Array.from({ length: 40 }, (_, i) => `<b id=${i} title="${"x".repeat(500)}">`);
+    const html = open.join("") + "</div><div>x".repeat(25_000);
+    const start = performance.now();
+    const result = cleanContent(html);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(result?.content.length ?? 0).toBeLessThan(html.length * 4);
+  });
+
+  it("extracts a short page nested just under the depth limit", () => {
+    const paragraphs =
+      "<p>A sentence long enough to count as article text, with a comma, here.</p>";
+    const html = "<div>".repeat(500) + paragraphs.repeat(50) + "</div>".repeat(500);
+    expect(cleanContent(html)).not.toBeNull();
+  });
+
+  it("still extracts sloppy but ordinary markup of the same size", () => {
+    const paragraph = "<p>A sentence long enough to count as article text, with a comma, here.";
+    const html = `<html><body><article>${paragraph.repeat(10_000)}</article></body></html>`;
+    expect(cleanContent(html)).not.toBeNull();
   });
 });
 
