@@ -6,6 +6,8 @@
  * (`DEFAULT_PLAN`), which is `unlimited` unless the operator chooses one.
  */
 
+import { MAX_COLLECTION_ENTRIES } from "@/lib/collections";
+
 /** Every plan, smallest first. */
 export const PLAN_IDS = ["free", "paid", "unlimited"] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
@@ -68,6 +70,8 @@ export interface PlanLimits {
   maxSubscriptions: number | null;
   /** Email addresses for receiving newsletters. */
   maxIngestAddresses: number | null;
+  /** Articles one collection may hold: {@link MAX_COLLECTION_ENTRIES} on every plan. */
+  maxCollectionEntries: number;
   /**
    * How OpenRouter picks a host for the plan's text calls on the server's
    * key: the cheapest, or the fastest. A user's own key always gets the
@@ -89,6 +93,7 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   free: {
     maxSubscriptions: 150,
     maxIngestAddresses: 1,
+    maxCollectionEntries: MAX_COLLECTION_ENTRIES,
     serverKeyRouting: "cheapest",
     speechPriority: "low",
     quotas: {
@@ -103,6 +108,7 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   paid: {
     maxSubscriptions: 1000,
     maxIngestAddresses: 5,
+    maxCollectionEntries: MAX_COLLECTION_ENTRIES,
     serverKeyRouting: "fastest",
     speechPriority: "high",
     quotas: {
@@ -117,6 +123,7 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   unlimited: {
     maxSubscriptions: null,
     maxIngestAddresses: null,
+    maxCollectionEntries: MAX_COLLECTION_ENTRIES,
     serverKeyRouting: "fastest",
     speechPriority: "high",
     quotas: {
