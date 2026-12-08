@@ -21,7 +21,11 @@ import {
   users,
 } from "../../src/server/db/schema";
 import { addEntriesToCollection, createCollection } from "../../src/server/services/collections";
-import { markEntriesRead, updateEntriesStarred } from "../../src/server/services/entry-state";
+import {
+  markAllEntriesRead,
+  markEntriesRead,
+  updateEntriesStarred,
+} from "../../src/server/services/entry-state";
 import { setEntryScores } from "../../src/server/services/entry-scores";
 import {
   createSubscription,
@@ -252,6 +256,8 @@ describe("unread counters under concurrent writes", () => {
           ids.map((entryId) => ({ entryId, score: 1 }))
         ),
     ],
+    // Names no articles: it marks every unread one, here both (#2231).
+    ["marking all read", (userId) => markAllEntriesRead(db, { userId, showSpam: false })],
   ])(
     "%s a batch locks its articles in id order, whatever order it names them",
     async (_, write) => {

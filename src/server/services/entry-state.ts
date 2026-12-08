@@ -176,16 +176,22 @@ export async function lockUserEntryRows(
 }
 
 /**
- * `locked`, a CTE locking the user's rows for these entries sorted by entry id,
- * for a statement updating several of them to join first, so it takes its
- * locks in that order (see {@link lockUserEntryRows}) without a separate
- * round trip: the statement only ever locks a row this CTE has already
- * emitted, and it emits them in id order.
+ * `locked`, a CTE locking the user's `user_entries` rows that `rows` picks,
+ * sorted by entry id, for a statement updating several of them to join first,
+ * so it takes its locks in that order (see {@link lockUserEntryRows}) without a
+ * separate round trip: the statement only ever locks a row this CTE has
+ * already emitted, and it emits them in id order.
+ *
+ * `rows` is the entry ids, or a condition on `user_entries` (referenced by its
+ * unaliased table name). A row another transaction changed while this one
+ * waited for its lock is skipped if its latest version no longer matches the
+ * condition (subqueries on other tables keep the statement's snapshot).
  */
-export function lockedUserEntriesCte(userId: string, entryIds: string[]): SQL {
+export function lockedUserEntriesCte(userId: string, rows: string[] | SQL): SQL {
   return sql`locked AS MATERIALIZED (
     SELECT entry_id FROM user_entries
-    WHERE user_id = ${userId}::uuid AND ${inArray(userEntries.entryId, entryIds)}
+    WHERE user_id = ${userId}::uuid
+      AND ${Array.isArray(rows) ? inArray(userEntries.entryId, rows) : rows}
     ORDER BY entry_id
     FOR NO KEY UPDATE
   )`;
@@ -340,8 +346,9 @@ export async function markAllEntriesRead(
 ): Promise<{ entryIds: string[]; counts?: BulkUnreadCounts }> {
   const changedAt = params.changedAt ?? new Date();
 
+  // Conditions on the row in `user_entries`, which the `locked` CTE scans for
+  // the user's rows.
   const conditions: SQL[] = [
-    eq(userEntries.userId, params.userId),
     sql`NOT ${userEntries.read}`,
     or(isNull(userEntries.readChangedAt), lte(userEntries.readChangedAt, changedAt))!,
   ];
@@ -417,18 +424,19 @@ export async function markAllEntriesRead(
     );
   }
 
+  // Lock the matching rows in id order first (#2231). The CTE re-checks the
+  // conditions on any row it had to wait for, so the UPDATE only joins it.
   const updatedAt = new Date();
-  const result = await db
-    .update(userEntries)
-    .set({
-      read: true,
-      readChangedAt: changedAt,
-      updatedAt,
-    })
-    .where(and(...conditions))
-    .returning({ id: userEntries.entryId });
+  const result = await db.execute<{ entry_id: string }>(sql`
+    WITH ${lockedUserEntriesCte(params.userId, and(...conditions)!)}
+    UPDATE user_entries AS ue
+    SET read = true, read_changed_at = ${changedAt}, updated_at = ${updatedAt}
+    FROM locked
+    WHERE ue.user_id = ${params.userId}::uuid AND ue.entry_id = locked.entry_id
+    RETURNING ue.entry_id
+  `);
 
-  const entryIds = result.map((r) => r.id);
+  const entryIds = result.rows.map((r) => r.entry_id);
   if (entryIds.length === 0) return { entryIds };
   // Absolute counts for every list the marked entries reached, so clients
   // set them rather than refetching and guessing which lists went to zero.
