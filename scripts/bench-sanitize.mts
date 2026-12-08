@@ -3,8 +3,8 @@
  *
  * Run with: pnpm bench:sanitize
  *
- * Measures the full native pipeline (MathJax CHTML→MathML + inline-SVG +
- * lol_html allow-list pass, one N-API call) across representative document
+ * Measures the full native pipeline (one streaming allow-list pass, with
+ * MathJax CHTML→MathML on the way through, one N-API call) across representative document
  * sizes, both synchronously and via the async libuv-thread-pool form.
  */
 
@@ -61,10 +61,16 @@ const corpus: Record<string, string> = {
   medium: makeArticle(150), // typical long-form article
   large: makeArticle(1200), // large article (~700KB territory)
   mathHeavy: makeMathArticle(80), // math-dense (LessWrong style)
-  // Same as `medium` minus the per-paragraph `id`. Namespacing (idrefs.rs)
-  // rewrites every id, and rewriting an attribute makes lol_html re-serialize
-  // that start tag, so the pair isolates what id density costs.
+  // Same as `medium` minus the per-paragraph `id`, so the pair isolates what
+  // id namespacing (idrefs.rs) costs.
   mediumNoIds: makeArticle(150, false),
+  svgHeavy: Array.from(
+    { length: 150 },
+    (_, i) =>
+      makeParagraph(i) +
+      `<svg viewBox="0 0 100 100"><defs><linearGradient id="g${i}"><stop offset="0" stop-color="red"/></linearGradient></defs>` +
+      `<g fill="url(#g${i})"><rect x="1" y="2" width="30" height="40"/><path d="M0 0L10 10Z"/><text x="5">label ${i}</text></g></svg>`
+  ).join("\n"),
 };
 
 // ---------------------------------------------------------------------------
@@ -101,6 +107,7 @@ const ITERS: Record<string, number> = {
   large: 40,
   mathHeavy: 200,
   mediumNoIds: 300,
+  svgHeavy: 200,
 };
 
 console.log("=== Sizes ===");

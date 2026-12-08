@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { describe, it, expect, afterEach, vi } from "vitest";
+
+import { MAX_INPUT_BYTES } from "@lion-reader/sanitizer";
+
 import { narrationOf } from "../utils/narration";
 import { htmlToPlainText } from "@/server/html/strip-html";
 import { sanitizeEntryHtml, sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
@@ -161,14 +164,10 @@ describe("sanitizeEntryHtml", () => {
       expect(out).not.toContain("viewbox=");
     });
 
-    it("does not disturb surrounding uppercase HTML", () => {
-      const out =
-        sanitizeEntryHtml('<DIV TITLE="wrap"><svg><rect width="4" height="4"/></svg></DIV>') ?? "";
-      // Uppercase HTML is matched case-insensitively; lol_html passes the
-      // original bytes through untouched (HTML tag/attribute names are
-      // case-insensitive, so this renders identically).
-      expect(out).toContain('<DIV TITLE="wrap">');
-      expect(out).toContain("<rect");
+    it("keeps the uppercase HTML around it", () => {
+      expect(
+        sanitizeEntryHtml('<DIV TITLE="wrap"><svg><rect width="4" height="4"/></svg></DIV>')
+      ).toBe('<div title="wrap"><svg><rect width="4" height="4"></rect></svg></div>');
     });
 
     it("removes <script> inside svg", () => {
@@ -301,28 +300,20 @@ describe("sanitizeEntryHtml", () => {
   });
 
   describe("unpaired end tags (issue #1455)", () => {
-    // lol_html can only remove an end tag it can pair with an open element, so
-    // a stray `</body>`/`</html>` used to pass straight through — and every
-    // server-side tree build of the output then stopped there, silently
-    // truncating narration and AI summaries. The allow-list has to cover
-    // end tags too.
-    it("drops end tags for tags the allow-list doesn't keep", () => {
+    // A stray `</body>`/`</html>` that survived sanitizing ended every
+    // server-side tree build of the output there, silently truncating
+    // narration and AI summaries. Only end tags for elements we wrote survive.
+    it("drops end tags for elements that aren't open", () => {
       expect(sanitizeEntryHtml("<p>a</p></body><p>b</p></html><p>c</p>")).toBe(
         "<p>a</p><p>b</p><p>c</p>"
       );
       expect(sanitizeEntryHtml("<p>a</p></HEAD><p>b</p>")).toBe("<p>a</p><p>b</p>");
       expect(sanitizeEntryHtml("<p>a</p></script><p>b</p>")).toBe("<p>a</p><p>b</p>");
+      expect(sanitizeEntryHtml("<p>a</p></div><p>b</p>")).toBe("<p>a</p><p>b</p>");
     });
 
-    it("keeps a stray end tag for an allow-listed tag", () => {
-      // Harmless everywhere (a browser and linkedom both ignore it), and
-      // dropping it would be a byte change nothing asked for.
-      expect(sanitizeEntryHtml("<p>a</p></div><p>b</p>")).toBe("<p>a</p></div><p>b</p>");
-    });
-
-    it("leaves end-tag-shaped text that isn't an end tag alone", () => {
-      const attr = '<p title="</body>">a</p>';
-      expect(sanitizeEntryHtml(attr)).toBe(attr);
+    it("keeps end-tag-shaped text that isn't an end tag", () => {
+      expect(sanitizeEntryHtml('<p title="</body>">a</p>')).toBe('<p title="&lt;/body&gt;">a</p>');
     });
 
     it("keeps the whole document parseable server-side", () => {
@@ -548,7 +539,7 @@ describe("sanitizeEntryHtml", () => {
   });
 
   describe("pathologically nested markup", () => {
-    // The MathJax and SVG passes build a DOM and walk it recursively, so
+    // A recursive walk (the MathJax converter, or any pass that builds a DOM)
     // without a depth cap a few hundred KB of nesting overflows the stack —
     // which is a SIGSEGV, not a catchable exception, so it kills the whole
     // process instead of failing one sanitize call. Sanitization runs on
@@ -570,12 +561,12 @@ describe("sanitizeEntryHtml", () => {
       return JSON.parse(stdout) as { html: string; warnings: string[] };
     }
 
-    it("drops a deeply nested <svg> instead of crashing the process", () => {
+    it("unwraps a deeply nested <svg> instead of crashing the process", () => {
       const result = sanitizeInChildProcess(
         `"<svg>" + "<g>".repeat(20000) + "x" + "</g>".repeat(20000) + "</svg>"`
       );
-      expect(result.html).toBe("x");
-      expect(result.warnings.join(" ")).toContain("nested deeper than");
+      expect(result.html).toContain("x");
+      expect(result.html.length).toBeLessThan(20000 * "<g></g>".length);
     });
 
     it("passes a deeply nested <mjx-container> through instead of crashing the process", () => {
@@ -617,13 +608,8 @@ describe("sanitizeEntryHtml", () => {
  * The guard is deliberately left in place; the wrapper is what has to cope.
  */
 describe("sanitizer failure handling", () => {
-  /** Markup that makes the native sanitizer throw, one per text-content tag. */
-  const AMBIGUOUS = [
-    ["<style> after an open <select>", "<div><select><option>a</div><style>x</style>"],
-    ["<xmp> after an open <select>", "<select><xmp>x"],
-    ["<title> after an open <select>", "<select><title>t</title>"],
-    ["<iframe> after an open <select>", "<select><iframe>x"],
-  ] as const;
+  /** The one input the native sanitizer refuses: one over its size limit. */
+  const OVERSIZED = `<p>private-article-text</p>${"x".repeat(MAX_INPUT_BYTES)}`;
 
   /**
    * `logger.error` writes through `console.error`, so spying on the global is
@@ -638,48 +624,37 @@ describe("sanitizer failure handling", () => {
     vi.restoreAllMocks();
   });
 
-  describe.each(AMBIGUOUS)("%s", (_name, html) => {
-    it("returns null instead of throwing (sync)", () => {
-      const logs = captureErrorLogs();
-      expect(sanitizeEntryHtml(html)).toBeNull();
-      expect(logs.calls().join("\n")).toContain("Sanitizer failed");
-    });
-
-    it("returns null instead of throwing (async, inline path)", async () => {
-      const logs = captureErrorLogs();
-      await expect(sanitizeEntryHtmlAsync(html)).resolves.toBeNull();
-      expect(logs.calls().join("\n")).toContain("Sanitizer failed");
-    });
-
-    it("returns null instead of throwing (async, thread-pool path)", async () => {
-      // Above the ~10 KB inline threshold, so this exercises the native async
-      // task rather than falling back to the synchronous wrapper.
-      const large = `${html}<p>${"padding ".repeat(2000)}</p>`;
-      expect(large.length).toBeGreaterThan(10 * 1024);
-      const logs = captureErrorLogs();
-      await expect(sanitizeEntryHtmlAsync(large)).resolves.toBeNull();
-      expect(logs.calls().join("\n")).toContain("Sanitizer failed");
-    });
+  it("returns null instead of throwing, sync and async", async () => {
+    const logs = captureErrorLogs();
+    expect(sanitizeEntryHtml(OVERSIZED)).toBeNull();
+    await expect(sanitizeEntryHtmlAsync(OVERSIZED)).resolves.toBeNull();
+    expect(logs.calls().filter((line) => line.includes("Sanitizer failed"))).toHaveLength(2);
   });
 
   it("logs the input's length and hash so the offending entry can be found", () => {
     const logs = captureErrorLogs();
-    const html = "<p>private-article-text</p><select><xmp>x";
-    expect(sanitizeEntryHtml(html)).toBeNull();
+    expect(sanitizeEntryHtml(OVERSIZED)).toBeNull();
     const line = logs.calls().join("\n");
-    expect(line).toContain(`"htmlLength":${html.length}`);
+    expect(line).toContain(`"htmlLength":${OVERSIZED.length}`);
     // sha256 of the raw content, which is what the DB stores.
     expect(line).toContain(
-      `"htmlSha256":"${createHash("sha256").update(html, "utf8").digest("hex")}"`
+      `"htmlSha256":"${createHash("sha256").update(OVERSIZED, "utf8").digest("hex")}"`
     );
     // Never the untrusted body itself — saved articles can be private.
     expect(line).not.toContain("private-article-text");
   });
 
+  it.each([
+    "<div><select><option>a</div><style>x</style><p>after</p>",
+    "<select><xmp><script>alert(1)</script></xmp></select><p>after</p>",
+    "<frameset><style>x</style><p>after</p>",
+  ])("sanitizes markup lol_html refused (%s)", (html) => {
+    expect(sanitizeEntryHtml(html)).toContain("<p>after</p>");
+  });
+
   it("leaves ordinary content alone and logs nothing", () => {
     const logs = captureErrorLogs();
     expect(sanitizeEntryHtml("<p>Hello <b>world</b></p>")).toBe("<p>Hello <b>world</b></p>");
-    // A <select> on its own, and a <style> on its own, are both fine.
     expect(sanitizeEntryHtml("<select><option>a</option></select><p>x</p>")).toBe("<p>x</p>");
     expect(sanitizeEntryHtml("<style>p{color:red}</style><p>x</p>")).toBe("<p>x</p>");
     expect(logs.calls()).toEqual([]);

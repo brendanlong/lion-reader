@@ -34,13 +34,12 @@ const compact = (s: string) => s.replace(/\s+/g, "");
 
 describe("MathJax CHTML conversion through sanitizeEntryHtml", () => {
   describe("no-op paths", () => {
-    it("returns input unchanged when '<mjx-container' appears only in text/attributes", () => {
+    it("leaves '<mjx-container' in text and attribute values as text", () => {
       const html = `<p title="about &lt;mjx-container&gt;">discussing <code>&lt;mjx-container&gt;</code> markup</p>`;
       expect(convert(html)).toBe(html);
-      // attribute value containing the raw substring (matches the string guard
-      // but yields no elements) must also pass through byte-identical
-      const attrHtml = `<p data-x="<mjx-container">text</p>`;
-      expect(convert(attrHtml)).toBe(attrHtml);
+      expect(convert(`<p data-x="<mjx-container">text</p>`)).toBe(
+        `<p data-x="&lt;mjx-container">text</p>`
+      );
     });
   });
 
@@ -60,22 +59,11 @@ describe("MathJax CHTML conversion through sanitizeEntryHtml", () => {
       expect(out).not.toContain("mjx-");
     });
 
-    it("splices surrounding markup through verbatim (no full-document reserialize)", () => {
-      // Odd-but-valid markup a full DOM reserialize would normalize (unquoted
-      // attributes, uppercase tags, entities). Only the math block is
-      // rewritten (and the sanitizer's own attribute transforms applied);
-      // everything else must be byte-identical.
-      //
-      // Deliberately no `id` here: namespacing rewrites it, and lol_html
-      // re-serializes a start tag whose attribute changed, so an `id` would
-      // make this assertion test the transform rather than the splice.
-      const before = `<DIV title=box lang=en><P>Fish &amp; chips`;
-      const after = `</P><br>tail`;
-      const out = convert(`${before}${MJX_X}${after}`);
-      expect(out.startsWith(before)).toBe(true);
-      expect(out.endsWith(after)).toBe(true);
-      expect(out).toContain("<mi>\u{1D465}</mi>");
-      expect(out).not.toContain("mjx-");
+    it("leaves the markup around a container as it was", () => {
+      const out = convert(`<DIV title=box lang=en><P>Fish &amp; chips${MJX_X}</P><br>tail`);
+      expect(out).toBe(
+        `<div title="box" lang="en"><p>Fish &amp; chips<math xmlns="${MATHML_NS}"><mi>\u{1D465}</mi></math></p><br>tail</div>`
+      );
     });
 
     it("converts every container and preserves the text between them", () => {

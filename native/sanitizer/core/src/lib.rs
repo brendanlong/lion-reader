@@ -5,33 +5,27 @@
 //! [`sanitize_entry_html`], [`embeds::normalize_embed`] and
 //! [`absolutize::rewrite_urls`] to Node.
 //!
-//! The pipeline:
-//!
-//! 1. MathJax CHTML → MathML conversion (mathjax.rs), so equations survive
-//!    sanitization. Degrades to "math stripped" on error.
-//! 2. Inline-SVG extraction + sanitization (svg.rs), replacing each SVG with
-//!    an opaque placeholder. Degrades to "SVG stripped" on error.
-//! 3. The lol_html allow-list pass (sanitize.rs).
-//! 4. SVG re-insertion.
-//!
-//! A rules change here needs no coordination beyond a deploy: nothing stores a
-//! sanitized copy, so the next read of every entry uses the new rules (see
+//! Sanitizing is one streaming pass (`sanitize.rs`), which also converts
+//! MathJax CHTML to MathML (`mathjax.rs`) on the way through. A rules change
+//! here needs no coordination beyond a deploy: nothing stores a sanitized
+//! copy, so the next read of every entry uses the new rules (see
 //! `src/server/html/CLAUDE.md`).
 
 pub mod absolutize;
+mod allowlist;
 pub mod classes;
 pub mod embeds;
 pub mod idrefs;
 pub mod limits;
-pub mod mathjax;
-pub mod sanitize;
-pub mod scanner;
-pub mod serialize;
-pub mod svg;
+mod mathjax;
+mod nesting;
+mod sanitize;
 pub mod urls;
 
-/// Run the full sanitization pipeline. `warnings` collects non-fatal
-/// diagnostics (e.g. unrecognized MathJax wrappers) for the caller to log.
+/// Sanitize untrusted entry HTML. `warnings` collects non-fatal diagnostics
+/// (MathJax drift) for the caller to log. Fails only for input over
+/// [`limits::MAX_INPUT_BYTES`], or if the pass panics; either way there is no
+/// partial output, so the caller serves no body.
 pub fn sanitize_entry_html(html: &str, warnings: &mut Vec<String>) -> Result<String, String> {
     if html.len() > limits::MAX_INPUT_BYTES {
         return Err(format!(
@@ -40,69 +34,13 @@ pub fn sanitize_entry_html(html: &str, warnings: &mut Vec<String>) -> Result<Str
             limits::MAX_INPUT_BYTES
         ));
     }
-    // MathJax CHTML → MathML. A pathological input must degrade to "math
-    // stripped" rather than fail the write path, so scanner/parse panics are
-    // caught and the raw HTML sanitized instead.
-    let transformed = match std::panic::catch_unwind(|| {
-        let mut w = Vec::new();
-        let out = mathjax::convert_mathjax_chtml(html, &mut w);
-        (out, w)
-    }) {
-        Ok((out, w)) => {
-            warnings.extend(w);
-            out
-        }
-        Err(_) => {
-            warnings.push("MathJax CHTML conversion panicked; sanitizing raw HTML".to_string());
-            None
-        }
-    };
-    let transformed = transformed.as_deref().unwrap_or(html);
-
-    // Inline SVG extraction. Degrades to "SVG stripped" (the main pass drops
-    // <svg>) on error.
-    let extraction = match std::panic::catch_unwind(|| {
-        let mut w = Vec::new();
-        let out = svg::extract_inline_svg(transformed, &mut w);
-        (out, w)
-    }) {
-        Ok((extraction, w)) => {
-            warnings.extend(w);
-            Some(extraction)
-        }
-        Err(_) => {
-            warnings.push("Inline SVG extraction panicked; sanitizing without it".to_string());
-            None
-        }
-    };
-    let (body, extraction) = match &extraction {
-        Some(extraction) => (extraction.html.as_str(), Some(extraction)),
-        None => (transformed, None),
-    };
-
-    // The allow-list pass is the security-critical step; on any internal
-    // panic it must fail CLOSED (drop the whole body) rather than risk
-    // emitting partially-processed output. `catch_unwind` mirrors the
-    // math/SVG stages above; a returned Err propagates to the caller as a
-    // thrown JS error (never unsanitized HTML).
-    let extraction = extraction.filter(|e| !e.svgs.is_empty());
-    let mut seen = vec![false; extraction.map_or(0, |e| e.svgs.len())];
-    let pass = std::panic::AssertUnwindSafe(|| match extraction {
-        Some(extraction) => sanitize::sanitize_html_pass_observing_text(
-            body,
-            Some(&mut |text: &str| extraction.mark_placeholders_in(text, &mut seen)),
-        ),
-        None => sanitize::sanitize_html_pass(body),
-    });
-    let sanitized = match std::panic::catch_unwind(pass) {
-        Ok(result) => result?,
-        Err(_) => return Err("sanitize pass panicked".to_string()),
-    };
-
-    Ok(match extraction {
-        Some(extraction) => svg::reinsert_inline_svg(&sanitized, extraction, &seen),
-        None => sanitized,
-    })
+    let mut pass_warnings = Vec::new();
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sanitize::sanitize(html, &mut pass_warnings)
+    }))
+    .map_err(|_| "sanitize pass panicked".to_string())?;
+    warnings.extend(pass_warnings);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -150,49 +88,33 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_cannot_be_forged() {
-        // A feed guessing the placeholder shape gets inert text, never SVG.
-        let out = run("<p>inlineph00000000000000000000000000inlineph0000000000000000000000000</p>");
-        assert!(out.starts_with("<p>inlineph"), "{out}");
-    }
-
-    #[test]
     fn empty_input() {
         assert_eq!(run(""), "");
     }
 
     #[test]
     fn pathologically_nested_input_degrades_instead_of_crashing() {
-        // The tree-building passes recurse per nesting level, so without a
-        // depth cap this input overflows the stack — which is not an unwind,
-        // so the catch_unwind guards above never see it and the whole process
-        // dies. Sanitization is per-read, so one such stored entry would
-        // crash the server on every read of it.
-        for html in [
-            format!(
-                "<svg>{}x{}</svg>",
-                "<g>".repeat(20_000),
-                "</g>".repeat(20_000)
-            ),
-            format!(
-                "<mjx-container><mjx-math>{}x{}</mjx-math></mjx-container>",
-                "<mjx-mrow>".repeat(20_000),
-                "</mjx-mrow>".repeat(20_000)
-            ),
-        ] {
-            let mut warnings = Vec::new();
-            let out = sanitize_entry_html(&html, &mut warnings).expect("must not fail");
-            // Degraded, not crashed: the markup is gone, the text survives,
-            // and the degradation is reported.
-            assert!(
-                !out.contains('<'),
-                "no markup should survive: {}",
-                &out[..out.len().min(80)]
-            );
-            assert!(out.contains('x'), "text content should survive");
-            assert_eq!(warnings.len(), 1, "{warnings:?}");
-            assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
-        }
+        // A recursive walk this deep would overflow the stack, which is not an
+        // unwind: catch_unwind never sees it and the process dies, on every
+        // read of the entry. The pass caps its stack instead, and the MathJax
+        // converter (which recurses) keeps only the text of a deep container.
+        let svg = format!(
+            "<svg>{}x{}</svg>",
+            "<g>".repeat(20_000),
+            "</g>".repeat(20_000)
+        );
+        let out = run(&svg);
+        assert_eq!(out.matches("<g>").count(), limits::MAX_DOM_DEPTH - 1);
+        assert!(out.contains('x'));
+        let mathjax = format!(
+            "<mjx-container><mjx-math>{}x{}</mjx-math></mjx-container>",
+            "<mjx-mrow>".repeat(20_000),
+            "</mjx-mrow>".repeat(20_000)
+        );
+        let mut warnings = Vec::new();
+        assert_eq!(sanitize_entry_html(&mathjax, &mut warnings).unwrap(), "x");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
     }
 
     #[test]
@@ -228,10 +150,9 @@ mod tests {
     }
 
     #[test]
-    fn html_and_svg_passes_namespace_ids_consistently() {
-        // The HTML and SVG passes prefix independently (SVG is extracted, run
-        // through its own allow-list, then spliced back), so an HTML link to an
-        // id defined *inside* an SVG only resolves if both agree.
+    fn html_and_svg_namespace_ids_consistently() {
+        // An HTML link to an id defined inside an SVG resolves only if both
+        // are namespaced alike.
         let out =
             run("<a href=\"#chart\">see chart</a><svg><title id=\"chart\">Chart</title></svg>");
         assert!(out.contains("href=\"#uc-chart\""), "{out}");

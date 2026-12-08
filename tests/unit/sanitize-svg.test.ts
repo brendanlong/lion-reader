@@ -2,32 +2,16 @@ import { describe, it, expect } from "vitest";
 
 import { sanitizeEntryHtml } from "@/server/html/sanitize";
 
-/**
- * Inline-SVG sanitization now lives in the native sanitizer
- * (native/sanitizer/core/src/svg.rs) and runs inside `sanitizeEntryHtml`
- * (extract → sanitize → placeholder → main pass → reinsert). These tests
- * exercise the pipeline end-to-end; the extraction/placeholder internals are
- * covered by the Rust unit tests.
- */
+/** Inline SVG goes through the same allow-list pass as everything else. */
 function sanitize(html: string): string {
   return sanitizeEntryHtml(html) ?? "";
 }
 
 describe("inline SVG through sanitizeEntryHtml", () => {
-  it("preserves the byte-verbatim text between and around SVGs", () => {
-    const out = sanitize('A<svg><circle r="1"/></svg>B<svg><rect width="1" height="1"/></svg>C');
-    // SVG subtrees are re-serialized with attributes in sorted order (the
-    // parse loses source order); the surrounding text is byte-verbatim.
-    expect(out).toBe('A<svg><circle r="1"/></svg>B<svg><rect height="1" width="1"/></svg>C');
-  });
-
-  it("does not let feed content forge a placeholder token", () => {
-    // A feed guessing the placeholder shape gets inert text, never SVG —
-    // the nonce is random per call.
-    const guess = "inlineph000000000000000000000000";
-    const out = sanitize(`<p>${guess}0${guess}</p><svg><circle r="1"/></svg>`);
-    expect(out).toContain(`<p>${guess}0${guess}</p>`);
-    expect(out).toContain("<circle");
+  it("keeps the text between and around SVGs", () => {
+    expect(sanitize('A<svg><circle r="1"/></svg>B<svg><rect width="1" height="1"/></svg>C')).toBe(
+      'A<svg><circle r="1"></circle></svg>B<svg><rect width="1" height="1"></rect></svg>C'
+    );
   });
 
   it("handles nested <svg> as a single top-level subtree", () => {
@@ -35,8 +19,8 @@ describe("inline SVG through sanitizeEntryHtml", () => {
     expect(out).toContain("<circle");
   });
 
-  it("substituted SVG survives inside surrounding sanitized HTML", () => {
+  it("keeps an SVG inside surrounding sanitized HTML", () => {
     const out = sanitize('<div onclick="x"><svg><circle r="1"/></svg></div>');
-    expect(out).toBe('<div><svg><circle r="1"/></svg></div>');
+    expect(out).toBe('<div><svg><circle r="1"></circle></svg></div>');
   });
 });

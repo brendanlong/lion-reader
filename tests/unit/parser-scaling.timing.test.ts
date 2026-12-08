@@ -133,6 +133,10 @@ const HTML_SHAPES: Record<string, Shape> = {
     "<mjx-container><mjx-math>" +
     '<mjx-mi><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi>'.repeat(n) +
     "</mjx-math></mjx-container>",
+  "unclosed mathjax containers": (n) => "<mjx-container><mjx-math>x".repeat(n),
+  "formatting reopened per paragraph": (n) => "<a href=/x><b><i><u>" + "<p>x".repeat(n),
+  "markup inside a dropped element": (n) => "<svg><foreignObject>" + "<div>x".repeat(n),
+  "foreign-content breakouts": (n) => "<svg><g><p>x".repeat(n),
 };
 
 const MARKDOWN_SHAPES: Record<string, Shape> = {

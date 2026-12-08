@@ -5,20 +5,15 @@
 //! of the whole body made a few hundred KB of tiny SVGs cost tens of seconds),
 //! so [`MAX_INPUT_BYTES`] bounds the time and memory of one call.
 //!
-//! **Depth.** The lol_html allow-list pass streams, but the MathJax and SVG
-//! passes parse their located substrings into a real DOM and walk it with
-//! mutually recursive functions (`emit_svg_element`, `convert_element`,
-//! `serialize_subtree`, …) — one frame per nesting level. A few hundred KB of
-//! `<g>` buys tens of thousands of levels, which **overflows the stack and
-//! kills the process**: a stack overflow is not an unwind, so the
-//! `catch_unwind` guards in `lib.rs` never see it, and one stored entry would
-//! crash the server on every read of it.
-//!
-//! So each parsed fragment is depth-checked *before* anything recurses over
-//! it, and an over-deep fragment takes the degradation path that pass already
-//! has for an unusable range (SVG dropped / MathJax container spliced through
-//! verbatim). The check itself must be iterative, or it would overflow on
-//! exactly the input it exists to reject.
+//! **Depth.** The allow-list pass streams, but caps its stack of open
+//! elements at [`MAX_DOM_DEPTH`] and unwraps anything deeper. The MathJax
+//! converter parses one container into a DOM and walks it recursively, one
+//! frame per level; a few hundred KB of nesting would **overflow the stack and
+//! kill the process** (a stack overflow is not an unwind, so `catch_unwind`
+//! never sees it, and one stored entry would crash the server on every read).
+//! So each container is depth-checked with [`exceeds_max_depth`] before
+//! anything recurses over it. The check itself must be iterative, or it would
+//! overflow on exactly the input it exists to reject.
 
 use scraper::Html;
 
@@ -30,7 +25,8 @@ use scraper::Html;
 /// seconds of a release build's time.
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
-/// Maximum nesting depth of a fragment handed to a recursive pass. Matches
+/// Maximum depth of the allow-list pass's stack, and of a fragment handed to a
+/// recursive pass. Matches
 /// `MAX_DOM_DEPTH` in `native/readability/src/lib.rs` and, like it, sits far
 /// above anything real: articles nest a few dozen levels and Blink itself
 /// flattens the tree beyond 512.

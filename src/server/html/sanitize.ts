@@ -4,23 +4,12 @@
  * Entry bodies come from untrusted feeds and are rendered in the browser via
  * `dangerouslySetInnerHTML`, so they must be sanitized before they reach the
  * client. The sanitizer itself is a native Rust module
- * (`@lion-reader/sanitizer`, see `native/sanitizer/`) that runs the whole
- * pipeline behind one N-API call:
- *
- *  1. MathJax CHTML → MathML conversion (equations survive sanitization;
- *     degrades to "math stripped" on error),
- *  2. inline-SVG extraction + sanitization against a DOMPurify-derived
- *     allow-list (degrades to "SVG stripped" on error),
- *  3. the HTML allow-list pass on lol_html — a spec-conformant streaming
- *     HTML5 tokenizer, so the markup is tokenized exactly the way a browser
- *     will tokenize the output (no parser-differential class of bypasses),
- *  4. SVG re-insertion.
- *
- * The allow-lists and transforms live in `native/sanitizer/core/src/` —
- * `sanitize.rs` (tags/attributes/schemes, link/img/iframe transforms),
- * `embeds.rs` (iframe embed providers), `mathjax.rs`, `svg.rs`. This module
- * is a thin wrapper that keeps the nullable-content signature and logs the
- * native module's non-fatal warnings (e.g. the MathJax layout-drift canary).
+ * (`@lion-reader/sanitizer`, see `native/sanitizer/` and
+ * `src/server/html/CLAUDE.md`): one streaming allow-list pass over HTML, SVG
+ * and MathML that writes every kept token itself, converting MathJax CHTML to
+ * MathML on the way through. This module is a thin wrapper that keeps the
+ * nullable-content signature and logs the native module's non-fatal warnings
+ * (e.g. the MathJax layout-drift canary).
  *
  * The client renders trusted HTML and ships no sanitizer — do not
  * reintroduce one.
@@ -47,22 +36,14 @@ function logWarnings(warnings: string[]): void {
  * Handles a *fatal* sanitizer failure — the native module threw instead of
  * returning output.
  *
- * The native pipeline is written to fail closed: the allow-list pass builds its
- * output into a local buffer and a rewriter error (or a caught panic)
- * propagates as `Err`, so a thrown error carries **no** partial or unsanitized
- * HTML — there is nothing to serve but nothing. This wrapper therefore turns
- * the throw into the same `null` it already returns for empty input, which
- * every caller treats as "this entry has no body" (either a nullable content
+ * The native pass never refuses markup; it throws only for a body over its
+ * `MAX_INPUT_BYTES` or on a caught panic, and a throw carries **no** partial
+ * or unsanitized HTML — there is nothing to serve but nothing. This wrapper
+ * therefore turns the throw into the same `null` it already returns for empty
+ * input, which every caller treats as "this entry has no body" (either a nullable content
  * column rendered as the empty state, or `?? ""`). Without it, one such entry
  * is a permanent HTTP 500 for `entries.get` and takes a whole ~100-entry Google
  * Reader `stream-contents` batch down with it.
- *
- * The known trigger is lol_html's parsing-ambiguity guard: a text-content start
- * tag (`<style>`, `<title>`, `<xmp>`, `<iframe>`, `<noembed>`) while a
- * `<select>` is open is genuinely ambiguous to a streaming rewriter, so it
- * refuses to guess rather than risk the `<select><xmp><script>` mXSS gadget.
- * That guard is load-bearing — do not disable it to make this case "work".
- * The other known trigger is a body over the crate's `MAX_INPUT_BYTES`.
  *
  * The log line carries a SHA-256 of the input rather than the input itself:
  * entry bodies are untrusted and can be private (saved articles), and the hash

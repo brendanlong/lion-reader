@@ -40,18 +40,14 @@ opt-level = 3
 # html5ever 0.40.1 plus three fixes for quadratic time, until they're released
 # upstream: a set-based duplicate-attribute check on long tags, escaping that
 # doesn't rescan for markup characters after every `&`, and a Noah's Ark
-# comparison that checks attribute counts before sorting copies. The sanitizer's
-# SVG/MathJax passes and Readability (via dom_query) both parse with it.
+# comparison that checks attribute counts before sorting copies. The sanitizer
+# (its tokenizer, and MathJax containers) and Readability (via dom_query) both
+# parse with it.
 # Its workspace siblings come from the same commit so there is one copy of
 # their types (tendril there also carries upstream's unreleased post-0.5.1
 # commits). Drop this once upstream releases the fixes (#2455).
-#
-# lol_html 3.0.3 plus `Element::retain_attributes`: `remove_attribute` walks
-# the attribute list per call, so stripping n attributes from one tag was
-# O(n²).
 [patch.crates-io]
 html5ever = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
 markup5ever = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
 tendril = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
 web_atoms = { git = "https://github.com/brendanlong/html5ever", rev = "43079b2c4c0aa7881b6db8ceafa5dc183714b1f9" }
-lol_html = { git = "https://github.com/brendanlong/lol-html", rev = "2be1eb3fe989f324d2c3a206cd935d840c71d28e" }

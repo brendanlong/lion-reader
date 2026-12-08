@@ -141,7 +141,7 @@ function srcsetUrls(value: string): string[] {
 
 const embedHosts = new Set(embedCanonicalHostnames());
 
-function elementProblems(el: Element): string[] {
+export function elementProblems(el: Element): string[] {
   const problems: string[] = [];
   const tag = el.tagName.toLowerCase();
   const attrs = new Map(el.attrs.map((a) => [(a.prefix ? `${a.prefix}:` : "") + a.name, a.value]));
