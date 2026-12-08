@@ -204,7 +204,7 @@ interface CreateTokensParams {
   resource?: string | null;
 }
 
-type TokenGrant = Omit<typeof oauthTokenGrants.$inferSelect, "createdAt">;
+type TokenGrant = Omit<typeof oauthTokenGrants.$inferSelect, "createdAt" | "lastUsedAt">;
 
 /**
  * Starts a new authorization (a code exchange or a Wallabag password grant):
@@ -277,8 +277,8 @@ export async function deleteTokenGrants(condition: SQL, executor: DbOrTx = db): 
 
 /**
  * Whether an access token is still usable — the same rule `validateAccessToken`
- * applies, by id and without bumping `last_used_at`, for a caller re-checking a
- * token it already validated.
+ * applies, by id and without bumping its grant's `last_used_at`, for a caller
+ * re-checking a token it already validated.
  */
 export async function isAccessTokenActive(tokenId: string): Promise<boolean> {
   const rows = await db
@@ -326,8 +326,8 @@ export async function validateAccessToken(token: string): Promise<OAuthTokenData
 
   const { token: accessToken, grant, user } = result[0];
 
-  if (isLastUsedStale(accessToken.lastUsedAt)) {
-    void updateAccessTokenLastUsed(accessToken.id);
+  if (isLastUsedStale(grant.lastUsedAt)) {
+    void updateGrantLastUsed(grant.id);
   }
 
   return {
@@ -341,17 +341,15 @@ export async function validateAccessToken(token: string): Promise<OAuthTokenData
   };
 }
 
-/**
- * Updates the last_used_at timestamp for an access token.
- */
-async function updateAccessTokenLastUsed(tokenId: string): Promise<void> {
+/** Records a use of one of the grant's tokens. Fire-and-forget. */
+async function updateGrantLastUsed(grantId: string): Promise<void> {
   try {
     await db
-      .update(oauthAccessTokens)
+      .update(oauthTokenGrants)
       .set({ lastUsedAt: new Date() })
-      .where(eq(oauthAccessTokens.id, tokenId));
+      .where(eq(oauthTokenGrants.id, grantId));
   } catch (err) {
-    console.error("Failed to update OAuth access token last_used_at:", err);
+    console.error("Failed to update OAuth token grant last_used_at:", err);
   }
 }
 

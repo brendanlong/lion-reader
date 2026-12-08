@@ -18,6 +18,7 @@ import {
   oauthClients,
   oauthAccessTokens,
   oauthConsentGrants,
+  oauthTokenGrants,
 } from "../../src/server/db/schema";
 import {
   createTestUser,
@@ -165,7 +166,7 @@ describe("oauthGrants.list", () => {
     });
   });
 
-  it("reports the most recent access-token use", async () => {
+  it("reports the most recent use, after the token that made it is reaped", async () => {
     const userId = await createUser();
     const clientId = await createRegisteredClient("Used Client");
     await recordConsent(userId, clientId, ["mcp"]);
@@ -175,8 +176,11 @@ describe("oauthGrants.list", () => {
     expect((await caller.oauthGrants.list())[0].lastUsedAt).toBeNull();
 
     await validateAccessToken(accessToken);
-    // validateAccessToken records last_used_at fire-and-forget.
-    await waitForLastUsedAt(accessToken);
+    await expect.poll(() => grantLastUsedAt(accessToken)).not.toBeNull();
+    // Retention deletes access tokens about a day after they expire.
+    await db
+      .delete(oauthAccessTokens)
+      .where(eq(oauthAccessTokens.tokenHash, hashToken(accessToken)));
 
     expect((await caller.oauthGrants.list())[0].lastUsedAt).toBeInstanceOf(Date);
   });
@@ -187,25 +191,22 @@ describe("oauthGrants.list", () => {
     const userId = await createUser();
     const clientId = await createRegisteredClient("Busy Client");
     const { accessToken } = await createTestOAuthTokens({ clientId, userId, scopes: ["mcp"] });
-    const tokenRow = eq(oauthAccessTokens.tokenHash, hashToken(accessToken));
-    const lastUsedAt = async () =>
-      (
-        await db
-          .select({ at: oauthAccessTokens.lastUsedAt })
-          .from(oauthAccessTokens)
-          .where(tokenRow)
-      )[0].at;
+    const setLastUsedAt = async (at: Date) =>
+      db
+        .update(oauthTokenGrants)
+        .set({ lastUsedAt: at })
+        .where(eq(oauthTokenGrants.id, await grantIdOf(accessToken)));
 
     const fresh = new Date(Date.now() - (LAST_USED_REFRESH_MS - 5_000));
-    await db.update(oauthAccessTokens).set({ lastUsedAt: fresh }).where(tokenRow);
+    await setLastUsedAt(fresh);
     await validateAccessToken(accessToken);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(await lastUsedAt()).toEqual(fresh);
+    expect(await grantLastUsedAt(accessToken)).toEqual(fresh);
 
     const stale = new Date(Date.now() - (LAST_USED_REFRESH_MS + 5_000));
-    await db.update(oauthAccessTokens).set({ lastUsedAt: stale }).where(tokenRow);
+    await setLastUsedAt(stale);
     await validateAccessToken(accessToken);
-    await expect.poll(lastUsedAt).not.toEqual(stale);
+    await expect.poll(() => grantLastUsedAt(accessToken)).not.toEqual(stale);
   });
 
   it("does not leak another user's grants", async () => {
@@ -381,22 +382,18 @@ describe("oauthGrants.revoke closes the paths back in", () => {
   });
 });
 
-/**
- * `validateAccessToken` updates `last_used_at` without awaiting it, so poll
- * until the write lands rather than racing it.
- */
-async function waitForLastUsedAt(accessToken: string): Promise<void> {
-  const tokenHash = hashToken(accessToken);
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const [row] = await db
-      .select({ lastUsedAt: oauthAccessTokens.lastUsedAt })
-      .from(oauthAccessTokens)
-      .where(eq(oauthAccessTokens.tokenHash, tokenHash))
-      .limit(1);
-    if (row?.lastUsedAt) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error("last_used_at was never recorded");
+async function grantIdOf(accessToken: string): Promise<string> {
+  const [row] = await db
+    .select({ grantId: oauthAccessTokens.grantId })
+    .from(oauthAccessTokens)
+    .where(eq(oauthAccessTokens.tokenHash, hashToken(accessToken)));
+  return row.grantId;
+}
+
+async function grantLastUsedAt(accessToken: string): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: oauthTokenGrants.lastUsedAt })
+    .from(oauthTokenGrants)
+    .where(eq(oauthTokenGrants.id, await grantIdOf(accessToken)));
+  return row.at;
 }

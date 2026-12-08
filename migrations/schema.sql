@@ -889,6 +889,7 @@ CREATE TABLE public.oauth_token_grants (
     scopes text[] NOT NULL,
     resource text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_used_at timestamp with time zone,
     CONSTRAINT oauth_token_grants_consent_unless_wallabag CHECK (((consent_grant_id IS NOT NULL) OR (client_id = 'wallabag'::text)))
 );
 

@@ -1380,6 +1380,13 @@
       "when": 1794614400000,
       "tag": "0197_drop_users_narration_model",
       "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1794700800000,
+      "tag": "0198_oauth_token_grants_last_used",
+      "breakpoints": true
     }
   ]
 }
