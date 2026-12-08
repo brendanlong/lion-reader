@@ -188,7 +188,6 @@ describe("uploadFile (HTML)", () => {
       "tiny.html"
     );
 
-    expect(article.contentCleaned).toBeNull();
     const stored = await readStored(article.id);
     expect(stored.contentCleaned).toBeNull();
     // The raw body survives as the original, so the read path still renders it.
@@ -328,7 +327,9 @@ describe("uploadFile with an idempotency key", () => {
     const retry = await uploadFile(db, userId, { ...params, content: file("Something else.") });
 
     expect(retry.article.id).toBe(first.article.id);
-    expect(retry.article.contentCleaned).toContain("A note saved from the phone.");
+    expect((await readStored(retry.article.id)).contentCleaned).toContain(
+      "A note saved from the phone."
+    );
     expect(retry.listItem).toMatchObject({
       entryId: first.article.id,
       subscriptionId: first.listItem.subscriptionId,
@@ -438,7 +439,7 @@ describe("uploadArticle (Markdown)", () => {
     const retry = await uploadArticle(db, userId, { ...params, content: "Second body." });
 
     expect(retry.id).toBe(first.id);
-    expect(retry.contentCleaned).toContain("First body.");
+    expect((await readStored(retry.id)).contentCleaned).toContain("First body.");
     const rows = await db
       .select({ id: entries.id })
       .from(entries)

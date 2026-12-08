@@ -40,12 +40,13 @@ import {
   parseTagLabels,
 } from "@/server/wallabag/parse";
 import { getAppErrorCode } from "@/server/errors";
-import { formatSavedArticle, createPaginatedResponse } from "@/server/wallabag/format";
+import { createPaginatedResponse } from "@/server/wallabag/format";
+import { formatEntryResponse } from "@/server/wallabag/entry-response";
 import { listWallabagEntries } from "@/server/wallabag/entries";
 import * as entryStateService from "@/server/services/entry-state";
 import * as savedService from "@/server/services/saved";
 import { entryIdsToWallabagIds } from "@/server/wallabag/id";
-import { addEntryTags, listEntryTags } from "@/server/wallabag/tags";
+import { addEntryTags } from "@/server/wallabag/tags";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
 
@@ -124,8 +125,10 @@ export const POST = withWallabagAuth(async function (
 });
 
 /**
- * Tags the just-saved article and formats it. Tagging is best effort: a failure
- * here must not fail the save (see the poison-queue note in POST).
+ * Tags the just-saved article and answers with it as GET answers for an entry,
+ * read back (and so sanitized) after the archive, star and tag writes. Tagging
+ * is best effort: a failure here must not fail the save (see the poison-queue
+ * note in POST).
  */
 async function savedArticleResponse(
   userId: string,
@@ -142,16 +145,12 @@ async function savedArticleResponse(
     });
   }
 
-  const [wallabagIds, tagsByEntry] = await Promise.all([
-    entryIdsToWallabagIds(db, userId, [article.id]),
-    listEntryTags(db, userId, [article.id]),
-  ]);
-  const wallabagId = wallabagIds.get(article.id);
+  const wallabagId = (await entryIdsToWallabagIds(db, userId, [article.id])).get(article.id);
   if (wallabagId === undefined) {
     // Only possible if the entry was deleted between the save and this seek.
     return errorResponse("not_found", "Entry not found", 404);
   }
-  return jsonResponse(formatSavedArticle(article, wallabagId, tagsByEntry.get(article.id) ?? []));
+  return formatEntryResponse(db, userId, { id: article.id, wallabagId });
 }
 
 /**

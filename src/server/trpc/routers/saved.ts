@@ -81,8 +81,8 @@ function savedArticleCounts(
 // ============================================================================
 //
 // Mutations return the service article directly; the .output() schema
-// (savedArticleMetadataSchema) strips the body and internal fields
-// (contentCleaned, outcome) from the response.
+// (savedArticleMetadataSchema) strips internal fields (outcome) from the
+// response.
 
 export const savedRouter = createTRPCRouter({
   /**
