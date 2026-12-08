@@ -39,6 +39,30 @@ pub fn sanitize_entry_html(html: String) -> Result<SanitizeOutput> {
     run_pipeline(&html)
 }
 
+/// SPIKE: the streaming allow-list pass (core `stream.rs`), for the property
+/// harness and benchmarks only. `well_formed` (default true) applies the tree
+/// builder's nesting rules. Not used by any read path.
+#[napi]
+pub fn sanitize_entry_html_streaming(
+    html: String,
+    well_formed: Option<bool>,
+) -> Result<SanitizeOutput> {
+    let nesting = if well_formed.unwrap_or(true) {
+        core::stream::Nesting::Browser
+    } else {
+        core::stream::Nesting::Minimal
+    };
+    let mut warnings = Vec::new();
+    core::sanitize_entry_html_streaming(&html, nesting, &mut warnings)
+        .map(|html| SanitizeOutput { html, warnings })
+        .map_err(|message| {
+            Error::new(
+                Status::GenericFailure,
+                format!("sanitizer failed: {message}"),
+            )
+        })
+}
+
 pub struct SanitizeJob {
     html: String,
 }

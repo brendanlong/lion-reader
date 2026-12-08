@@ -48,6 +48,7 @@ const nativeBinding = requireNative(binaryPath);
 // under the native ESM loader (e.g. the Playwright e2e harness).
 exports.sanitizeEntryHtml = nativeBinding.sanitizeEntryHtml;
 exports.sanitizeEntryHtmlAsync = nativeBinding.sanitizeEntryHtmlAsync;
+exports.sanitizeEntryHtmlStreaming = nativeBinding.sanitizeEntryHtmlStreaming;
 exports.embedCanonicalHostnames = nativeBinding.embedCanonicalHostnames;
 exports.normalizeEmbed = nativeBinding.normalizeEmbed;
 exports.absolutizeUrls = nativeBinding.absolutizeUrls;

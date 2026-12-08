@@ -27,6 +27,8 @@ pub mod mathjax;
 pub mod sanitize;
 pub mod scanner;
 pub mod serialize;
+pub mod stream;
+mod stream_nesting;
 pub mod svg;
 pub mod urls;
 
@@ -103,6 +105,40 @@ pub fn sanitize_entry_html(html: &str, warnings: &mut Vec<String>) -> Result<Str
         Some(extraction) => svg::reinsert_inline_svg(&sanitized, extraction, &seen),
         None => sanitized,
     })
+}
+
+/// SPIKE: [`sanitize_entry_html`] with the streaming pass (`stream.rs`) in
+/// place of the SVG extraction, the lol_html pass and the end-tag pass. Not
+/// used by any read path.
+pub fn sanitize_entry_html_streaming(
+    html: &str,
+    nesting: stream::Nesting,
+    warnings: &mut Vec<String>,
+) -> Result<String, String> {
+    if html.len() > limits::MAX_INPUT_BYTES {
+        return Err(format!(
+            "input is {} bytes, over the {}-byte limit",
+            html.len(),
+            limits::MAX_INPUT_BYTES
+        ));
+    }
+    let transformed = match std::panic::catch_unwind(|| {
+        let mut w = Vec::new();
+        let out = mathjax::convert_mathjax_chtml(html, &mut w);
+        (out, w)
+    }) {
+        Ok((out, w)) => {
+            warnings.extend(w);
+            out
+        }
+        Err(_) => {
+            warnings.push("MathJax CHTML conversion panicked; sanitizing raw HTML".to_string());
+            None
+        }
+    };
+    let transformed = transformed.as_deref().unwrap_or(html);
+    std::panic::catch_unwind(|| stream::sanitize_streaming(transformed, nesting))
+        .map_err(|_| "streaming sanitize pass panicked".to_string())
 }
 
 #[cfg(test)]

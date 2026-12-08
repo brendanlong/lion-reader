@@ -97,7 +97,7 @@ pub(crate) const ALLOWED_SVG_TAGS: &[&str] = &[
     "feturbulence",
 ];
 
-const ALLOWED_SVG_ATTRS: &[&str] = &[
+pub(crate) const ALLOWED_SVG_ATTRS: &[&str] = &[
     "accent-height",
     "accumulate",
     "additive",
@@ -296,7 +296,7 @@ const HREF_IMAGE_SCHEMES: &[&str] = &["http", "https", "data"];
 
 /// Whether an `href`/`xlink:href` value is allowed on the given
 /// (lowercased) tag.
-fn is_href_allowed(tag: &str, value: &str) -> bool {
+pub(crate) fn is_href_allowed(tag: &str, value: &str) -> bool {
     let scheme = url_scheme(value);
     if tag == "a" {
         // Links: relative/fragment or a safe navigable scheme.

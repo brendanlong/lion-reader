@@ -26,6 +26,9 @@ export function sanitizeEntryHtml(html: string): SanitizeOutput;
  */
 export function sanitizeEntryHtmlAsync(html: string): Promise<SanitizeOutput>;
 
+/** SPIKE: the streaming allow-list pass. Not used by any read path. */
+export function sanitizeEntryHtmlStreaming(html: string, wellFormed?: boolean): SanitizeOutput;
+
 /**
  * The canonical hostnames every surviving embed src is rewritten to. The
  * CSP (`src/server/http/csp.ts`) double-enforces this list in `frame-src`,

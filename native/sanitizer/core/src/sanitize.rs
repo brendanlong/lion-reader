@@ -45,7 +45,7 @@ use crate::scanner::{
 use crate::urls::{decode_attr, is_external_link, is_image_url_allowed, split_srcset};
 
 /// Tags allowed in entry content (sanitize.ts ALLOWED_TAGS + MATHML_TAGS).
-const ALLOWED_TAGS: &[&str] = &[
+pub(crate) const ALLOWED_TAGS: &[&str] = &[
     // Sections & blocks
     "p",
     "div",
@@ -189,7 +189,7 @@ const ALLOWED_TAGS: &[&str] = &[
 /// closes that mutation-XSS path. (`iframe` is also a rawtext element but is
 /// allow-listed and handled separately in `handle_iframe`, so it never
 /// reaches here.)
-const DROP_WITH_CONTENT: &[&str] = &[
+pub(crate) const DROP_WITH_CONTENT: &[&str] = &[
     "script",
     "style",
     "textarea",
@@ -219,11 +219,11 @@ const DROP_WITH_CONTENT: &[&str] = &[
 /// assistive tech — e.g. LessWrong footnotes carry `role="doc-noteref"` /
 /// `"doc-endnotes"` / `"doc-endnote"` that screen readers announce as
 /// footnotes. Allowing them matches DOMPurify's default ARIA handling.
-const GLOBAL_ATTRS: &[&str] = &["class", "id", "title", "dir", "lang", "role"];
+pub(crate) const GLOBAL_ATTRS: &[&str] = &["class", "id", "title", "dir", "lang", "role"];
 
 /// MathML presentation attributes — allowed on every element, matching
 /// sanitize.ts's `allowedAttributes["*"]` (no `href`, no event handlers).
-const MATHML_ATTRS: &[&str] = &[
+pub(crate) const MATHML_ATTRS: &[&str] = &[
     "displaystyle",
     "scriptlevel",
     "mathvariant",
@@ -267,7 +267,7 @@ const SAFE_SCHEMES: &[&str] = &["http", "https", "mailto", "tel"];
 // `data:text/html` image source would otherwise be a stored-HTML sink), which
 // still permits `data:image/svg+xml` since an SVG rendered as an image is
 // passive.
-const IMAGE_SCHEMES: &[&str] = &["http", "https", "data"];
+pub(crate) const IMAGE_SCHEMES: &[&str] = &["http", "https", "data"];
 
 fn tag_allowed(tag: &str) -> bool {
     ALLOWED_TAGS.contains(&tag)
@@ -320,7 +320,7 @@ fn matching_name<'n>(tag: &[u8], names: &[&'n str]) -> Option<&'n str> {
         .find(|name| name.as_bytes().eq_ignore_ascii_case(tag))
 }
 
-fn attr_allowed(tag: &str, name: &str) -> bool {
+pub(crate) fn attr_allowed(tag: &str, name: &str) -> bool {
     if GLOBAL_ATTRS.contains(&name)
         || MATHML_ATTRS.contains(&name)
         || name.starts_with("data-")
@@ -370,7 +370,7 @@ fn attr_allowed(tag: &str, name: &str) -> bool {
 /// `#[cold]` for the reason described on [`handle_input`].
 #[cold]
 #[inline(never)]
-fn canonical_align(value: &str) -> Option<&'static str> {
+pub(crate) fn canonical_align(value: &str) -> Option<&'static str> {
     match decode_attr(value).trim().to_ascii_lowercase().as_str() {
         "left" => Some("left"),
         "center" => Some("center"),
@@ -381,7 +381,7 @@ fn canonical_align(value: &str) -> Option<&'static str> {
 
 /// Schemes allowed for a URL-carrying attribute on a given tag; None when
 /// the attribute doesn't carry a URL (no scheme check).
-fn url_schemes_for(tag: &str, name: &str) -> Option<&'static [&'static str]> {
+pub(crate) fn url_schemes_for(tag: &str, name: &str) -> Option<&'static [&'static str]> {
     match (tag, name) {
         ("a", "href") => Some(SAFE_SCHEMES),
         ("img", "src") | ("source", "src") => Some(IMAGE_SCHEMES),
