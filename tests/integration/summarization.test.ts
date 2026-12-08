@@ -5,7 +5,7 @@
  * the *current* sanitizer rules before being returned for `dangerouslySetInnerHTML`
  * rendering. This means a rules change that closes a sanitizer hole reaches every
  * stored summary on the next read, with no version column or migration (see the
- * read-path comment in src/server/trpc/routers/summarization.ts). These tests lock
+ * read-path comment in src/server/services/summarization.ts). These tests lock
  * that in so the sanitize-on-read guarantee can't be silently dropped.
  */
 
