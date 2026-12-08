@@ -7,11 +7,10 @@ work. Each phase below adds the server pieces it needs alongside its client code
 
 ## Remaining phases
 
-1. **Narration**: AI-normalized text (built-in, cloud and downloaded voices are done).
-2. **Release**: the Play Console listing and its 14-day closed test (new
+1. **Release**: the Play Console listing and its 14-day closed test (new
    personal developer accounts need one before production); signed builds on
    `android-v*` tags are set up (see `docs/DEPLOYMENT.md`).
-3. **Later**: iOS (SwiftUI over the shared core, a Share Extension,
+2. **Later**: iOS (SwiftUI over the shared core, a Share Extension,
    AVAudioSession; macOS CI runners + TestFlight with existing iOS users as
    testers), then maybe desktop.
 
@@ -29,7 +28,3 @@ narrator over the platform's player, making the decisions in
 Share Extension writes into the shared outbox via an App Group. The
 reader assets (scripts, fonts, `appearance.json`) are bundled from
 `kmp/androidApp/src/main/assets/reader/`.
-
-### Narration
-
-How narration works in the app is in `Narrator`'s and `SpeechEngine`'s KDoc.

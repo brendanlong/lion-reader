@@ -169,7 +169,7 @@ Lion Reader can read articles aloud to you, and summarize them so you can decide
 
 Press **Listen** (the speaker icon) in the action bar at the bottom of an article and Lion Reader reads it aloud, highlighting each paragraph as it goes. Tap a paragraph to jump there, change the speed, or put your phone away and control playback from your lock screen or headphones.
 
-Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all. You can also have an AI model tidy up the text before it's read, so "Dr." is read as "Doctor" and "5 ms" as "5 milliseconds".
+Choose your voice under [Settings → Narration & AI → Narration](/settings/ai#narration): cloud voices sound the most natural, downloaded voices run entirely on your device and work offline, and your browser's built-in voices need no setup at all.
 
 ## Get a summary
 
