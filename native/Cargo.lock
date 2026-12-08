@@ -1277,6 +1277,7 @@ name = "lion-reader-readability"
 version = "1.0.0"
 dependencies = [
  "dom_smoothie",
+ "html5ever",
  "napi",
  "napi-build",
  "napi-derive",

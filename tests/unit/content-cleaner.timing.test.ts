@@ -4,16 +4,18 @@ import { describe, it, expect } from "vitest";
 import { cleanContent, extractBaseHref } from "@/server/feed/content-cleaner";
 
 describe("cleanContent", () => {
-  it("should reject pathologically nested HTML quickly (CPU-exhaustion guard)", () => {
-    // Extraction cost grows super-linearly with DOM nesting depth, and this
-    // runs on attacker-controlled feed HTML — the native module caps depth
-    // at 512 and fails fast to the raw-content fallback. Unguarded, this
-    // input takes minutes; guarded it returns null in tens of milliseconds.
-    const bomb = "<div>".repeat(5000) + "some text content here" + "</div>".repeat(5000);
+  // Untrusted input, and the parse itself is quadratic in nesting depth: the
+  // first two took ~42 s and ~8 s at 512 KB before the depth check moved
+  // ahead of it (native/readability/src/depth.rs).
+  it.each([
+    ["unclosed divs", "<div>".repeat(200_000) + "x"],
+    ["closed divs", "<div>".repeat(100_000) + "x" + "</div>".repeat(100_000)],
+    ["formatting reopened by stray </p>", "<b><i><u>".repeat(40_000) + "x" + "</p>".repeat(40_000)],
+    ["nested tables", "<table><tr><td>".repeat(60_000) + "x"],
+  ])("rejects deep nesting (%s) quickly", (_, bomb) => {
     const start = performance.now();
-    const result = cleanContent(bomb);
-    expect(result).toBeNull();
-    expect(performance.now() - start).toBeLessThan(5000);
+    expect(cleanContent(bomb)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
