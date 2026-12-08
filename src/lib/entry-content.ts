@@ -11,6 +11,8 @@
  * indices line up with the rendered DOM.
  */
 
+import { escapeHtml } from "@/lib/plain-text-html";
+
 export interface EntryContentFields {
   fullContentCleaned?: string | null;
   contentCleaned: string | null;
@@ -58,4 +60,24 @@ export function selectDisplayedContent(
     return fields.contentOriginal;
   }
   return fields.contentCleaned ?? fields.contentOriginal;
+}
+
+/**
+ * The entry with the body a reader without content toggles shows, as sanitized
+ * HTML (the native app's offline entry): the variant `selectDisplayedContent`
+ * picks (full content when `showsFullContent`, never "show original"), or
+ * failing that (none, or empty) the summary as a paragraph of text, as
+ * `EntryContentRenderer` falls back.
+ */
+export function withShownBody<
+  T extends EntryContentFields &
+    Parameters<typeof showsFullContent>[0] & { summary: string | null },
+>(entry: T): T & { content: string | null; showsFullContent: boolean } {
+  const full = showsFullContent(entry);
+  const shown = selectDisplayedContent(entry, { showFullContent: full, showOriginal: false });
+  return {
+    ...entry,
+    content: shown || (entry.summary ? `<p>${escapeHtml(entry.summary)}</p>` : null),
+    showsFullContent: full,
+  };
 }

@@ -18,7 +18,7 @@ class BodyDownloadTest {
     @get:Rule val composeRule = createComposeRule()
 
     private fun entry(content: String?) =
-        EntryDetail("a", "Title", null, null, null, 0, false, false, content, null)
+        EntryDetail("a", "Title", null, null, null, 0, false, false, content, false, null, null)
 
     @Test
     fun anEntryThatLoadsAfterThePageStartsStillGetsItsBody() {

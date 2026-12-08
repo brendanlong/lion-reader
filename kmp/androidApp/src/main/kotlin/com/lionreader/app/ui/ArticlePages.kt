@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.lionreader.shared.data.EntryDetail
@@ -14,10 +15,13 @@ import com.lionreader.shared.data.EntryDetail
  * What the article screen knows of each of its pages, changed only through the functions here: the
  * article as its page loaded it (so the bars can follow the page a swipe is heading to), the text
  * its reader extracted to narrate, the paragraph the reader marked in it, whether its end is on
- * screen, and its summary's state.
+ * screen, and its summary's and full content's state.
  */
 @Stable
-internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
+internal class ArticlePages(
+    shownSummaries: Set<String> = emptySet(),
+    fullContentDecided: Set<String> = emptySet(),
+) {
     private val entries = mutableStateMapOf<String, EntryDetail>()
     private val spoken = mutableStateMapOf<String, List<String>>()
     private val marks = mutableStateMapOf<String, Int>()
@@ -29,6 +33,17 @@ internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
         private set
 
     private var summarizing by mutableStateOf(emptySet<String>())
+
+    private var fetchingFullContent by mutableStateOf(emptySet<String>())
+
+    /** Which body (full content or not) the user asked each article for during this opening. */
+    private val wantedBodies = mutableStateMapOf<String, Boolean>()
+
+    /**
+     * Articles whose full content was looked at on first showing: once each per opening, kept
+     * across rotation (a fetch can count against the user's quota).
+     */
+    private val fullContentDecided = fullContentDecided.toMutableSet()
 
     fun entry(id: String): EntryDetail? = entries[id]
 
@@ -91,11 +106,39 @@ internal class ArticlePages(shownSummaries: Set<String> = emptySet()) {
         summarizing -= id
     }
 
+    fun isFetchingFullContent(id: String): Boolean = id in fetchingFullContent
+
+    /**
+     * Whether to start changing [id]'s full content, for the body that [showsFullContent] or not:
+     * not while it already is. The page takes that body when it comes ([rememberShownArticle]).
+     */
+    fun startFetchingFullContent(id: String, showsFullContent: Boolean): Boolean {
+        if (id in fetchingFullContent) return false
+        fetchingFullContent += id
+        wantedBodies[id] = showsFullContent
+        return true
+    }
+
+    /** The body (full content or not) the user asked for [id], or null if they haven't. */
+    fun wantedBody(id: String): Boolean? = wantedBodies[id]
+
+    /** Narration reads the body that's showing: one asked for doesn't replace it. */
+    fun keepBody(id: String) {
+        wantedBodies.remove(id)
+    }
+
+    fun doneFetchingFullContent(id: String) {
+        fetchingFullContent -= id
+    }
+
+    /** Whether [id] showing is its first this opening, when its full content is looked at. */
+    fun decideFullContent(id: String): Boolean = fullContentDecided.add(id)
+
     companion object {
-        val saver: Saver<ArticlePages, ArrayList<String>> =
-            Saver(
-                save = { ArrayList(it.shownSummaries) },
-                restore = { ArticlePages(it.toSet()) },
+        val saver: Saver<ArticlePages, Any> =
+            listSaver(
+                save = { listOf(ArrayList(it.shownSummaries), ArrayList(it.fullContentDecided)) },
+                restore = { ArticlePages(it[0].toSet(), it[1].toSet()) },
             )
     }
 }

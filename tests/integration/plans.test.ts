@@ -132,7 +132,7 @@ describe("plans", () => {
 
     const pageFetchers: [string, (userId: string) => Promise<unknown>][] = [
       [
-        "refetching an entry's full content",
+        "retrying an entry's failed full-content fetch",
         async (userId) => {
           const feedId = await createTestFeed();
           await createTestSubscription(userId, feedId);
@@ -140,6 +140,7 @@ describe("plans", () => {
             userIds: [userId],
             url: "https://example.com/full",
             fullContentFetchedAt: new Date(),
+            fullContentError: "HTTP 500",
           });
           return fetchAndStoreFullContent(db, userId, entryId);
         },
@@ -165,6 +166,28 @@ describe("plans", () => {
           await expect(fetchPage(userId)).rejects.toSatisfy(
             (error) => getAppErrorCode(error) === "QUOTA_EXCEEDED"
           );
+        }
+      );
+    });
+
+    it("answers an article already fetched without charging a page fetch", async () => {
+      const userId = await createTestUser({ plan: "free" });
+      const feedId = await createTestFeed();
+      await createTestSubscription(userId, feedId);
+      const entryId = await createTestEntry(feedId, {
+        userIds: [userId],
+        url: "https://example.com/full",
+        fullContentCleaned: "<p>Full</p>",
+        fullContentFetchedAt: new Date(),
+      });
+      await withPlanLimits(
+        "free",
+        { quotas: { ...PLAN_LIMITS.free.quotas, pageFetches: { burst: 1, perDay: 1 } } },
+        async () => {
+          await save(userId, "spends-the-quota");
+          await expect(fetchAndStoreFullContent(db, userId, entryId)).resolves.toMatchObject({
+            success: true,
+          });
         }
       );
     });

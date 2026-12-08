@@ -476,19 +476,13 @@ export const entriesRouter = createTRPCRouter({
     ),
 
   /**
-   * Fetch full article content from URL.
-   *
-   * This mutation fetches the full article from the entry's URL,
-   * processes it through Readability, and stores both the original
-   * and cleaned versions.
-   *
-   * On success, it also invalidates any existing narration content
-   * so that it will be regenerated using the full content.
+   * Fetch the article from the entry's URL, unless it was fetched already
+   * (then the stored one comes back).
    *
    * @param id - The entry ID to fetch full content for
    * @returns The updated entry with full content fields
    */
-  fetchFullContent: protectedProcedure
+  fetchFullContent: appProcedure
     .meta({
       openapi: {
         method: "POST",
@@ -505,7 +499,8 @@ export const entriesRouter = createTRPCRouter({
     .output(
       z.object({
         success: z.boolean(),
-        entry: entryFullSchema.optional(),
+        /** With the body the native app stores (`entries.getMany`'s shape). */
+        entry: entryReadsService.offlineEntrySchema.optional(),
         error: z.string().optional(),
       })
     )

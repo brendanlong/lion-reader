@@ -95,6 +95,7 @@ import com.lionreader.shared.reader.readerContent
 import com.lionreader.shared.reader.readerShell
 import com.lionreader.shared.settings.AppSettings
 import com.lionreader.shared.settings.MarkReadOn
+import com.lionreader.shared.sync.FullContentFetchFailed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -225,6 +226,44 @@ internal fun EntryScreen(
             )
         } else null
 
+    // Changes [id]'s full content with [change], to the body that [showsFullContent] or not,
+    // saying why when it fails.
+    fun changeFullContent(id: String, showsFullContent: Boolean, change: suspend () -> Unit) {
+        if (!articles.startFetchingFullContent(id, showsFullContent)) return
+        coroutines.launch {
+            try {
+                change()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!stillShown) return@launch
+                val reason = if (e is FullContentFetchFailed) e.message else e.apiFailure().message
+                Toast.makeText(
+                        context,
+                        reason ?: "Couldn't get the full article",
+                        if (reason != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                    )
+                    .show()
+            } finally {
+                articles.doneFetchingFullContent(id)
+            }
+        }
+    }
+    // As on the web, an article first showing with full content on, whose body doesn't say the
+    // server has its article, gets it; not under narration, which reads the body it has. Decided
+    // once, so narration stopping later doesn't replace what's being read.
+    val firstShown = entry?.takeIf { shown && it.id == entryId && it.content != null }
+    LaunchedEffect(firstShown?.id) {
+        val article = firstShown ?: return@LaunchedEffect
+        if (!articles.decideFullContent(article.id)) return@LaunchedEffect
+        val fullContent = article.fullContent ?: return@LaunchedEffect
+        if (fullContent.enabled && fullContent.needsFetch && narration?.entryId != article.id) {
+            changeFullContent(article.id, showsFullContent = true) {
+                account.ensureFullContent(article.id)
+            }
+        }
+    }
+
     val actions: @Composable RowScope.() -> Unit = actions@{
         val current = entry ?: return@actions
         val paragraphs = articles.paragraphs(current.id)
@@ -235,11 +274,13 @@ internal fun EntryScreen(
             IconButton(
                 onClick = {
                     if (narrating) graph.narrator.stop()
-                    else if (paragraphs != null)
+                    else if (paragraphs != null) {
+                        articles.keepBody(current.id)
                         graph.narrator.narrate(
                             NarratedArticle.of(current, paragraphs),
                             fromParagraph = articles.marked(current.id) ?: 0,
                         )
+                    }
                 }
             ) {
                 Icon(
@@ -286,6 +327,27 @@ internal fun EntryScreen(
                     }
                 }
             }
+        }
+        current.fullContent?.let { fullContent ->
+            ContentVersionButton(
+                fullContent,
+                fetching = articles.isFetchingFullContent(current.id),
+                onSelect = { full ->
+                    val id = current.id
+                    // The body it reads is about to change.
+                    if (narration?.entryId == id) graph.narrator.stop()
+                    changeFullContent(id, showsFullContent = full) {
+                        account.setFullContent(id, fullContent.subscriptionId, full)
+                    }
+                },
+                onRetry = {
+                    val id = current.id
+                    if (narration?.entryId == id) graph.narrator.stop()
+                    changeFullContent(id, showsFullContent = true) {
+                        account.ensureFullContent(id)
+                    }
+                },
+            )
         }
         IconButton(
             onClick = {
@@ -425,6 +487,7 @@ internal fun EntryScreen(
                         opened?.opening,
                         tokens,
                         showSummary = pageId != null && articles.summaryShown(pageId),
+                        wantedBody = pageId?.let(articles::wantedBody),
                         onEntry = articles::loaded,
                         narration =
                             ReaderNarration(
@@ -482,6 +545,7 @@ internal fun EntryScreen(
 private fun listenFrom(graph: AppGraph, articles: ArticlePages, entryId: String, paragraph: Int) {
     val entry = articles.entry(entryId) ?: return
     val paragraphs = articles.paragraphs(entryId) ?: return
+    articles.keepBody(entryId)
     graph.narrator.listenFrom(NarratedArticle.of(entry, paragraphs), paragraph)
 }
 
@@ -575,6 +639,8 @@ private fun EntryPage(
     opening: Long?,
     tokens: AppearanceTokens,
     showSummary: Boolean,
+    /** The body the user asked for: full content, or not ([rememberShownArticle]). */
+    wantedBody: Boolean?,
     onEntry: (String, EntryDetail?) -> Unit,
     narration: ReaderNarration,
     active: Boolean,
@@ -598,7 +664,7 @@ private fun EntryPage(
                     .collectAsState(remember { prefetched(entryId) })
                     .value
         }
-    val entry = rememberShownArticle(visit, (article as? ArticleState.Shown)?.entry)
+    val entry = rememberShownArticle(visit, (article as? ArticleState.Shown)?.entry, wantedBody)
     // Up here, so it outlasts the page showing no article for a while (e.g. a fresh sync).
     val position = rememberSaveable(visit, saver = ReadingPosition.Saver) { ReadingPosition() }
     if (entryId != null) {
@@ -620,6 +686,7 @@ private fun EntryPage(
             val header = ReaderHeader(entry.title ?: "Untitled", byline(context, entry), entry.url)
             val summary = entry.summary?.takeIf { showSummary }
             SummaryGoesToTop(visit, summary != null, position)
+            OtherBodyGoesToTop(visit, entry.showsFullContent, position)
             // Not rebuilt on every recomposition (each narration step is one).
             remember(header, summary, body) { readerContent(header, summary, body) }
         }
@@ -772,27 +839,51 @@ private fun SummaryButton(
 /**
  * The article as the page first showed its body on this [visit] (the article, and the opening it's
  * part of): an edit, and the new body it brings, wait for the next visit rather than reloading
- * what's being read. Read and starred stay live, and a summary arriving where there was none shows;
- * one going (its body replaced in the background) stays. Remembered, not saved: recreating the
- * activity shows the article as it is then.
+ * what's being read, and so does full content coming or going in the background. Read, starred and
+ * full content's controls stay live, a summary arriving where there was none shows, and so does the
+ * body the user asked for ([wantedBody]: full content or not); a summary going (its body replaced
+ * in the background) stays. Remembered, not saved: recreating the activity shows the article as it
+ * is then.
  */
 @Composable
-internal fun rememberShownArticle(visit: Any?, latest: EntryDetail?): EntryDetail? {
+internal fun rememberShownArticle(
+    visit: Any?,
+    latest: EntryDetail?,
+    wantedBody: Boolean?,
+): EntryDetail? {
     val shown = remember(visit) { arrayOfNulls<EntryDetail>(1) }
     if (latest == null) return null
     val first = shown[0]
+    // Even an empty one: the feed may have sent nothing to show without full content.
+    val otherBody =
+        latest.content != null &&
+            latest.showsFullContent == wantedBody &&
+            latest.showsFullContent != first?.showsFullContent
     val current =
-        if (first == null || first.content.isNullOrEmpty()) {
+        if (first == null || first.content.isNullOrEmpty() || otherBody) {
             latest
         } else {
             first.copy(
                 read = latest.read,
                 starred = latest.starred,
                 summary = first.summary ?: latest.summary,
+                fullContent = latest.fullContent,
             )
         }
     shown[0] = current
     return current
+}
+
+/**
+ * The other body ([rememberShownArticle]) coming during this [visit] starts at the top of
+ * [position]. Saved like [position], so a restored page stays put.
+ */
+@Composable
+internal fun OtherBodyGoesToTop(visit: Any?, showsFullContent: Boolean, position: ReadingPosition) {
+    // As in SummaryGoesToTop.
+    val wasShown = rememberSaveable(visit) { booleanArrayOf(showsFullContent) }
+    if (showsFullContent != wasShown[0]) position.fraction = 0f
+    wasShown[0] = showsFullContent
 }
 
 /**

@@ -70,7 +70,9 @@ class NarrationFollowsPageTest {
             read = false,
             starred = false,
             content = "<p>Body</p>",
+            showsFullContent = false,
             summary = null,
+            fullContent = null,
         )
 
     private fun after(millis: Long) {

@@ -6719,6 +6719,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "showsFullContent": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -6752,7 +6755,8 @@
                           "fullContentFetchedAt",
                           "fullContentError",
                           "fetchFullContent",
-                          "content"
+                          "content",
+                          "showsFullContent"
                         ],
                         "additionalProperties": false
                       }
@@ -8303,6 +8307,15 @@
                         },
                         "fetchFullContent": {
                           "type": "boolean"
+                        },
+                        "content": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "showsFullContent": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -8335,7 +8348,9 @@
                         "fullContentCleaned",
                         "fullContentFetchedAt",
                         "fullContentError",
-                        "fetchFullContent"
+                        "fetchFullContent",
+                        "content",
+                        "showsFullContent"
                       ],
                       "additionalProperties": false
                     },

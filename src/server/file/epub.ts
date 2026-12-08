@@ -22,7 +22,7 @@ import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { TRPCError } from "@trpc/server";
 import { usageLimitsConfig } from "@/server/config/env";
 import { errors } from "@/server/errors";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { createSaxParser } from "@/server/html/sax";
 import { documentConversionSlot, QueueTimeoutError } from "@/server/file/conversion-slot";
 import { loadZip, type ZipArchive } from "@/server/file/zip-reader";

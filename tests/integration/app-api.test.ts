@@ -5,7 +5,7 @@
  * Covers the token gate (only the first-party client's `/api/v1`-audience token
  * is accepted, and only on endpoints that opted in), the authorize endpoint's
  * audience binding, and the app-only endpoints (`sync.changes`,
- * `entries.getMany`, `entries.setStarredMany`, clock-skew rebasing, summaries,
+ * `entries.getMany`, `entries.setStarredMany`, clock-skew rebasing, summaries, full content,
  * saving shared links, cloud voices).
  */
 
@@ -89,7 +89,7 @@ async function appToken(userId: string): Promise<string> {
 
 async function rest(
   token: string,
-  method: "GET" | "POST" | "DELETE",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   body?: unknown
 ): Promise<Response> {
@@ -711,11 +711,13 @@ describe("entries.getMany", () => {
       shows: "fetched full content",
       entry: { fullContentCleaned: "<p>Full</p>", fullContentFetchedAt: new Date() },
       content: "<p>Full</p>",
+      showsFullContent: true,
     },
     {
       shows: "the feed content when full content was never fetched successfully",
       entry: { fullContentCleaned: "<p>Full</p>" },
       content: "<p>Feed</p>",
+      showsFullContent: false,
     },
     {
       shows: "the feed content when the latest full-content fetch failed",
@@ -725,26 +727,86 @@ describe("entries.getMany", () => {
         fullContentError: "HTTP 500",
       },
       content: "<p>Feed</p>",
+      showsFullContent: false,
     },
     {
       shows: "the summary as text when the shown variant is empty",
       entry: { contentCleaned: "", summary: "a <b> c" },
       content: "<p>a &lt;b&gt; c</p>",
+      showsFullContent: false,
     },
-  ])("returns the content the entry view shows: $shows", async ({ entry, content }) => {
+  ])(
+    "returns the content the entry view shows: $shows",
+    async ({ entry, content, showsFullContent }) => {
+      const userId = await createUser();
+      const token = await appToken(userId);
+      const feedId = await createTestFeed();
+      await createTestSubscription(userId, feedId, { fetchFullContent: true });
+      const id = await createTestEntry(feedId, {
+        userIds: [userId],
+        contentCleaned: "<p>Feed</p>",
+        ...entry,
+      });
+
+      const body = await (await rest(token, "POST", "/entries/batch", { ids: [id] })).json();
+
+      expect(body.entries[0].content).toBe(content);
+      expect(body.entries[0].showsFullContent).toBe(showsFullContent);
+    }
+  );
+});
+
+describe("full content", () => {
+  it("lets the app turn a subscription's full content on", async () => {
     const userId = await createUser();
     const token = await appToken(userId);
+    const subscriptionId = await createTestSubscription(userId, await createTestFeed());
+
+    const res = await rest(token, "PATCH", `/subscriptions/${subscriptionId}`, {
+      fetchFullContent: true,
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).fetchFullContent).toBe(true);
+    const [row] = await db
+      .select({ fetchFullContent: subscriptions.fetchFullContent })
+      .from(subscriptions)
+      .where(eq(subscriptions.id, subscriptionId));
+    expect(row.fetchFullContent).toBe(true);
+  });
+
+  // Its URL doesn't resolve: answering with the stored article is the only way to succeed.
+  it("answers an article already fetched with the stored one, with the body the app stores", async () => {
+    const userId = await createUser();
     const feedId = await createTestFeed();
     await createTestSubscription(userId, feedId, { fetchFullContent: true });
     const id = await createTestEntry(feedId, {
       userIds: [userId],
+      url: "https://unreachable.invalid/article",
       contentCleaned: "<p>Feed</p>",
-      ...entry,
+      fullContentCleaned: "<p>Full</p>",
+      fullContentFetchedAt: new Date(),
     });
 
-    const body = await (await rest(token, "POST", "/entries/batch", { ids: [id] })).json();
+    const res = await rest(await appToken(userId), "POST", `/entries/${id}/fetch-full-content`, {});
 
-    expect(body.entries[0].content).toBe(content);
+    expect(await res.json()).toMatchObject({
+      success: true,
+      entry: { content: "<p>Full</p>", showsFullContent: true },
+    });
+  });
+
+  // An entry without a URL fails without fetching anything, past the scope gate (a 403).
+  it("lets the app fetch an entry's full content", async () => {
+    const userId = await createUser();
+    const feedId = await createTestFeed();
+    await createTestSubscription(userId, feedId);
+    const id = await createTestEntry(feedId, { userIds: [userId], url: null });
+
+    const res = await rest(await appToken(userId), "POST", `/entries/${id}/fetch-full-content`, {});
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: false });
   });
 });
 

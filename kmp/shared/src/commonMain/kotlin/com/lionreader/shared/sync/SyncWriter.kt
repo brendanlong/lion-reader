@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.lionreader.shared.api.BulkStateResponse
 import com.lionreader.shared.api.EntryListItem
 import com.lionreader.shared.api.FullEntry
+import com.lionreader.shared.api.Subscription
 import com.lionreader.shared.api.SubscriptionPage
 import com.lionreader.shared.api.SyncCursors
 import com.lionreader.shared.api.SyncEvent
@@ -12,6 +13,7 @@ import com.lionreader.shared.data.LocalStore
 import com.lionreader.shared.data.indexBody
 import com.lionreader.shared.data.parseMillis
 import com.lionreader.shared.data.searchText
+import com.lionreader.shared.data.toLong
 import com.lionreader.shared.db.LionReaderDatabase
 import com.lionreader.shared.db.Outbox_state
 import com.lionreader.shared.db.Ranked
@@ -80,6 +82,12 @@ internal class SyncWriter(private val driver: SqlDriver) {
     /** The ids of the subscriptions on the device. */
     fun subscriptionIds(): Set<String> =
         db.subscriptionQueries.selectSubscriptions().executeAsList().map { it.id }.toSet()
+
+    /** A subscription as the server answered a change to it. */
+    fun saveSubscription(subscription: Subscription) = db.transaction {
+        store.upsertSubscription(subscription)
+        db.entryQueries.refreshFeedTitlesFor(subscription.id)
+    }
 
     fun saveTags(tags: TagList) = db.transaction { tags.items.forEach(store::upsertTag) }
 
@@ -398,9 +406,17 @@ internal class SyncWriter(private val driver: SqlDriver) {
             // The search index's copy of the text counts against the budget too. SQLite stores
             // both as UTF-8.
             val size = content.utf8Size() + text.utf8Size()
-            putBody(entry.id, content, size, text, version, now)
+            val fullContent =
+                FullContentStatus(
+                    shown = entry.showsFullContent,
+                    fetched = entry.fullContentFetchedAt != null && entry.fullContentError == null,
+                    error = entry.fullContentError,
+                )
+            putBody(entry.id, content, size, text, version, now, fullContent)
         }
-        missing.forEach { id -> versions[id]?.let { putBody(id, "", 0, "", it, now) } }
+        missing.forEach { id ->
+            versions[id]?.let { putBody(id, "", 0, "", it, now, FullContentStatus.UNKNOWN) }
+        }
     }
 
     /**
@@ -416,6 +432,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
         searchText: String,
         version: Long,
         now: Long,
+        fullContent: FullContentStatus,
     ) {
         if (bodyVersion(entryId) == null) return
         val stored = db.bodyQueries.stored(entryId).executeAsOneOrNull()
@@ -425,8 +442,26 @@ internal class SyncWriter(private val driver: SqlDriver) {
         }
         // INSERT OR REPLACE doesn't fire entry_body's delete trigger, so the text replaces the
         // old body's.
-        db.bodyQueries.put(entryId, content, size, now, version)
+        db.bodyQueries.put(
+            entryId,
+            content,
+            size,
+            now,
+            version,
+            fullContent.shown.toLong(),
+            fullContent.fetched?.toLong(),
+            fullContent.error,
+        )
         driver.indexBody(entryId, searchText)
+    }
+
+    /**
+     * Makes the entry's body out of date, for one the server changed without saying (a fetch of its
+     * full content); the version to download it at, or null when the entry isn't on the device.
+     */
+    fun outdateBody(entryId: String): Long? = db.transactionWithResult {
+        db.entryQueries.bumpBodyVersion(entryId)
+        bodyVersion(entryId)
     }
 
     /** The entry's body version, or null when it isn't on the device. */
@@ -508,6 +543,16 @@ internal class SyncWriter(private val driver: SqlDriver) {
     /** Keeps a summary the user asked for, if its entry is still at [bodyVersion]. */
     fun storeSummary(entryId: String, html: String, bodyVersion: Long) =
         db.summaryQueries.putIfCurrent(entryId, html, bodyVersion)
+}
+
+/**
+ * What a downloaded body says about full content ([FullEntry.showsFullContent]); [fetched] is null
+ * when unknown.
+ */
+private class FullContentStatus(val shown: Boolean, val fetched: Boolean?, val error: String?) {
+    companion object {
+        val UNKNOWN = FullContentStatus(shown = false, fetched = null, error = null)
+    }
 }
 
 private const val RECENTLY_OPENED_MILLIS = 24L * 60 * 60 * 1000

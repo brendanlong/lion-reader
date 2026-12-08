@@ -68,6 +68,12 @@ data class FullEntry(
     val siteName: String? = null,
     /** The sanitized body the web's entry view shows by default; null when there's none. */
     val content: String?,
+    /** Whether [content] is the article fetched from [url] (its subscription's full content). */
+    val showsFullContent: Boolean = false,
+    /** When the server last fetched the article from [url], successfully or not. */
+    val fullContentFetchedAt: String? = null,
+    /** Why that fetch failed; null if it didn't. */
+    val fullContentError: String? = null,
     val readChangedAt: String? = null,
     val starredChangedAt: String? = null,
     /** As [EntryListItem.score]. */
@@ -94,6 +100,16 @@ private fun rankingsOf(score: Double?, positions: Map<String, Double>?): Ranking
     positions?.let {
         Rankings(score, it)
     }
+
+@Serializable class FetchFullContentRequest
+
+/** [entry] is the entry as it now is, with the body it shows; none when it has no URL to fetch. */
+@Serializable
+data class FetchFullContentResult(
+    val success: Boolean,
+    val error: String? = null,
+    val entry: FullEntry? = null,
+)
 
 @Serializable data class GetManyRequest(val ids: List<String>)
 
@@ -151,7 +167,11 @@ data class Subscription(
     /** The feed's own title. */
     val originalTitle: String? = null,
     val tags: List<TagRef>,
+    /** Whether its entries show the article fetched from their URL instead of the feed's text. */
+    val fetchFullContent: Boolean = false,
 )
+
+@Serializable data class UpdateSubscriptionRequest(val fetchFullContent: Boolean)
 
 @Serializable
 data class SubscriptionPage(val items: List<Subscription>, val nextCursor: String? = null)

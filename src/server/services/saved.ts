@@ -43,7 +43,7 @@ import { type SupportedFileType } from "@/lib/upload-file-types";
 import { usageLimitsConfig } from "@/server/config/env";
 import { sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
 import { stripHtml } from "@/server/html/strip-html";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { logger } from "@/lib/logger";
 import { publishUserEvent } from "@/server/redis/pubsub";
 import { toEntryMetadata } from "@/server/services/entry-sync-events";

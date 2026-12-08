@@ -8,7 +8,7 @@
 import { int64ToLongFormId, feedStreamId, type GreaderEntryIds } from "./id";
 import { stateStreamId, labelStreamId } from "./streams";
 import type { GreaderSubscription } from "./subscriptions";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { linkableUrl } from "@/server/http/linkable-url";
 import type { EntryFull } from "@/server/services/entry-reads";
 

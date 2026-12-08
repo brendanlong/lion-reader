@@ -273,6 +273,12 @@ bumpBodyVersion {
   UPDATE entry SET body_version = (SELECT value FROM body_version_seq) WHERE id = :id;
 }
 
+bumpBodyVersionsForSubscription {
+  UPDATE body_version_seq SET value = value + 1;
+  UPDATE entry SET body_version = (SELECT value FROM body_version_seq)
+  WHERE subscription_id = :subscriptionId;
+}
+
 -- Recently Read: entries whose read state changed, latest change first (the
 -- web's order), whichever side made it.
 selectRecentlyRead:

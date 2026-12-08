@@ -11,7 +11,7 @@
  * src/server/wallabag/tags.ts), and the user id is `users.greader_user_id`.
  */
 
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { linkableUrl } from "@/server/http/linkable-url";
 import type { EntryFull } from "@/server/services/entry-reads";
 import type { EntryListItem } from "@/server/services/entries";

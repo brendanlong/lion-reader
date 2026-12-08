@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { escapeHtml, plainTextToHtml } from "@/server/http/html";
+import { escapeHtml, plainTextToHtml } from "@/lib/plain-text-html";
 
 describe("escapeHtml", () => {
   it("should escape ampersands", () => {

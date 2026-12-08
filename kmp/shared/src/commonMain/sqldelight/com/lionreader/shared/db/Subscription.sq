@@ -7,7 +7,11 @@ CREATE TABLE subscription (
   original_title TEXT,
   -- The server's type, a string ('web', 'email', 'collection'…); null until
   -- a sync lists it. Last, as the migration adds it (5.sqm).
-  type TEXT
+  type TEXT,
+  -- Whether its entries show the article fetched from their URL; null until a
+  -- sync lists it (14.sqm). Changing it outdates its entries' bodies
+  -- (LocalStore.upsertSubscription): the server picks what a body shows by it.
+  fetch_full_content INTEGER
 );
 
 CREATE TABLE tag (
@@ -25,12 +29,16 @@ CREATE TABLE subscription_tag (
 -- Insert-or-ignore + update (kmp/CLAUDE.md). A null type (a server that didn't
 -- say) keeps the known one, which kept_entry depends on.
 upsertSubscription {
-  INSERT OR IGNORE INTO subscription(id, title, url, original_title, type)
-  VALUES (:id, :title, :url, :originalTitle, :type);
+  INSERT OR IGNORE INTO subscription(id, title, url, original_title, type, fetch_full_content)
+  VALUES (:id, :title, :url, :originalTitle, :type, :fetchFullContent);
   UPDATE subscription
-  SET title = :title, url = :url, original_title = :originalTitle, type = COALESCE(:type, type)
+  SET title = :title, url = :url, original_title = :originalTitle, type = COALESCE(:type, type),
+    fetch_full_content = :fetchFullContent
   WHERE id = :id;
 }
+
+fetchFullContent:
+SELECT fetch_full_content FROM subscription WHERE id = ?;
 
 deleteSubscription:
 DELETE FROM subscription WHERE id = ?;

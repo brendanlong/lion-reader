@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.lionreader.shared.api.ApiException
 import com.lionreader.shared.api.ApiFailure
 import com.lionreader.shared.api.COLLECTION_TYPE
+import com.lionreader.shared.api.FullEntry
 import com.lionreader.shared.api.LionReaderApi
 import com.lionreader.shared.api.ListFilter
 import com.lionreader.shared.api.MarkReadRequest
@@ -131,6 +132,51 @@ class SyncEngine(
         val summary = api.summarize(entryId)
         check(summary.isNotBlank()) { "Empty summary" }
         writer.storeSummary(entryId, summary, version)
+    }
+
+    /**
+     * Turns full content on or off for the subscription, then brings [entryId]'s body as it now
+     * shows ([ensureFullContent] when on; the rest of the subscription's bodies wait for the
+     * background download). Throws on network/server failure, and [FullContentFetchFailed] when the
+     * article couldn't be fetched.
+     */
+    suspend fun setFullContent(entryId: String, subscriptionId: String, enabled: Boolean) {
+        // Under the lock, so a change made elsewhere after this one, which a sync may be pulling
+        // meanwhile, isn't overwritten by this answer.
+        mutex.withLock { writer.saveSubscription(api.setFullContent(subscriptionId, enabled)) }
+        if (enabled) ensureFullContent(entryId) else refreshBody(entryId)
+    }
+
+    /**
+     * Has the server fetch the entry's article (it answers with the stored one if it has it: the
+     * device's copy of the entry can be out of date), and keeps the body it now shows. Throws on
+     * network/server failure, and [FullContentFetchFailed] when the article couldn't be fetched.
+     */
+    suspend fun ensureFullContent(entryId: String) {
+        val asked = writer.bodyVersion(entryId)
+        val result = api.fetchFullContent(entryId)
+        // A failure is kept too: the body says so.
+        val entry = result.entry
+        if (entry != null && asked != null) storeBody(entry, asked) else refreshBody(entryId)
+        if (!result.success) throw FullContentFetchFailed(result.error)
+    }
+
+    private suspend fun refreshBody(entryId: String) {
+        val version = mutex.withLock { writer.outdateBody(entryId) } ?: return
+        fetchBodies(mapOf(entryId to version))
+    }
+
+    /**
+     * Keeps a body the server answered with, in place of the one on the device, if the entry hasn't
+     * changed since [asked] (its body version when asking): otherwise the answer may predate the
+     * change, so the body is downloaded as it now is.
+     */
+    private suspend fun storeBody(entry: FullEntry, asked: Long) {
+        val version = mutex.withLock {
+            if (writer.bodyVersion(entry.id) == asked) writer.outdateBody(entry.id) else null
+        }
+        if (version == null) return refreshBody(entry.id)
+        writer.storeBodies(listOf(entry), emptyList(), mapOf(entry.id to version), now())
     }
 
     // ---- Outbox ----------------------------------------------------------
@@ -487,3 +533,6 @@ class SyncEngine(
         )
     }
 }
+
+/** The server couldn't fetch the article; [message] is its reason, when it gave one. */
+class FullContentFetchFailed(message: String?) : Exception(message)

@@ -31,7 +31,7 @@ import {
   readResponseWithSizeLimit,
 } from "@/server/http/fetch";
 import { errors, getAppErrorCode } from "@/server/errors";
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import { stripTitleHeader } from "@/server/html/strip-title-header";
 import {
   fetchDocxFileWithToken,

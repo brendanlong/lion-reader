@@ -1,4 +1,4 @@
-import { escapeHtml } from "@/server/http/html";
+import { escapeHtml } from "@/lib/plain-text-html";
 import type { NotionBlock, NotionBlockMap } from "./api";
 import { formatNotionId } from "./page-id";
 

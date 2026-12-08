@@ -132,6 +132,28 @@ class LionReaderApi(private val http: HttpClient, private val auth: AppAuth) {
             cursor?.let { parameter("cursor", it) }
         }
 
+    /** Turns full content on or off for a subscription; the subscription as it now is. */
+    suspend fun setFullContent(subscriptionId: String, enabled: Boolean): Subscription =
+        send(
+            HttpMethod.Patch,
+            Subscription.serializer(),
+            "/subscriptions/$subscriptionId",
+            UpdateSubscriptionRequest(enabled),
+            UpdateSubscriptionRequest.serializer(),
+        )
+
+    /**
+     * Has the server fetch the article from the entry's URL. It keeps the result (and the failure,
+     * which the result says), and reports the entry updated when what it shows changed.
+     */
+    suspend fun fetchFullContent(entryId: String): FetchFullContentResult =
+        post(
+            FetchFullContentResult.serializer(),
+            "/entries/$entryId/fetch-full-content",
+            FetchFullContentRequest(),
+            FetchFullContentRequest.serializer(),
+        )
+
     suspend fun listTags(): TagList = get(TagList.serializer(), "/tags") {}
 
     /** The account this token belongs to. */
@@ -287,9 +309,17 @@ class LionReaderApi(private val http: HttpClient, private val auth: AppAuth) {
         path: String,
         body: B,
         bodySerializer: KSerializer<B>,
+    ): T = send(HttpMethod.Post, serializer, path, body, bodySerializer)
+
+    private suspend fun <T, B> send(
+        method: HttpMethod,
+        serializer: KSerializer<T>,
+        path: String,
+        body: B,
+        bodySerializer: KSerializer<B>,
     ): T =
         call(serializer) {
-            method = HttpMethod.Post
+            this.method = method
             url("$base$path")
             contentType(ContentType.Application.Json)
             setBody(ApiJson.encodeToString(bodySerializer, body))

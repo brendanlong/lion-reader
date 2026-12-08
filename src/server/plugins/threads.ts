@@ -2,7 +2,7 @@ import type { UrlPlugin, SavedArticleContent } from "./types";
 import { socialPostImage, socialPostTitle } from "./social-post";
 import { fetchPluginPage } from "./fetch-page";
 import { createSaxParser } from "@/server/html/sax";
-import { plainTextToHtml } from "@/server/http/html";
+import { plainTextToHtml } from "@/lib/plain-text-html";
 import { safeDecodeURIComponent } from "@/lib/url";
 import { logger } from "@/lib/logger";
 
