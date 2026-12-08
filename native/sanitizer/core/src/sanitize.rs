@@ -392,6 +392,24 @@ fn url_schemes_for(tag: &str, name: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Whether the start tag carries an attribute lol_html can't remove: one whose
+/// name starts with `=` (the tokenizer's
+/// "unexpected-equals-sign-before-attribute-name" case), which
+/// `remove_attribute` rejects as an invalid name. Such an element must not be
+/// kept: any rewrite re-serializes the tag with a space before every
+/// attribute, and `<img data-a/=" title="x onerror=…">` comes out as
+/// `<img data-a =" title="x onerror=…" …>`, where a browser reads `="` as the
+/// start of `data-a`'s value and the title's text as live attributes.
+fn is_unremovable_attr(name: &str) -> bool {
+    name.starts_with('=')
+}
+
+fn has_unremovable_attr(el: &Element) -> bool {
+    el.attributes()
+        .iter()
+        .any(|a| is_unremovable_attr(&a.name()))
+}
+
 /// Iframes survive only as normalized allow-listed embeds: validate/rewrite
 /// the src, keep only width/height/title from the source, and force
 /// sandbox/allow/loading. Anything unrecognized is removed with its content.
@@ -404,6 +422,10 @@ fn handle_iframe(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Sen
         el.remove();
         return Ok(());
     };
+    if has_unremovable_attr(el) {
+        el.remove();
+        return Ok(());
+    }
     let to_remove: Vec<String> = el
         .attributes()
         .iter()
@@ -419,8 +441,26 @@ fn handle_iframe(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Sen
     el.set_attribute("allowfullscreen", "")?;
     el.set_attribute("loading", "lazy")?;
     // Load-bearing, see [`handle_text`]: an iframe's content is raw text in
-    // HTML and markup in MathML/SVG. Browsers never render it either way.
-    el.set_inner_content("", ContentType::Text);
+    // HTML and markup in MathML/SVG. Browsers never render it either way. The
+    // end tag is ours too: the source's can be deleted along with an unwrapped
+    // child it pops (`<iframe><foo></iframe>`), and where lol_html's namespace
+    // differs from the browser's, the browser's raw text would then run on to
+    // whatever `</iframe>` comes next — inside a kept attribute value, say.
+    if !el.can_have_content() {
+        // Self-closed in foreign content: lol_html sees no content and no end
+        // tag, but a browser that has left that namespace reads raw text.
+        el.after("</iframe>", ContentType::Html);
+        return Ok(());
+    }
+    el.set_inner_content("</iframe>", ContentType::Html);
+    // Drop the source's copy only if it is one: where lol_html thinks the
+    // iframe is foreign, an ancestor's end tag (`</math>`) can be what pops it.
+    el.on_end_tag(Box::new(|end| {
+        if end.name().eq_ignore_ascii_case("iframe") {
+            end.remove();
+        }
+        Ok(())
+    }))?;
     Ok(())
 }
 
@@ -500,7 +540,7 @@ fn handle_input(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Send
     let is_checkbox = el
         .get_attribute("type")
         .is_some_and(|t| decode_attr(&t).trim().eq_ignore_ascii_case("checkbox"));
-    if !is_checkbox {
+    if !is_checkbox || has_unremovable_attr(el) {
         el.remove();
         return Ok(());
     }
@@ -651,6 +691,18 @@ fn handle_element(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Se
     for attr in el.attributes() {
         let name = attr.name();
         if !attr_allowed(&tag, &name) {
+            if is_unremovable_attr(&name) {
+                // `<math>` goes with its content: unwrapping it would leave
+                // lol_html parsing the content as MathML and the browser as
+                // HTML. Any other allow-listed tag's content is ordinary
+                // markup (iframe and input never get here).
+                if tag == "math" {
+                    el.remove();
+                } else {
+                    el.remove_and_keep_content();
+                }
+                return Ok(());
+            }
             to_remove.push(name);
             continue;
         }
@@ -1595,9 +1647,63 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "lol_html can't remove an attribute named `=…` (#1637)"]
-    fn attributes_named_with_a_leading_equals_are_removed() {
-        assert_eq!(sanitize("<p =onclick=alert(1)>t</p>"), "<p>t</p>");
+    fn an_iframe_closes_itself_whatever_happens_to_its_end_tag() {
+        // `<foo>` is unwrapped, taking the `</iframe>` that pops it. Inside a
+        // `<math>` the browser has left (by breakout, or because the `<math>`
+        // start tag was removed) but lol_html hasn't, the browser then read
+        // the iframe's raw text on to the `</iframe>` in the title.
+        let payload = concat!(
+            r#"<iframe src="https://www.youtube.com/embed/abc123"><foo></iframe>"#,
+            r#"<a title="</iframe><img src=q onerror=alert(1)>">"#,
+        );
+        // Self-closed, which lol_html takes literally in MathML.
+        let self_closed = r#"<math><math></p><iframe src="https://www.youtube.com/embed/abc123"/><a title="</iframe><img src=q onerror=alert(1)>">"#;
+        let out = crate::sanitize_entry_html(self_closed, &mut Vec::new()).unwrap();
+        assert_eq!(
+            disallowed_markup_even_if_appended_to(&out, false),
+            None,
+            "{out}"
+        );
+        assert!(crate::sanitize_entry_html(
+            r#"<math><iframe src="https://www.youtube.com/embed/abc123"/></math>"#,
+            &mut Vec::new()
+        )
+        .is_ok());
+        for prefix in ["<math><math></p>", "<math =x>"] {
+            let input = format!("{prefix}{payload}");
+            let out = crate::sanitize_entry_html(&input, &mut Vec::new()).unwrap();
+            assert_eq!(
+                disallowed_markup_even_if_appended_to(&out, false),
+                None,
+                "{out}"
+            );
+        }
+    }
+
+    #[test]
+    fn elements_with_an_unremovable_attribute_are_not_kept() {
+        // lol_html can't remove an attribute named `=…` (#1637), and
+        // re-serializing the tag turned one into the value of the attribute
+        // before it, so the next attribute's text went live.
+        for (input, expected) in [
+            ("<p =onclick=alert(1)>t</p>", "t"),
+            (r#"<img src=x data-a/=" title="z onerror=alert(1) z">"#, ""),
+            (
+                r#"<a href="https://e.com" data-a/=" title="z onclick=alert(1) z">x</a>"#,
+                "x",
+            ),
+            (
+                r#"<input type=checkbox checked/=" title="z onclick=alert(1) z">"#,
+                "",
+            ),
+            (
+                r#"<iframe src="https://www.youtube.com/embed/abc123" width /=" title="z onload=alert(1) z"></iframe>"#,
+                "",
+            ),
+            ("<math =x><mi>x</mi></math>y", "y"),
+        ] {
+            assert_eq!(sanitize(input), expected, "{input}");
+        }
     }
 
     #[test]
@@ -1794,10 +1900,7 @@ mod tests {
                 if matches!(attr, "target" | "rel") {
                     continue;
                 }
-                // lol_html can't remove an attribute whose name starts with `=`
-                // (#1637). No such name means anything to a browser.
-                let allowed = attr.starts_with('=')
-                    || attr_allowed(tag, attr)
+                let allowed = attr_allowed(tag, attr)
                     || (tag == "iframe"
                         && matches!(
                             attr,
@@ -1884,6 +1987,15 @@ mod tests {
             "<img src=q onerror=alert(1)>",
             "img src=q onerror=alert(1)>",
             "a href=javascript:alert(1)>",
+            // An attribute named `="` after a valueless one (#1637).
+            r#"<img src=q alt /=" title="x onerror=alert(1) ">"#,
+            "<math =x>",
+            "<mi =x>",
+            "<mtext =x>",
+            "<p =x>",
+            "<math><math></p>",
+            "<foo>",
+            r#"<a title="</iframe><img src=q onerror=alert(1)>">"#,
             r#"<iframe src="https://www.youtube.com/embed/abc123">"#,
             "</iframe>",
         ];
