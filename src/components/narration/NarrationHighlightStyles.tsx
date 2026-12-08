@@ -48,14 +48,12 @@ function generateHighlightCSS(paragraph: number): string {
   box-shadow: 0 0 0 var(--narration-highlight-edge) var(--narration-highlight-ring);
   border-radius: 0.25rem;
   transition: background-color 0.3s ease, box-shadow 0.3s ease;
-  scroll-margin-top: 100px;
 }
 
 img[data-para-id="para-${paragraph}"] {
   box-shadow: 0 0 0 3px var(--narration-highlight-ring);
   border-radius: 0.25rem;
   transition: box-shadow 0.3s ease;
-  scroll-margin-top: 100px;
 }
 `;
 }

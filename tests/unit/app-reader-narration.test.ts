@@ -133,6 +133,46 @@ describe("the app reader's narration", () => {
     });
   });
 
+  it("reports the first paragraph on screen as the page scrolls", () => {
+    // jsdom lays nothing out: each element is 100px tall, under a 350px header and summary.
+    let scrollY = 0;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      const index = Number(this.getAttribute("data-para-id")?.slice("para-".length));
+      const top = 350 + index * 100 - scrollY;
+      return { top, bottom: top + 100 } as DOMRect;
+    });
+    const rects = vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (
+      this: Element
+    ) {
+      return [this.getBoundingClientRect()] as unknown as DOMRectList;
+    });
+    onTestFinished(() => {
+      rect.mockRestore();
+      rects.mockRestore();
+    });
+    const scrollTo = (y: number) => {
+      scrollY = y;
+      document.dispatchEvent(new Event("scroll"));
+    };
+    const visible = () => messages.filter((m) => m.type === "visible").at(-1)?.paragraph;
+
+    scrollTo(0);
+    expect(visible()).toBe(narrationParagraphForElement(web.paragraphMap, 0));
+    // Element 2 starts at the top of the screen; element 1 is above it.
+    scrollTo(550);
+    expect(visible()).toBe(narrationParagraphForElement(web.paragraphMap, 2));
+    // Partway through element 2, with element 3 starting on screen.
+    scrollTo(560);
+    expect(visible()).toBe(narrationParagraphForElement(web.paragraphMap, 3));
+
+    // Nothing reported while it's unchanged.
+    const before = messages.length;
+    scrollTo(565);
+    expect(messages).toHaveLength(before);
+  });
+
   it("narrates, numbers and highlights an article that replaces this one", () => {
     const next = "<p>Another article.</p><p>Its <i>second</i> paragraph.</p>";
     const before = messages.length;
@@ -141,6 +181,8 @@ describe("the app reader's narration", () => {
     const nextWeb = withEndOfArticle(htmlToClientNarration(next));
     expect(messages.slice(before)).toEqual([
       { type: "narration", paragraphs: splitNarrationParagraphs(nextWeb.narrationText) },
+      // jsdom lays nothing out, so nothing is on screen.
+      { type: "visible", paragraph: null },
     ]);
     const article = document.body.cloneNode(true) as HTMLElement;
     article.querySelector(".lr-header")?.remove();

@@ -60,3 +60,44 @@ export function selectionStartElement(
     Array.from(root.querySelectorAll("[data-para-id]")).find((el) => range.intersectsNode(el))
   );
 }
+
+/**
+ * The narration element index (`data-para-id`) "Listen" starts from with
+ * nothing marked: the first numbered element in `root` whose top is on screen,
+ * between `top` and `bottom` (viewport coordinates), or, with none starting
+ * there (one long element fills the screen), the one across `top`. Null when
+ * no element is on screen, and Listen starts at the top.
+ */
+export function firstVisibleElement(root: ParentNode, top: number, bottom: number): number | null {
+  const elements = root.querySelectorAll("[data-para-id]");
+  // Not rendered. (An image yet to load is, where it will show.)
+  const rendered = (element: Element) => element.getClientRects().length > 0;
+  const renderedFrom = (index: number) => {
+    while (index < elements.length && !rendered(elements[index])) index++;
+    return index;
+  };
+  // Elements are in document order, so their tops only grow: a binary search
+  // for the first rendered one starting at or below `top` measures a handful of
+  // them, not every one above the screen (this runs as the app's page scrolls).
+  let low = 0;
+  let high = elements.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const index = renderedFrom(middle);
+    if (index === elements.length || elements[index].getBoundingClientRect().top >= top) {
+      high = middle;
+    } else {
+      low = index + 1;
+    }
+  }
+  const first = renderedFrom(low);
+  if (first < elements.length && elements[first].getBoundingClientRect().top < bottom) {
+    return narrationElementIndex(elements[first]);
+  }
+  let before = low - 1;
+  while (before >= 0 && !rendered(elements[before])) before--;
+  const across = elements[before];
+  return across && across.getBoundingClientRect().bottom > top
+    ? narrationElementIndex(across)
+    : null;
+}

@@ -537,7 +537,12 @@ export function useNarration(config: UseNarrationConfig): UseNarrationReturn {
     else if (!usesBufferedPlayer) narratorRef.current?.skipBackward();
   }, [isSupported, bufferedPlayer, usesBufferedPlayer]);
 
-  const play = useCallback(() => start(startElement ?? undefined), [start, startElement]);
+  // Paused, it resumes where it was.
+  const isIdle = playerState.status === "idle";
+  const play = useCallback(
+    () => start((isIdle ? startElement?.() : null) ?? undefined),
+    [start, startElement, isIdle]
+  );
 
   const playFromElement = useCallback(
     async (elementIndex: number) => {

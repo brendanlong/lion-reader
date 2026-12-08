@@ -1,7 +1,6 @@
 /**
  * Narration going on to the next article in the list when one ends, with the
- * browser's speech replaced by one that finishes each utterance at once and
- * records what it was asked to say.
+ * browser's speech faked (`fakeSpeech`).
  */
 
 import { test, expect, type Page } from "@playwright/test";
@@ -13,6 +12,7 @@ import {
   createUnreadEntry,
   loginAs,
 } from "./helpers";
+import { fakeSpeech, spoken } from "./fake-speech";
 import { eq } from "drizzle-orm";
 import * as schema from "../../src/server/db/schema";
 import {
@@ -24,59 +24,6 @@ import {
 test.afterAll(async () => {
   await closeTestConnections();
 });
-
-/** Speech that `finishes` each utterance at once, or never does. */
-async function fakeSpeech(page: Page, finishes = true): Promise<void> {
-  await page.addInitScript((finishes) => {
-    if (!localStorage.getItem("lion-reader-narration-settings")) {
-      localStorage.setItem(
-        "lion-reader-narration-settings",
-        JSON.stringify({ provider: "browser" })
-      );
-    }
-    const spoken: string[] = [];
-    (window as unknown as { spoken: string[] }).spoken = spoken;
-    const voice = {
-      default: true,
-      lang: "en-US",
-      localService: true,
-      name: "Fake",
-      voiceURI: "fake",
-    };
-    class Utterance extends EventTarget {
-      voice = null;
-      rate = 1;
-      pitch = 1;
-      onend: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      constructor(public text: string) {
-        super();
-      }
-    }
-    const synthesis = {
-      speaking: false,
-      paused: false,
-      pending: false,
-      onvoiceschanged: null,
-      getVoices: () => [voice],
-      speak(utterance: Utterance) {
-        spoken.push(utterance.text);
-        if (finishes) setTimeout(() => utterance.onend?.(), 10);
-      },
-      cancel() {},
-      pause() {},
-      resume() {},
-    };
-    Object.defineProperty(window, "speechSynthesis", { value: synthesis, configurable: true });
-    Object.defineProperty(window, "SpeechSynthesisUtterance", {
-      value: Utterance,
-      configurable: true,
-    });
-  }, finishes);
-}
-
-const spoken = (page: Page) =>
-  page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
 
 /**
  * Opens the first of `titles` listed (newest first), each an article saying

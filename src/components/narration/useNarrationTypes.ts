@@ -35,10 +35,10 @@ export interface UseNarrationConfig {
   /** Narrate only with recordings in this voice (see `EntryContentOptions`). */
   prerecordedVoice?: PrerecordedVoice;
   /**
-   * The DOM element (`para-{startElement}`) play starts from while narration
-   * isn't going: the paragraph the reader marked. Null for the top.
+   * The DOM element (`para-{element}`) play starts from while narration isn't
+   * going, asked as it starts. Null (or absent) for the top.
    */
-  startElement?: number | null;
+  startElement?: () => number | null;
   /** Said after "End of article." (`withEndOfArticle`), as narration starts. */
   following?: string;
   /** Narration reached the end of the article. */
