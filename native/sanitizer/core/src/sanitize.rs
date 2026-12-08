@@ -392,6 +392,24 @@ fn url_schemes_for(tag: &str, name: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Whether the start tag carries an attribute lol_html can't remove: one whose
+/// name starts with `=` (the tokenizer's
+/// "unexpected-equals-sign-before-attribute-name" case), which
+/// `remove_attribute` rejects as an invalid name. Such an element must not be
+/// kept: any rewrite re-serializes the tag with a space before every
+/// attribute, and `<img data-a/=" title="x onerror=…">` comes out as
+/// `<img data-a =" title="x onerror=…" …>`, where a browser reads `="` as the
+/// start of `data-a`'s value and the title's text as live attributes.
+fn is_unremovable_attr(name: &str) -> bool {
+    name.starts_with('=')
+}
+
+fn has_unremovable_attr(el: &Element) -> bool {
+    el.attributes()
+        .iter()
+        .any(|a| is_unremovable_attr(&a.name()))
+}
+
 /// Iframes survive only as normalized allow-listed embeds: validate/rewrite
 /// the src, keep only width/height/title from the source, and force
 /// sandbox/allow/loading. Anything unrecognized is removed with its content.
@@ -404,6 +422,10 @@ fn handle_iframe(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Sen
         el.remove();
         return Ok(());
     };
+    if has_unremovable_attr(el) {
+        el.remove();
+        return Ok(());
+    }
     let to_remove: Vec<String> = el
         .attributes()
         .iter()
@@ -500,7 +522,7 @@ fn handle_input(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Send
     let is_checkbox = el
         .get_attribute("type")
         .is_some_and(|t| decode_attr(&t).trim().eq_ignore_ascii_case("checkbox"));
-    if !is_checkbox {
+    if !is_checkbox || has_unremovable_attr(el) {
         el.remove();
         return Ok(());
     }
@@ -651,6 +673,12 @@ fn handle_element(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Se
     for attr in el.attributes() {
         let name = attr.name();
         if !attr_allowed(&tag, &name) {
+            if is_unremovable_attr(&name) {
+                // Unwrapped rather than removed: an allow-listed tag's content
+                // is ordinary markup (the raw-text ones, iframe, never get here).
+                el.remove_and_keep_content();
+                return Ok(());
+            }
             to_remove.push(name);
             continue;
         }
@@ -1595,9 +1623,28 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "lol_html can't remove an attribute named `=…` (#1637)"]
-    fn attributes_named_with_a_leading_equals_are_removed() {
-        assert_eq!(sanitize("<p =onclick=alert(1)>t</p>"), "<p>t</p>");
+    fn elements_with_an_unremovable_attribute_are_not_kept() {
+        // lol_html can't remove an attribute named `=…` (#1637), and
+        // re-serializing the tag turned one into the value of the attribute
+        // before it, so the next attribute's text went live.
+        for (input, expected) in [
+            ("<p =onclick=alert(1)>t</p>", "t"),
+            (r#"<img src=x data-a/=" title="z onerror=alert(1) z">"#, ""),
+            (
+                r#"<a href="https://e.com" data-a/=" title="z onclick=alert(1) z">x</a>"#,
+                "x",
+            ),
+            (
+                r#"<input type=checkbox checked/=" title="z onclick=alert(1) z">"#,
+                "",
+            ),
+            (
+                r#"<iframe src="https://www.youtube.com/embed/abc123" width /=" title="z onload=alert(1) z"></iframe>"#,
+                "",
+            ),
+        ] {
+            assert_eq!(sanitize(input), expected, "{input}");
+        }
     }
 
     #[test]
@@ -1794,10 +1841,7 @@ mod tests {
                 if matches!(attr, "target" | "rel") {
                     continue;
                 }
-                // lol_html can't remove an attribute whose name starts with `=`
-                // (#1637). No such name means anything to a browser.
-                let allowed = attr.starts_with('=')
-                    || attr_allowed(tag, attr)
+                let allowed = attr_allowed(tag, attr)
                     || (tag == "iframe"
                         && matches!(
                             attr,
@@ -1884,6 +1928,8 @@ mod tests {
             "<img src=q onerror=alert(1)>",
             "img src=q onerror=alert(1)>",
             "a href=javascript:alert(1)>",
+            // An attribute named `="` after a valueless one (#1637).
+            r#"<img src=q alt /=" title="x onerror=alert(1) ">"#,
             r#"<iframe src="https://www.youtube.com/embed/abc123">"#,
             "</iframe>",
         ];
