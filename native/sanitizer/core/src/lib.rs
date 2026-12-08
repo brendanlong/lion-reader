@@ -216,6 +216,18 @@ mod tests {
     }
 
     #[test]
+    fn svg_with_many_attributes_sanitizes_in_linear_time() {
+        // html5ever checked each attribute against every earlier one on the
+        // tag: ~25 s here. Linear is well under a second; loose for CI.
+        let attrs: String = (0..200_000).map(|i| format!(" a{i}=\"1\"")).collect();
+        let html = format!("<svg><g{attrs}/></svg>");
+        let start = std::time::Instant::now();
+        run(&html);
+        let elapsed = start.elapsed();
+        assert!(elapsed.as_secs() < 5, "took {elapsed:?}");
+    }
+
+    #[test]
     fn html_and_svg_passes_namespace_ids_consistently() {
         // The HTML and SVG passes prefix independently (SVG is extracted, run
         // through its own allow-list, then spliced back), so an HTML link to an
