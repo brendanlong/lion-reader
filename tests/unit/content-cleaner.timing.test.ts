@@ -17,10 +17,10 @@ describe("cleanContent", () => {
   });
 });
 
-describe("cleanContent on long runs html5ever handled quadratically", () => {
-  // Each took tens of seconds at this size: escaping rescanned the rest of a
-  // text node after every `&` or U+0080–U+00BF character, and each attribute
-  // was checked against every earlier one on its tag.
+describe("cleanContent stays linear on long & and U+0080–U+00BF runs and many attributes", () => {
+  // Each is quadratic in html5ever 0.40.1 (tens of seconds at this size): its
+  // escaping rescans the rest of a text node after every `&` or 0xC2 byte, and
+  // its tokenizer checks each attribute against every earlier one on the tag.
   it.each([
     ["ampersands", "<p>" + "a&amp;".repeat(200_000) + "</p>"],
     ["middle dots", "<p>" + "a\u00b7".repeat(300_000) + "</p>"],

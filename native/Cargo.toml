@@ -41,8 +41,9 @@ opt-level = 3
 # upstream: a set-based duplicate-attribute check on long tags, and escaping
 # that doesn't rescan for markup characters after every `&`. The sanitizer's
 # SVG/MathJax passes and Readability (via dom_query) both parse with it.
-# Its workspace siblings (same versions as the releases) come from the same
-# commit, so there is one copy of their types.
+# Its workspace siblings come from the same commit so there is one copy of
+# their types (tendril there also carries upstream's unreleased post-0.5.1
+# commits). Drop this once upstream releases both fixes (#2455).
 [patch.crates-io]
 html5ever = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
 markup5ever = { git = "https://github.com/brendanlong/html5ever", rev = "b7e81201d2b17595c7a81504374ca79c637168b6" }
