@@ -5,6 +5,7 @@
  */
 
 import crypto from "crypto";
+import { OAUTH_REFRESH_TOKEN_LIFETIME_DAYS } from "@/lib/oauth-token-lifetimes";
 
 // ============================================================================
 // Constants
@@ -14,11 +15,6 @@ import crypto from "crypto";
  * Access token expiry in seconds (1 hour)
  */
 const ACCESS_TOKEN_EXPIRY_SECONDS = 3600;
-
-/**
- * Refresh token expiry in days (30 days)
- */
-const REFRESH_TOKEN_EXPIRY_DAYS = 30;
 
 /**
  * Authorization code expiry in seconds (10 minutes)
@@ -349,7 +345,7 @@ export function getAccessTokenExpiry(): Date {
  */
 export function getRefreshTokenExpiry(): Date {
   const expiry = new Date();
-  expiry.setDate(expiry.getDate() + REFRESH_TOKEN_EXPIRY_DAYS);
+  expiry.setDate(expiry.getDate() + OAUTH_REFRESH_TOKEN_LIFETIME_DAYS);
   return expiry;
 }
 

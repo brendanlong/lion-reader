@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsListContainer } from "@/components/settings/SettingsListContainer";
 import { CheckIcon, ShieldCheckIcon } from "@/components/ui/icons";
 import { formatRelativeTime } from "@/lib/format";
+import { OAUTH_REFRESH_TOKEN_LIFETIME_DAYS } from "@/lib/oauth-token-lifetimes";
 import type { SettingsSectionId } from "../settings-search";
 
 const SECTION_ID: SettingsSectionId = "connected-apps";
@@ -110,6 +111,22 @@ function destinations(app: ConnectedApp): string | null {
   return places.length > 0 ? places.join(", ") : null;
 }
 
+/**
+ * A null `lastUsedAt` means no use within the refresh-token lifetime (see
+ * `UserConsentGrantSummary`), which for an app authorized more recently than
+ * that means no use since.
+ */
+function lastUsedLabel(app: ConnectedApp): string {
+  if (app.lastUsedAt) {
+    return `Last used: ${formatRelativeTime(new Date(app.lastUsedAt))}`;
+  }
+  const windowMs = OAUTH_REFRESH_TOKEN_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
+  if (Date.now() - new Date(app.grantedAt).getTime() < windowMs) {
+    return "Not used since authorized";
+  }
+  return `Not used in the last ${OAUTH_REFRESH_TOKEN_LIFETIME_DAYS} days`;
+}
+
 function ConnectedAppCard({
   app,
   onRevoke,
@@ -156,9 +173,7 @@ function ConnectedAppCard({
 
           <div className="ui-text-xs text-muted mt-2 flex flex-wrap gap-x-4 gap-y-1">
             <span>Authorized: {formatRelativeTime(new Date(app.grantedAt))}</span>
-            {app.lastUsedAt && (
-              <span>Last used: {formatRelativeTime(new Date(app.lastUsedAt))}</span>
-            )}
+            <span>{lastUsedLabel(app)}</span>
           </div>
         </div>
 

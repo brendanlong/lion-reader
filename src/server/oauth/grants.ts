@@ -57,9 +57,9 @@ export interface UserConsentGrantSummary extends ReturnType<typeof connectedAppD
   /** When consent was last recorded — re-consenting refreshes it. */
   grantedAt: Date;
   /**
-   * Most recent use of a token for this client. Null once every authorization
-   * that recorded one has lapsed (its refresh token expired), so "no recent
-   * use", not "never used".
+   * Most recent use of a token for this client. Kept until the authorization
+   * lapses, `OAUTH_REFRESH_TOKEN_LIFETIME_DAYS` after its last use at the
+   * earliest, so null means "not used in that long", not "never used".
    */
   lastUsedAt: Date | null;
 }
