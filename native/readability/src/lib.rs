@@ -9,12 +9,12 @@
 #[macro_use]
 extern crate napi_derive;
 
-mod depth;
+mod parse_guard;
 
-use depth::{parse_exceeds_max_depth, MAX_DOM_DEPTH};
 use dom_smoothie::{Config, Readability};
 use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Error, Result, Status, Task};
+use parse_guard::{parse_is_pathological, MAX_DOM_DEPTH};
 
 #[napi(object)]
 pub struct ExtractOptions {
@@ -52,7 +52,7 @@ fn build_config(options: Option<&ExtractOptions>) -> Config {
 }
 
 /// Iterative max-depth walk over the parsed document (recursion here would
-/// hit the same stack problem we're guarding against). [`depth::parse_exceeds_max_depth`]
+/// hit the same stack problem we're guarding against). [`parse_guard::parse_is_pathological`]
 /// already bounded the parse; this sees the finished tree, which the tree
 /// builder's reparenting can leave deeper than that check recorded.
 fn exceeds_max_depth(reader: &Readability) -> bool {
@@ -86,7 +86,7 @@ fn extract_inner(html: &str, options: Option<&ExtractOptions>) -> Result<Option<
     // No document URL: relative-URL resolution (including <base href>) is done
     // by the caller's absolutizeUrls post-pass, so URL policy stays in one
     // place.
-    if parse_exceeds_max_depth(html) {
+    if parse_is_pathological(html) {
         return Ok(None);
     }
     let mut reader = Readability::new(html, None, Some(build_config(options))).map_err(|e| {

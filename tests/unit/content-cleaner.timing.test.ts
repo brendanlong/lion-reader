@@ -4,18 +4,26 @@ import { describe, it, expect } from "vitest";
 import { cleanContent, extractBaseHref } from "@/server/feed/content-cleaner";
 
 describe("cleanContent", () => {
-  // Untrusted input, and the parse itself is quadratic in nesting depth: the
-  // first two took ~42 s and ~8 s at 512 KB before the depth check moved
-  // ahead of it (native/readability/src/depth.rs).
+  // Untrusted input, and html5ever's tree builder is quadratic on each of
+  // these shapes (tens of seconds at this size): see
+  // native/readability/src/parse_guard.rs.
   it.each([
     ["unclosed divs", "<div>".repeat(200_000) + "x"],
     ["closed divs", "<div>".repeat(100_000) + "x" + "</div>".repeat(100_000)],
     ["formatting reopened by stray </p>", "<b><i><u>".repeat(40_000) + "x" + "</p>".repeat(40_000)],
     ["nested tables", "<table><tr><td>".repeat(60_000) + "x"],
-  ])("rejects deep nesting (%s) quickly", (_, bomb) => {
+    ["adoption-agency nesting", "<b><i><div></b>".repeat(60_000) + "x"],
+    ["stray end tags under a deep stack", "<span>".repeat(505) + "</x>".repeat(200_000)],
+  ])("rejects %s quickly", (_, bomb) => {
     const start = performance.now();
     expect(cleanContent(bomb)).toBeNull();
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("still extracts sloppy but ordinary markup of the same size", () => {
+    const paragraph = "<p>A sentence long enough to count as article text, with a comma, here.";
+    const html = `<html><body><article>${paragraph.repeat(10_000)}</article></body></html>`;
+    expect(cleanContent(html)).not.toBeNull();
   });
 });
 
