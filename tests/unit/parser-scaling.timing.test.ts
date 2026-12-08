@@ -127,6 +127,8 @@ const HTML_SHAPES: Record<string, Shape> = {
   "stray end tags": (n) => "</body></html>".repeat(n),
   "many headings": (n) => "<h1>t</h1>".repeat(n),
   "id references": (n) => range(n, (i) => `<p id="i${i}"><a href="#i${i}">x</a></p>`),
+  "attributes on one tag": (n) => "<p " + range(n, (i) => `a${i}=1 `) + ">x</p>",
+  "adoption-agency nesting": (n) => "<b><i><div></b>".repeat(n) + "x",
   "mathjax glyphs": (n) =>
     "<mjx-container><mjx-math>" +
     '<mjx-mi><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi>'.repeat(n) +

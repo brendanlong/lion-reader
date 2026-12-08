@@ -51,16 +51,14 @@ function checkAll(property: (out: string) => void): void {
 
 describe("sanitizeEntryHtml properties", () => {
   it(
-    "refuses input only for the documented <select> ambiguity",
+    "refuses input only for the documented <select>/<frameset> ambiguity",
     () => {
       // A refusal fails closed (no body), so it's safe, but each one is an
-      // entry a reader can't see: the only known cause is a raw-text start tag
-      // while a <select> is open (src/server/html/sanitize.ts).
+      // entry a reader can't see: the known causes are a raw-text start tag
+      // inside a <select> or after a <frameset> (src/server/html/sanitize.ts).
       fc.assert(
         fc.property(anyHostileHtml, (input) => {
-          // A <frameset> anywhere before raw text is refused too (#2457).
-          fc.pre(!input.toLowerCase().includes("<frameset"));
-          if (sanitize(input) === null) expect(input.toLowerCase()).toContain("<select");
+          if (sanitize(input) === null) expect(input.toLowerCase()).toMatch(/<(select|frameset)/);
         }),
         { numRuns: RUNS, seed: SEED }
       );
@@ -119,13 +117,6 @@ describe("sanitizeEntryHtml regressions found by these properties", () => {
       expect(sanitize(`${comment}${svg}`)).toBe(svg);
     }
   );
-
-  it.skip.each([
-    "<frameset><style>",
-    '<p>a</p><frameset></frameset><iframe src="https://www.youtube.com/embed/abc123"></iframe>',
-  ])("doesn't refuse %s (#2457)", (input) => {
-    expect(sanitize(input)).not.toBeNull();
-  });
 
   it.skip.each(["<!-->x<svg><![CDATA[", "<math><x><![CDATA[x"])(
     "doesn't end its output inside the unterminated CDATA section of %s (#2443)",
