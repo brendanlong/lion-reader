@@ -52,8 +52,6 @@ export type OAuthFlow =
       userId: string;
       /** App path the callback returns to, on success or failure. */
       returnPath: string;
-      /** False only where the state cookie can't be set; `google.ts` says why. */
-      browserBound: boolean;
     };
 
 /**

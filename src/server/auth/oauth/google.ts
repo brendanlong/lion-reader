@@ -60,10 +60,12 @@ interface GoogleUserInfo {
 
 /**
  * Incremental authorization for Google Docs, re-authorizing the flow user's existing
- * link. `save` returns to /save, `extension-save` to the extension save page.
+ * link, then returning to /save.
  */
-type DocsAccess =
-  { userId: string; mode: "save" } | { userId: string; mode: "extension-save"; returnUrl: string };
+interface DocsAccess {
+  userId: string;
+  mode: "save";
+}
 
 /** A sign-in or link (the default), or a Docs-access re-authorization. */
 export type GoogleAuthUrlOptions = SignInOrLinkState | { docsAccess: DocsAccess };
@@ -77,8 +79,6 @@ interface PkceData extends SignInOrLinkState {
   mode: "login" | DocsAccess["mode"];
   /** The user whose link a Docs-access flow re-authorizes */
   userId?: string;
-  /** Where `extension-save` returns the user afterwards */
-  returnUrl?: string;
 }
 
 // ============================================================================
@@ -108,12 +108,7 @@ export async function createGoogleAuthUrl(
   if ("docsAccess" in options) {
     const { docsAccess } = options;
     scopes = [...GOOGLE_SCOPES, ...GOOGLE_DOCS_SCOPES];
-    data = {
-      verifier: codeVerifier,
-      mode: docsAccess.mode,
-      userId: docsAccess.userId,
-      returnUrl: docsAccess.mode === "extension-save" ? docsAccess.returnUrl : undefined,
-    };
+    data = { verifier: codeVerifier, mode: docsAccess.mode, userId: docsAccess.userId };
   } else {
     data = { verifier: codeVerifier, mode: "login", ...options };
   }
@@ -140,22 +135,11 @@ function flowFromPkceData(data: PkceData): OAuthFlow {
 
   // A Docs-access flow without its user can't be honoured, and must not become a
   // sign-in.
-  const returnPath = data.mode === "save" ? "/save" : data.returnUrl;
-  if (!data.userId || !returnPath) {
+  if (!data.userId) {
     throw new OAuthStateError();
   }
 
-  return {
-    kind: "reauthorize",
-    userId: data.userId,
-    returnPath,
-    // `extension-save` is exempt from the state cookie (SECURITY.md §4) because its
-    // auth URL is generated in a Server Component (src/app/(spa)/extension/save/page.tsx),
-    // which Next.js forbids from setting cookies. It only refreshes the tokens on the
-    // flow user's own link and signs no one in, so it isn't the login-CSRF vector. If
-    // that flow ever moves to a Route Handler (which can set cookies), drop this.
-    browserBound: data.mode !== "extension-save",
-  };
+  return { kind: "reauthorize", userId: data.userId, returnPath: "/save" };
 }
 
 /**
