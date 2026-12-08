@@ -105,10 +105,11 @@ pub(crate) struct State {
     /// The browser's "list of active formatting elements", less the ones still
     /// open: formatting elements closed implicitly, to reopen before the next
     /// text or inline element (`None` is a cell/caption marker).
-    pub pending_formatting: Vec<Option<PendingFormatting>>,
-    /// Bytes reconstruction may still write (start and end tags), a few times
-    /// the input. With the implied table elements and end tags, which cost a
-    /// constant per input token, output stays within ~8× the input.
+    pub pending_formatting: Vec<FormattingSegment>,
+    /// Bytes reconstruction may still write (start and end tags): the input's
+    /// length plus room for short inputs. With the implied table elements and
+    /// end tags, which cost a constant per input token, output stays within
+    /// ~5× the input. Once spent, nothing more is tracked.
     pub reconstruct_budget: usize,
     /// Elements open inside the dropped region on top of the stack (capped at
     /// [`MAX_DOM_DEPTH`]), so only an end tag that matches none of them can
@@ -181,7 +182,7 @@ pub fn sanitize(html: &str, warnings: &mut Vec<String>) -> String {
             input_after_pre: false,
             output_pre_fresh: false,
             pending_formatting: Vec::new(),
-            reconstruct_budget: 4 * html.len() + 4096,
+            reconstruct_budget: html.len() + 4096,
             explicit_close: None,
             dropped_open: Vec::new(),
             dropped_counts: HashMap::default(),
@@ -734,9 +735,7 @@ impl State {
         if !self.place_text(text) {
             return;
         }
-        // Not for whitespace alone: reopening there only moves where an open
-        // block nests (`<li><b>a</li> <li>b</b>` keeps the second `<li>` out
-        // of the `<b>`, as the adoption agency later would).
+        // Not for whitespace alone, which renders the same either way.
         if !is_html_whitespace(text) {
             self.reconstruct_formatting();
         }
@@ -836,6 +835,32 @@ impl State {
             name
         });
         self.out.push('>');
+    }
+}
+
+/// The pending formatting after one cell or caption marker, with a count per
+/// name so lookups by name don't scan.
+#[derive(Default)]
+pub(crate) struct FormattingSegment {
+    pub entries: Vec<PendingFormatting>,
+    names: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
+}
+
+impl FormattingSegment {
+    pub fn count(&self, name: &LocalName) -> usize {
+        self.names.get(name).copied().unwrap_or(0)
+    }
+
+    pub fn push(&mut self, entry: PendingFormatting) {
+        *self.names.entry(entry.name.clone()).or_default() += 1;
+        self.entries.push(entry);
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        let entry = self.entries.remove(index);
+        if let Some(n) = self.names.get_mut(&entry.name) {
+            *n -= 1;
+        }
     }
 }
 
@@ -2309,7 +2334,7 @@ mod tests {
         // A link around a block stays around it.
         assert_eq!(
             sanitize("<a href=/x><h2>Title</h2></a>"),
-            "<a href=\"/x\"><h2>Title</h2></a>"
+            "<a href=\"/x\"></a><h2><a href=\"/x\">Title</a></h2>"
         );
         // Outermost first, so attributes inherit as they did.
         assert_eq!(
@@ -2340,6 +2365,29 @@ mod tests {
             sanitize("<svg><desc><svg></svg></desc><rect width=10 /></svg>"),
             "<svg><desc></desc><rect width=\"10\"></rect></svg>"
         );
+    }
+
+    #[test]
+    fn a_misnested_formatting_end_tag_leaves_the_block_whole() {
+        // As the adoption agency does: the rest stays in the block, unbolded.
+        assert_eq!(
+            sanitize("<strong><p>Intro</strong> more</p><p>Next</p>"),
+            "<strong></strong><p><strong>Intro</strong> more</p><p>Next</p>"
+        );
+        let out = sanitize("<a href=/p><div><h3>Title</h3></a><p>Summary</p></div><p>Next</p>");
+        assert!(out.contains("<p>Summary</p></div><p>Next</p>"), "{out}");
+        assert!(out.contains("<h3><a href=\"/p\">Title</a></h3>"), "{out}");
+    }
+
+    #[test]
+    fn reopening_continues_past_one_spot_at_the_depth_cap() {
+        let input = format!(
+            "{}<p><i>a</p>{}z{}<p><u>x</p><p>y</p>",
+            "<div>".repeat(300),
+            "<div>".repeat(MAX_DOM_DEPTH - 300),
+            "</div>".repeat(MAX_DOM_DEPTH)
+        );
+        assert!(sanitize(&input).ends_with("<p><u>y</u></p>"));
     }
 
     #[test]

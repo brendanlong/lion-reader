@@ -13,7 +13,7 @@
 use html5ever::LocalName;
 
 use crate::limits::MAX_DOM_DEPTH;
-use crate::sanitize::{Frame, Ns, PendingFormatting, ScopeCache, State};
+use crate::sanitize::{FormattingSegment, Frame, Ns, PendingFormatting, ScopeCache, State};
 
 fn is_heading(name: &str) -> bool {
     matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
@@ -428,6 +428,20 @@ impl State {
             }
             break;
         }
+        if !reconstructs_before(name) && !is_table_part(name) && name != "table" {
+            // Blocks (but not tables, which browsers nest) don't go inside a
+            // formatting element: close it here and reopen it inside. That is
+            // what the adoption agency builds when the formatting's end tag
+            // arrives inside the block (`<b><p>x</b> y</p>` is
+            // `<b></b><p><b>x</b> y</p>`), and the same rendering otherwise.
+            while let Some(top) = self.stack.last() {
+                if top.ns != Ns::Html || top.start_tag.is_none() {
+                    break;
+                }
+                let index = self.stack.len() - 1;
+                self.pop_through(index);
+            }
+        }
         if name == "li" {
             if let Some(li) = self.top_cache().li {
                 self.pop_through(li);
@@ -541,63 +555,72 @@ impl State {
             return;
         }
         if matches!(&*frame.name, "td" | "th" | "caption") {
-            while let Some(entry) = self.pending_formatting.pop() {
-                if entry.is_none() {
-                    break;
-                }
-            }
+            self.pending_formatting.pop();
+            return;
+        }
+        if self.reconstruct_budget == 0 {
             return;
         }
         if let (Some(start_tag), false) = (frame.start_tag, explicit) {
-            // The Noah's Ark rule: at most three identical entries.
-            let segment = self.segment_start();
-            let identical: Vec<usize> = (segment..self.pending_formatting.len())
-                .filter(|&i| {
-                    matches!(&self.pending_formatting[i],
-                        Some(e) if e.name == frame.name && e.start_tag == start_tag)
-                })
-                .collect();
-            if identical.len() >= 3 {
-                self.pending_formatting.remove(identical[0]);
-            }
             let depth = self.stack.len();
-            self.pending_formatting.push(Some(PendingFormatting {
+            let segment = self.current_segment();
+            // The Noah's Ark rule: at most three identical entries. The scan
+            // runs only when there are three, which takes identical tags.
+            if segment.count(&frame.name) >= 3 {
+                let identical = segment
+                    .entries
+                    .iter()
+                    .filter(|e| e.name == frame.name && e.start_tag == start_tag)
+                    .count();
+                if identical >= 3 {
+                    if let Some(i) = segment
+                        .entries
+                        .iter()
+                        .position(|e| e.name == frame.name && e.start_tag == start_tag)
+                    {
+                        segment.remove(i);
+                    }
+                }
+            }
+            segment.push(PendingFormatting {
                 depth,
                 name: frame.name,
                 start_tag,
-            }));
+            });
         }
     }
 
-    /// Where the entries after the last marker start.
-    fn segment_start(&self) -> usize {
-        self.pending_formatting
-            .iter()
-            .rposition(Option::is_none)
-            .map_or(0, |marker| marker + 1)
+    /// The entries after the last cell or caption marker.
+    fn current_segment(&mut self) -> &mut FormattingSegment {
+        if self.pending_formatting.is_empty() {
+            self.pending_formatting.push(FormattingSegment::default());
+        }
+        let last = self.pending_formatting.len() - 1;
+        &mut self.pending_formatting[last]
     }
 
     pub(crate) fn note_marker(&mut self) {
-        self.pending_formatting.push(None);
+        self.pending_formatting.push(FormattingSegment::default());
     }
 
     /// Drop the last entry for `name` after the last marker: its end tag
     /// arrived while no element of that name was open.
     pub(crate) fn forget_formatting(&mut self, name: &LocalName) {
-        for i in (0..self.pending_formatting.len()).rev() {
-            match &self.pending_formatting[i] {
-                None => return,
-                Some(entry) if entry.name == *name => {
-                    self.pending_formatting.remove(i);
-                    return;
-                }
-                _ => {}
-            }
+        let segment = self.current_segment();
+        if segment.count(name) == 0 {
+            return;
+        }
+        if let Some(i) = segment.entries.iter().rposition(|e| e.name == *name) {
+            segment.remove(i);
         }
     }
 
     pub(crate) fn reconstruct_formatting(&mut self) {
-        if !matches!(self.pending_formatting.last(), Some(Some(_))) {
+        if self
+            .pending_formatting
+            .last()
+            .is_none_or(|segment| segment.entries.is_empty())
+        {
             return;
         }
         // Not in foreign content, and not where only table structure goes
@@ -610,13 +633,7 @@ impl State {
         {
             return;
         }
-        let start = self.segment_start();
-        let mut entries: Vec<PendingFormatting> = self
-            .pending_formatting
-            .split_off(start)
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut entries = std::mem::take(self.current_segment()).entries;
         // Outermost first, as they were open.
         entries.sort_by_key(|e| e.depth);
         for PendingFormatting {
@@ -625,9 +642,12 @@ impl State {
         {
             // Charged for the end tag it will also cost.
             let cost = 2 * start_tag.len();
-            if cost > self.reconstruct_budget || self.stack.len() >= MAX_DOM_DEPTH {
-                // Out of budget for good: stop tracking, so nothing rescans.
+            if cost > self.reconstruct_budget {
+                // Out of budget for good: stop tracking (`note_popped`).
                 self.reconstruct_budget = 0;
+                continue;
+            }
+            if self.stack.len() >= MAX_DOM_DEPTH {
                 continue;
             }
             self.reconstruct_budget -= cost;
