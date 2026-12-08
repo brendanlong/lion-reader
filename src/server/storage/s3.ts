@@ -207,9 +207,7 @@ export async function putArchiveObject(
  * public URL), or null if it doesn't exist; throws if storage isn't
  * configured or refuses.
  */
-export async function getObject(
-  key: string
-): Promise<{ data: Uint8Array; contentType: string | null } | null> {
+export async function getObject(key: string): Promise<Uint8Array | null> {
   const { client, bucket } = requireBucket("public");
   const response = await client.fetch(getObjectRequestUrl(bucket, key), {
     method: "GET",
@@ -217,10 +215,7 @@ export async function getObject(
   });
   if (response.status === 404) return null;
   await ensureOk(response, "GET");
-  return {
-    data: new Uint8Array(await response.arrayBuffer()),
-    contentType: response.headers.get("Content-Type"),
-  };
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 /** Deletes `key`; deleting a missing key succeeds. */

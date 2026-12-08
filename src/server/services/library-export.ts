@@ -8,7 +8,8 @@
  * - `images/<entryId>/<name>` — the user's stored objects those pages show
  *   (#2205), which deleting the account deletes from storage: the pages
  *   reference them by relative URL. Read through the storage client, never
- *   fetched by URL, and only the user's own: any other image stays a link.
+ *   fetched by URL, and only the user's own: any other image stays a link,
+ *   as does one storage can't read or under a public URL base since changed.
  * - `entries.json` — the same entries' metadata, for scripts.
  * - `bookmarks.html` — a Netscape bookmark file of saved and starred links,
  *   which browsers and bookmark managers (Raindrop.io, linkding, Linkwarden) import.
@@ -22,6 +23,7 @@ import { linkableUrl } from "@/server/http/linkable-url";
 import type { db as dbType } from "@/server/db";
 import { ZipWriter } from "@/server/file/zip-writer";
 import { escapeHtml } from "@/lib/plain-text-html";
+import { logger } from "@/lib/logger";
 import { createSaxParser } from "@/server/html/sax";
 import { getObject, isStorageAvailable } from "@/server/storage/s3";
 import { type ExportableEntry, listExportableEntries } from "./entry-reads";
@@ -288,6 +290,23 @@ function rewriteStoredObjectTags(
   return parts.join("");
 }
 
+/**
+ * A stored object's bytes, or null if storage lacks it or fails to read it:
+ * its page then keeps the object's URL, since one bad read mustn't cost the
+ * user the whole export they may be leaving with.
+ */
+async function readStoredObject(key: string): Promise<Uint8Array | null> {
+  try {
+    return await getObject(key);
+  } catch (error) {
+    logger.warn("Couldn't read a stored object for an export", {
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 export async function* streamLibraryExport(
   db: typeof dbType,
   userId: string,
@@ -297,7 +316,7 @@ export async function* streamLibraryExport(
   const exported: ExportedEntryMetadata[] = [];
   // Without the storage client there's nothing to copy, so URLs stay as they are.
   const objectsUrl = isStorageAvailable() ? userObjectsPublicUrl(userId) : null;
-  /** Each stored object's path in the zip once added; null if storage lacks it. */
+  /** Each stored object's path in the zip once added; null if it couldn't be read. */
   const copiedObjects = new Map<string, string | null>();
 
   let afterId: string | null = null;
@@ -312,14 +331,14 @@ export async function* streamLibraryExport(
         const { tags, keys } = findStoredObjectTags(body, userId);
         for (const [key, path] of keys) {
           if (copiedObjects.has(key)) continue;
-          const object = await getObject(key);
+          const object = await readStoredObject(key);
           if (object === null) {
             copiedObjects.set(key, null);
             continue;
           }
           const file = `${OBJECTS_DIR}${path}`;
           copiedObjects.set(key, file);
-          yield await zip.addFile(file, object.data, entry.fetchedAt);
+          yield await zip.addFile(file, object, entry.fetchedAt);
         }
         body = rewriteStoredObjectTags(body, tags, (url) => {
           const object = userStoredObjectKey(userId, url);
