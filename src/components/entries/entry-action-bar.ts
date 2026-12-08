@@ -15,6 +15,14 @@ export const ACTION_BAR_CLEARANCE_PX = 112;
  */
 export const ENTRY_ACTION_LABEL_CLASSES = "sr-only @2xl/actions:not-sr-only @2xl/actions:ml-2";
 
+/**
+ * For the icon and label of an action that's on (narration playing, the summary
+ * showing): the icon is filled too, and the button itself stays plain. E-paper
+ * keeps the ink and has the fill alone: the accent grays out lighter than the
+ * other labels there, which reads as dimmed.
+ */
+export const ENTRY_ACTION_ON_CLASSES = "text-accent epaper:text-body";
+
 export function openOriginal(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
