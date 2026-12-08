@@ -70,7 +70,10 @@ export interface PlanLimits {
   maxSubscriptions: number | null;
   /** Email addresses for receiving newsletters. */
   maxIngestAddresses: number | null;
-  /** Articles one collection may hold: {@link MAX_COLLECTION_ENTRIES} on every plan. */
+  /**
+   * Articles one collection may hold. Keep it the same on every plan: request
+   * sizes and the MCP tool's description use {@link MAX_COLLECTION_ENTRIES}.
+   */
   maxCollectionEntries: number;
   /**
    * How OpenRouter picks a host for the plan's text calls on the server's
