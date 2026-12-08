@@ -1366,6 +1366,20 @@
       "when": 1794441600000,
       "tag": "0195_users_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1794528000000,
+      "tag": "0196_drop_narration_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1794614400000,
+      "tag": "0197_drop_users_narration_model",
+      "breakpoints": true
     }
   ]
 }
