@@ -57,6 +57,29 @@ test("sends a signed-out user to log in, returning to connect", async ({ page })
   );
 });
 
+test("a new user who signs up on the way returns to connect", async ({ page }) => {
+  const db = getDb();
+  const state = crypto.randomUUID();
+  const connect = `/extension/connect?state=${state}`;
+  const email = `connect-signup-${crypto.randomUUID()}@example.com`;
+
+  await page.goto(connect);
+  await page.getByRole("link", { name: "Create one" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("a long enough password");
+  await page.getByLabel("Confirm password").fill("a long enough password");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await page.waitForURL(/\/complete-signup/);
+  await page.getByRole("checkbox", { name: /Terms of Service/ }).check();
+  await page.getByRole("checkbox", { name: /Privacy Policy/ }).check();
+  await page.getByRole("button", { name: "Accept" }).click();
+  // Stands in for opening the emailed verification link; the page polls for it.
+  await db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.email, email));
+
+  await expect(page).toHaveURL(connect, { timeout: 15_000 });
+});
+
 test("sends a user who hasn't finished signup to finish it, returning to connect", async ({
   page,
   context,

@@ -43,3 +43,12 @@ export function safeRedirectPath(target: string | null | undefined, fallback = "
     return fallback;
   }
 }
+
+/**
+ * `path` carrying a post-auth `redirect` on to the next auth page (login ⇄
+ * register → complete-signup), so whatever sent the user to sign in, such as
+ * the extension's connect page, is where they land however they get an account.
+ */
+export function withRedirectParam(path: string, redirect: string | null): string {
+  return redirect ? `${path}?redirect=${encodeURIComponent(safeRedirectPath(redirect))}` : path;
+}

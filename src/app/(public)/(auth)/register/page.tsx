@@ -8,10 +8,11 @@
  * SSR'd via the layout's request-free prefetch (re-rendered at process
  * startup — see the layout comment), so the static HTML contains the
  * no-invite variant of the page (the invite-required notice on invite-only
- * instances, the public signup form otherwise). Only the `?invite=` token is
- * per-request: `useSearchParams` lives in a thin wrapper whose Suspense
- * fallback renders the same form with no token, so an invited visitor briefly
- * sees the no-invite variant until hydration swaps the token in. Don't
+ * instances, the public signup form otherwise). Only the `?invite=` token and
+ * the post-signup `?redirect=` are per-request: `useSearchParams` lives in a
+ * thin wrapper whose Suspense fallback renders the same form without them, so
+ * an invited visitor briefly sees the no-invite variant until hydration swaps
+ * the token in. Don't
  * reintroduce a suspense query for the config — it would try to fetch over
  * HTTP during the build-time prerender.
  */
@@ -32,6 +33,7 @@ import { SpinnerIcon } from "@/components/ui/icons";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { AuthFooter } from "@/components/auth/AuthFooter";
 import { EuRestrictionReason } from "@/components/auth/EuRestrictionNotice";
+import { withRedirectParam } from "@/lib/safe-redirect";
 
 /** Shown only if the signup config isn't hydrated (client-side fetch fallback). */
 function RegisterLoading() {
@@ -47,19 +49,30 @@ export default function RegisterPage() {
     // The fallback IS the page (with no invite token), so the prerendered HTML
     // carries the real form instead of a spinner; RegisterFormWithInvite
     // replaces it at hydration only to thread the ?invite= token through.
-    <Suspense fallback={<RegisterForm inviteToken={null} />}>
+    <Suspense fallback={<RegisterForm inviteToken={null} redirect={null} />}>
       <RegisterFormWithInvite />
     </Suspense>
   );
 }
 
-/** Reads the invite token from the URL (client-side; bails static prerender). */
+/** Reads the invite token and redirect from the URL (client-side; bails static prerender). */
 function RegisterFormWithInvite() {
   const searchParams = useSearchParams();
-  return <RegisterForm inviteToken={searchParams.get("invite")} />;
+  return (
+    <RegisterForm
+      inviteToken={searchParams.get("invite")}
+      redirect={searchParams.get("redirect")}
+    />
+  );
 }
 
-function RegisterForm({ inviteToken }: { inviteToken: string | null }) {
+function RegisterForm({
+  inviteToken,
+  redirect,
+}: {
+  inviteToken: string | null;
+  redirect: string | null;
+}) {
   const router = useRouter();
 
   // The layout SSR-prefetches this (request-free, so the page stays static);
@@ -107,7 +120,7 @@ function RegisterForm({ inviteToken }: { inviteToken: string | null }) {
       // where a new email account goes: the (app) layout redirects any
       // not-yet-confirmed user to /complete-signup anyway.
       setIsRedirecting(true);
-      router.push("/complete-signup");
+      router.push(withRedirectParam("/complete-signup", redirect));
       router.refresh();
     },
     onError: (error) => {
@@ -213,7 +226,10 @@ function RegisterForm({ inviteToken }: { inviteToken: string | null }) {
         </Alert>
         <p className="ui-text-sm text-muted mt-6 text-center">
           Already have an account?{" "}
-          <PageLink href="/login" className="text-body font-medium hover:underline">
+          <PageLink
+            href={withRedirectParam("/login", redirect)}
+            className="text-body font-medium hover:underline"
+          >
             Sign in
           </PageLink>
         </p>
@@ -329,7 +345,10 @@ function RegisterForm({ inviteToken }: { inviteToken: string | null }) {
 
       <p className="ui-text-sm text-muted mt-6 text-center">
         Already have an account?{" "}
-        <PageLink href="/login" className="text-body font-medium hover:underline">
+        <PageLink
+          href={withRedirectParam("/login", redirect)}
+          className="text-body font-medium hover:underline"
+        >
           Sign in
         </PageLink>
       </p>

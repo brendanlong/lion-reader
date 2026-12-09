@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { safeRedirectPath } from "../../src/lib/safe-redirect";
+import { safeRedirectPath, withRedirectParam } from "../../src/lib/safe-redirect";
 
 describe("safeRedirectPath", () => {
   it("allows same-origin absolute paths", () => {
@@ -50,5 +50,19 @@ describe("safeRedirectPath", () => {
     // protocol-relative "//evil.com" (origin evil.com) — caught by the origin check.
     expect(safeRedirectPath("/\t/evil.com")).toBe("/all");
     expect(safeRedirectPath("/\n/evil.com")).toBe("/all");
+  });
+});
+
+describe("withRedirectParam", () => {
+  it("carries a same-origin redirect and leaves the path alone without one", () => {
+    const target = "/extension/connect?state=a&b";
+    expect(withRedirectParam("/register", target)).toBe(
+      `/register?redirect=${encodeURIComponent(target)}`
+    );
+    expect(withRedirectParam("/register", null)).toBe("/register");
+  });
+
+  it("never passes an off-site redirect along", () => {
+    expect(withRedirectParam("/register", "//evil.com")).toBe("/register?redirect=%2Fall");
   });
 });
