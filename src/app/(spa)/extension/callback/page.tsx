@@ -1,13 +1,14 @@
 /**
  * Extension Callback Page
  *
- * This page is the target for extension redirects after saving.
- * The extension's webNavigation listener detects this URL and:
- * 1. Extracts the token from the URL
- * 2. Stores it for future API calls
- * 3. Closes the tab
+ * Where the extension's token arrives. The extension's webNavigation listener
+ * picks the token up from this URL (accepting it only with a `state` it
+ * issued), stores it, closes the tab, and makes any save it was waiting on.
+ * The page itself only says what happened: `title` is the article a save
+ * already made on the way here; without it the extension was just connected
+ * (/extension/connect) and makes the save itself.
  *
- * URL format: /extension/callback?status=success&token=...&title=...&state=...
+ * URL format: /extension/callback?status=success&token=...&state=...[&title=...]
  *            /extension/callback?status=error&error=...
  */
 
@@ -32,8 +33,10 @@ export default async function ExtensionCallbackPage({ searchParams }: PageProps)
         {isSuccess ? (
           <>
             <div className="text-success mb-4 text-5xl">✓</div>
-            <h1 className="ui-text-xl text-body mb-2 font-semibold">Article Saved!</h1>
-            {title && <p className="text-muted mb-4">{title}</p>}
+            <h1 className="ui-text-xl text-body mb-2 font-semibold">
+              {title ? "Article Saved!" : "Extension Connected"}
+            </h1>
+            <p className="text-muted mb-4">{title || "The extension is saving your page."}</p>
             <p className="ui-text-sm text-faint">
               This tab will close automatically.
               <br />

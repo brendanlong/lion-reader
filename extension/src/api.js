@@ -2,13 +2,13 @@
  * Lion Reader API calls shared by the popup and the background worker.
  */
 
-import { createWebAuthUrl, getApiCredentials, hasServerPermission } from "./constants.js";
+import { createConnectUrl, getApiCredentials, hasServerPermission } from "./constants.js";
 
 /**
  * Errors the server returns when saving a Google Doc needs the user to sign in
- * with Google or grant Docs access. The web auth flow walks them through it.
- * NEEDS_GOOGLE_SIGNIN and NEEDS_GOOGLE_REAUTH come back as 401s, so they must be
- * matched before a 401 is treated as an expired API token.
+ * with Google or grant Docs access. The server's /save page walks them through
+ * it. NEEDS_GOOGLE_SIGNIN and NEEDS_GOOGLE_REAUTH come back as 401s, so they
+ * must be matched before a 401 is treated as an expired API token.
  */
 const GOOGLE_PERMISSION_ERRORS = new Set([
   "NEEDS_DOCS_PERMISSION",
@@ -17,19 +17,19 @@ const GOOGLE_PERMISSION_ERRORS = new Set([
 ]);
 
 /**
- * Whether a saveArticle error means the save has to go through the web auth
- * flow (which saves the article itself once auth is sorted out).
+ * Open the server's connect page for a new token. The background worker
+ * picks the token up from the callback page and then makes `pendingSave`.
  */
-function needsWebAuthFlow(err) {
-  return err.message === "TOKEN_EXPIRED" || GOOGLE_PERMISSION_ERRORS.has(err.message);
+async function openConnectPage(serverUrl, pendingSave) {
+  await chrome.tabs.create({ url: await createConnectUrl(serverUrl, pendingSave) });
 }
 
 /**
- * Open the web auth flow, which saves the article and gets a new token. The
- * background worker picks the token up from the callback page.
+ * Open the server's /save page for `url`, which asks for Google permission
+ * and then saves it with the signed-in session.
  */
-async function openWebAuthFlow(serverUrl, url, title) {
-  await chrome.tabs.create({ url: await createWebAuthUrl(serverUrl, url, title) });
+async function openSavePage(serverUrl, url) {
+  await chrome.tabs.create({ url: `${serverUrl}/save?url=${encodeURIComponent(url)}` });
 }
 
 /**
@@ -73,10 +73,11 @@ async function saveArticle(serverUrl, url, title, token) {
 /**
  * Save `url` to the configured server with the stored token. Returns the saved
  * article, or null if it handed off instead: to the options page when the
- * server's host permission is missing, or to the web auth flow when there is
- * no token, it has expired, or Google permission is needed.
+ * server's host permission is missing, to the connect page when there is no
+ * token or it has expired (the save is retried from `tabId` once connected),
+ * or to the /save page when Google permission is needed.
  */
-export async function saveOrSignIn(url, title) {
+export async function saveOrSignIn(url, title, tabId) {
   const { serverUrl, token } = await getApiCredentials();
   if (!(await hasServerPermission(serverUrl))) {
     await chrome.runtime.openOptionsPage();
@@ -84,15 +85,19 @@ export async function saveOrSignIn(url, title) {
   }
 
   if (!token) {
-    await openWebAuthFlow(serverUrl, url, title);
+    await openConnectPage(serverUrl, { url, title, tabId });
     return null;
   }
 
   try {
     return await saveArticle(serverUrl, url, title, token);
   } catch (err) {
-    if (needsWebAuthFlow(err)) {
-      await openWebAuthFlow(serverUrl, url, title);
+    if (err.message === "TOKEN_EXPIRED") {
+      await openConnectPage(serverUrl, { url, title, tabId });
+      return null;
+    }
+    if (GOOGLE_PERMISSION_ERRORS.has(err.message)) {
+      await openSavePage(serverUrl, url);
       return null;
     }
     throw err;

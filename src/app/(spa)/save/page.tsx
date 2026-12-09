@@ -18,6 +18,7 @@ import { useSearchParams } from "next/navigation";
 import { trpc } from "@/lib/trpc/client";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
+import { PageLink } from "@/components/ui/page-link";
 import { SpinnerIcon, CheckIcon, LockIcon, CloseIcon } from "@/components/ui/icons";
 import { isEbookFile } from "@/lib/upload-file-types";
 import { deleteSharedFile, getSharedFile, type SharedFileRecord } from "@/lib/share-store";
@@ -225,14 +226,17 @@ function SaveContent() {
   // Keep showing a spinner rather than flashing the error card.
   const isFeedRedirect = activeMutation.error?.message === "URL_IS_FEED";
 
-  // Check if error is an auth error (session expired, revoked, etc.)
-  const isAuthError = activeMutation.error?.data?.code === "UNAUTHORIZED";
-
   // Check if error is a Google Docs permission error
   const errorMessage = activeMutation.error?.message || "";
   const needsDocsPermission = errorMessage === "NEEDS_DOCS_PERMISSION";
   const needsGoogleSignin = errorMessage === "NEEDS_GOOGLE_SIGNIN";
   const needsGoogleReauth = errorMessage === "NEEDS_GOOGLE_REAUTH";
+
+  // Check if error is an auth error (session expired, revoked, etc.). The
+  // Google sign-in and reauth errors are UNAUTHORIZED too, but are about the
+  // Google account, not our session.
+  const isAuthError =
+    activeMutation.error?.data?.code === "UNAUTHORIZED" && !needsGoogleSignin && !needsGoogleReauth;
 
   // Handle sign in - redirects to login (a stale httpOnly session cookie is inert
   // and is overwritten on the next login)
@@ -329,8 +333,31 @@ function SaveContent() {
                 </Button>
               </div>
             </>
+          ) : /* No Google account linked: requesting Docs access needs one */
+          needsGoogleSignin ? (
+            <>
+              <div className="flex justify-center">
+                <LockIcon className="text-info h-8 w-8" />
+              </div>
+              <Alert variant="error" className="mt-4 text-left">
+                This is a private Google Doc. To save it, link your Google account under{" "}
+                <PageLink href="/settings/security" className="font-medium underline">
+                  Settings → Security
+                </PageLink>
+                , then try again.
+              </Alert>
+              <p className="ui-text-xs text-muted mt-2 truncate">{urlToSave}</p>
+              <div className="mt-4 flex gap-2">
+                <Button variant="secondary" className="flex-1" onClick={handleClose}>
+                  Close
+                </Button>
+                <Button variant="primary" className="flex-1" onClick={handleRetry}>
+                  Try Again
+                </Button>
+              </div>
+            </>
           ) : /* Google Docs Permission Required */
-          needsDocsPermission || needsGoogleSignin || needsGoogleReauth ? (
+          needsDocsPermission || needsGoogleReauth ? (
             <>
               <div className="flex justify-center">
                 <LockIcon className="text-info h-8 w-8" />
@@ -338,9 +365,7 @@ function SaveContent() {
               <Alert variant="error" className="mt-4 text-left">
                 {needsDocsPermission
                   ? "This is a private Google Doc. You need to grant permission to access your Google Docs."
-                  : needsGoogleReauth
-                    ? "Your Google account session has expired. Please reconnect to access private Google Docs."
-                    : "This is a private Google Doc. You need to sign in with Google to save it."}
+                  : "Your Google account session has expired. Please reconnect to access private Google Docs."}
               </Alert>
               <p className="ui-text-xs text-muted mt-2 truncate">{urlToSave}</p>
               <div className="mt-4 flex gap-2">
@@ -357,9 +382,7 @@ function SaveContent() {
                     ? "Redirecting..."
                     : needsDocsPermission
                       ? "Grant Permission"
-                      : needsGoogleReauth
-                        ? "Reconnect Google"
-                        : "Sign in with Google"}
+                      : "Reconnect Google"}
                 </Button>
               </div>
               {requestGoogleDocsAccessMutation.isError && (

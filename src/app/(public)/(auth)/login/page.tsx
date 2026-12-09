@@ -8,7 +8,8 @@
  * reads request state out of the top-level component — URL params are read in
  * `LoginAlerts` (inside its own Suspense boundary, so only the alerts are
  * deferred to the client) or at submit time from `window.location`, and the
- * signup config is a plain client-side query in `SignupPrompt`.
+ * signup config is a plain client-side query in `SignupPrompt`, whose link
+ * carries `?redirect=` on to /register from behind its own Suspense boundary.
  */
 
 "use client";
@@ -23,7 +24,7 @@ import { Alert } from "@/components/ui/alert";
 import { PageLink } from "@/components/ui/page-link";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { AuthFooter } from "@/components/auth/AuthFooter";
-import { safeRedirectPath } from "@/lib/safe-redirect";
+import { safeRedirectPath, withRedirectParam } from "@/lib/safe-redirect";
 import {
   subscribeToOAuthCompletion,
   checkOAuthOnVisibilityChange,
@@ -92,7 +93,12 @@ function LoginAlerts() {
  * fetches if hydration is missing. Never a suspense query — that would try to
  * fetch over HTTP during the build-time prerender.
  */
-function SignupPrompt() {
+function SignupPromptWithRedirect() {
+  const searchParams = useSearchParams();
+  return <SignupPrompt redirect={searchParams.get("redirect")} />;
+}
+
+function SignupPrompt({ redirect }: { redirect: string | null }) {
   const { data: signupConfig } = trpc.auth.signupConfig.useQuery(
     undefined,
     STATIC_CONFIG_QUERY_OPTIONS
@@ -105,7 +111,10 @@ function SignupPrompt() {
   return (
     <p className="ui-text-sm text-muted mt-6 text-center">
       Don&apos;t have an account?{" "}
-      <PageLink href="/register" className="text-body font-medium hover:underline">
+      <PageLink
+        href={withRedirectParam("/register", redirect)}
+        className="text-body font-medium hover:underline"
+      >
         Create one
       </PageLink>
     </p>
@@ -280,7 +289,9 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      <SignupPrompt />
+      <Suspense fallback={<SignupPrompt redirect={null} />}>
+        <SignupPromptWithRedirect />
+      </Suspense>
 
       <AuthFooter />
     </div>

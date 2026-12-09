@@ -15,8 +15,9 @@ import SavePage from "@/app/(spa)/save/page";
 import { renderWithTrpc, type ProcedureHandlers } from "../../../utils/component-test-helpers";
 import { createCounts } from "../../../utils/cache-test-helpers";
 
+const search = vi.hoisted(() => ({ params: "type=file&shared=true" }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("type=file&shared=true"),
+  useSearchParams: () => new URLSearchParams(search.params),
 }));
 
 /**
@@ -131,5 +132,45 @@ describe("SavePage shared files", () => {
       expect(redirect).toBe("/save?type=file");
       expect(deleteRecord).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("SavePage Google Docs", () => {
+  beforeEach(() => {
+    search.params = `url=${encodeURIComponent("https://docs.google.com/document/d/x/edit")}`;
+  });
+  afterEach(() => {
+    search.params = "type=file&shared=true";
+  });
+
+  // Both come back UNAUTHORIZED, which must not read as our session expiring:
+  // the browser extension sends a signed-in user here for exactly these.
+  function renderFailingWith(code: string) {
+    renderWithTrpc(<SavePage />, {
+      handlers: {
+        "saved.save": () => {
+          const error = new TRPCClientError<never>(code);
+          Object.assign(error, { data: { code: "UNAUTHORIZED", httpStatus: 401 } });
+          throw error;
+        },
+      },
+    });
+  }
+
+  it("sends a user with no linked Google account to link one", async () => {
+    renderFailingWith("NEEDS_GOOGLE_SIGNIN");
+
+    const link = await screen.findByRole("link", { name: "Settings → Security" });
+    expect(link).toHaveAttribute("href", "/settings/security");
+    // Requesting Docs access refuses an account with no Google link.
+    expect(screen.queryByRole("button", { name: /Google/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your session has expired/)).not.toBeInTheDocument();
+  });
+
+  it("offers to reconnect Google for NEEDS_GOOGLE_REAUTH", async () => {
+    renderFailingWith("NEEDS_GOOGLE_REAUTH");
+
+    expect(await screen.findByRole("button", { name: "Reconnect Google" })).toBeInTheDocument();
+    expect(screen.queryByText(/Your session has expired/)).not.toBeInTheDocument();
   });
 });

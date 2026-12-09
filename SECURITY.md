@@ -247,6 +247,12 @@ fetches user-influenced URLs and must never be usable to reach internal services
   token only to the origin that issued it** (`extension/src/constants.js`, #1771):
   otherwise a link with an attacker's token, or a server-URL change, would send
   the user's saves to someone else.
+- **The extension's token is minted only by the Connect button on
+  `/extension/connect`** (a tRPC mutation: a POST, which no cross-site page can
+  send with the `SameSite=Lax` session cookie), **never on loading a page**: any
+  site can link a signed-in user to one, cookie included (#2210). The one
+  exception is `/extension/save`, which extension versions before 1.1.0 use:
+  it still saves and mints on a GET.
 
 ## 9. Webhooks & admin
 
