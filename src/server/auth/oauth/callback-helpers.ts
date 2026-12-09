@@ -116,11 +116,9 @@ export async function handleOAuthCallback(
     const { flow } = pending;
 
     // Bind the callback to the browser that started the flow (login CSRF, #1263).
-    // Checked after reading the state, which is where the one exempt flow is recorded
-    // (`OAuthFlow`), but before consuming it, so a request without the cookie can't
-    // burn the owner's state, and before any token request.
-    const browserBound = flow.kind !== "reauthorize" || flow.browserBound;
-    if (browserBound && !oauthStateCookieMatches(readOAuthStateCookie(request), state)) {
+    // Checked before consuming the state, so a request without the cookie can't burn
+    // the owner's state, and before any token request.
+    if (!oauthStateCookieMatches(readOAuthStateCookie(request), state)) {
       return loginError("invalid_state");
     }
 
