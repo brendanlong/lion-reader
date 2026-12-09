@@ -26,6 +26,10 @@ export function sanitizeEntryHtml(html: string): SanitizeOutput;
  */
 export function sanitizeEntryHtmlAsync(html: string): Promise<SanitizeOutput>;
 
+/** The largest input `sanitizeEntryHtml` accepts, in bytes; anything bigger fails closed. */
+export const MAX_INPUT_BYTES: number;
+
+
 /**
  * The canonical hostnames every surviving embed src is rewritten to. The
  * CSP (`src/server/http/csp.ts`) double-enforces this list in `frame-src`,

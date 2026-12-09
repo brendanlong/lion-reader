@@ -56,6 +56,11 @@ impl Task for SanitizeJob {
     }
 }
 
+/// The largest input `sanitizeEntryHtml` accepts, in bytes; anything bigger
+/// fails closed.
+#[napi]
+pub const MAX_INPUT_BYTES: u32 = core::limits::MAX_INPUT_BYTES as u32;
+
 /// Async form of `sanitizeEntryHtml`: runs on the libuv thread pool so large
 /// bodies never block the event loop.
 #[napi(ts_return_type = "Promise<SanitizeOutput>")]

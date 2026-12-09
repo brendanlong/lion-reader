@@ -6,7 +6,7 @@
 //! whose character is encoded in the class name (`mjx-c1D465` → U+1D465 `𝑥`).
 //! The sanitizer drops `<mjx-*>` and `<style>`, so without this transform the
 //! math vanishes. MathML is on the allow-list and renders natively, so the
-//! CHTML tree is rewritten to MathML before sanitization. When the container
+//! CHTML tree is rewritten to MathML, which is then sanitized. When the container
 //! carries MathJax's assistive MathML (`<mjx-assistive-mml>`), that exact
 //! MathML is used verbatim — it is the ground truth the CHTML was rendered
 //! from. Otherwise the tree is reconstructed structurally from the semantic
@@ -14,8 +14,9 @@
 //! unrecognized wrappers are unwrapped (lossy but readable) and reported via
 //! `warnings` so MathJax layout drift is noticed.
 //!
-//! Only the located `<mjx-container>` substrings are parsed into a DOM
-//! (issue #1054); everything outside them is spliced through verbatim.
+//! The allow-list pass (`sanitize.rs`) collects each `<mjx-container>` as it
+//! streams past and hands it to [`convert_container`]; only that container is
+//! parsed into a DOM (issue #1054), and the MathML goes back through the pass.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -24,8 +25,7 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Node};
 
 use crate::limits::{exceeds_max_depth, MAX_DOM_DEPTH};
-use crate::scanner::{find_top_level_ranges, Recovery};
-use crate::serialize::{serialize_mnodes, serialize_subtree, MNode};
+use crate::sanitize::escape_into;
 
 const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
@@ -513,84 +513,37 @@ fn convert_container_element(container: ElementRef, ctx: &mut ConvertContext) ->
     out
 }
 
-/// The first `mjx-container` element in a parsed fragment.
-fn find_container(fragment: &Html) -> Option<ElementRef<'_>> {
-    fragment
+/// Convert one `<mjx-container>`'s markup to MathML: empty when it holds no
+/// math, and only its text when it nests deeper than [`MAX_DOM_DEPTH`]
+/// (conversion recurses per level; see `limits.rs`). Unrecognized `mjx-*` wrappers are reported in
+/// `warnings`.
+pub(crate) fn convert_container(html: &str, warnings: &mut Vec<String>) -> String {
+    let fragment = Html::parse_fragment(html);
+    if exceeds_max_depth(&fragment) {
+        warnings.push(format!(
+            "Kept only the text of a MathJax container nested deeper than {MAX_DOM_DEPTH}"
+        ));
+        let mut text = String::new();
+        for node in fragment.tree.root().descendants() {
+            if let Some(t) = node.value().as_text() {
+                escape_into(t, false, &mut text);
+            }
+        }
+        return text;
+    }
+    let container = fragment
         .tree
         .root()
         .descendants()
         .filter_map(ElementRef::wrap)
-        .find(|el| el.value().name() == "mjx-container")
-}
-
-/// Convert any `<mjx-container>` blocks in `html` to presentation MathML.
-/// Returns None when the input is unchanged (no CHTML present — the common
-/// case, a cheap substring check). Unrecognized `mjx-*` wrapper names are
-/// appended to `warnings`.
-pub fn convert_mathjax_chtml(html: &str, warnings: &mut Vec<String>) -> Option<String> {
-    if !html.contains("<mjx-container") {
-        return None;
-    }
-    let ranges = find_top_level_ranges(
-        html,
-        "mjx-container",
-        &["mjx-math", "mjx-assistive-mml"],
-        true,
-        Recovery::AtLastInnerClose,
-    );
-    if ranges.is_empty() {
-        return None;
-    }
-
+        .find(|el| el.value().name() == "mjx-container");
+    let Some(container) = container else {
+        return String::new();
+    };
     let mut ctx = ConvertContext {
         unknown_tags: BTreeSet::new(),
     };
-    let mut result = String::with_capacity(html.len());
-    let mut cursor = 0usize;
-    let mut converted = false;
-    let mut too_deep = 0usize;
-
-    for range in &ranges {
-        let substring = &html[range.start..range.end];
-        let fragment = Html::parse_fragment(substring);
-        // Conversion recurses per nesting level, so a container deeper than
-        // MAX_DOM_DEPTH is spliced through verbatim un-walked (see limits.rs)
-        // — the same degradation an unparseable range gets below. The
-        // sanitize pass still runs over it, stripping the mjx-* markup.
-        if exceeds_max_depth(&fragment) {
-            too_deep += 1;
-            continue;
-        }
-        // The located range must actually parse to a container (the scanner
-        // is not a tree builder); otherwise splice it through verbatim.
-        let Some(container) = find_container(&fragment) else {
-            continue;
-        };
-        result.push_str(&html[cursor..range.start]);
-        result.push_str(&convert_container_element(container, &mut ctx));
-        // An unclosed container absorbed real article content: everything
-        // past the last explicit math close is spliced back verbatim (its
-        // residual mjx-* markup, if any, is stripped by the sanitize pass).
-        if range.recover_from < range.end {
-            result.push_str(&html[range.recover_from..range.end]);
-        }
-        cursor = range.end;
-        converted = true;
-    }
-
-    // Reported even when nothing converted (the early return below still
-    // leaves this on the caller's list).
-    if too_deep > 0 {
-        warnings.push(format!(
-            "Passed through {too_deep} MathJax container(s) nested deeper than {MAX_DOM_DEPTH}"
-        ));
-    }
-
-    if !converted {
-        return None;
-    }
-    result.push_str(&html[cursor..]);
-
+    let mathml = convert_container_element(container, &mut ctx);
     if !ctx.unknown_tags.is_empty() {
         let tags: Vec<&str> = ctx.unknown_tags.iter().map(String::as_str).collect();
         warnings.push(format!(
@@ -598,23 +551,143 @@ pub fn convert_mathjax_chtml(html: &str, warnings: &mut Vec<String>) -> Option<S
             tags.join(", ")
         ));
     }
-    Some(result)
+    mathml
+}
+
+/// A minimal owned tree for building MathML output (the TS code built
+/// domhandler `Element`s and serialized them; we build these instead).
+pub(crate) enum MNode {
+    Elem {
+        name: &'static str,
+        attrs: Vec<(String, String)>,
+        children: Vec<MNode>,
+    },
+    Text(String),
+}
+
+impl MNode {
+    pub(crate) fn elem(name: &'static str, children: Vec<MNode>) -> MNode {
+        MNode::Elem {
+            name,
+            attrs: Vec::new(),
+            children,
+        }
+    }
+
+    pub(crate) fn elem_with_attrs(
+        name: &'static str,
+        attrs: Vec<(String, String)>,
+        children: Vec<MNode>,
+    ) -> MNode {
+        MNode::Elem {
+            name,
+            attrs,
+            children,
+        }
+    }
+}
+
+/// Serialize built MathML nodes (HTML style: no self-closing tags, so
+/// `<mspace></mspace>` etc.).
+fn serialize_mnodes(nodes: &[MNode], out: &mut String) {
+    for node in nodes {
+        match node {
+            MNode::Text(t) => escape_into(t, false, out),
+            MNode::Elem {
+                name,
+                attrs,
+                children,
+            } => {
+                out.push('<');
+                out.push_str(name);
+                for (k, v) in attrs {
+                    out.push(' ');
+                    out.push_str(k);
+                    out.push_str("=\"");
+                    escape_into(v, true, out);
+                    out.push('"');
+                }
+                out.push('>');
+                serialize_mnodes(children, out);
+                out.push_str("</");
+                out.push_str(name);
+                out.push('>');
+            }
+        }
+    }
+}
+
+/// The serialized name of an attribute, including its namespace prefix when
+/// present (`xlink:href`).
+fn attr_display_name(name: &html5ever::QualName) -> String {
+    match &name.prefix {
+        Some(prefix) => format!("{}:{}", prefix, name.local),
+        None => name.local.to_string(),
+    }
+}
+
+/// Serialize a parsed element subtree (elements and text only) for MathJax's
+/// assistive MathML, which then goes through the allow-list pass like any
+/// markup. `mjx-*` elements are unwrapped, so the output never holds another
+/// container for the pass to collect. `extra_attrs` are added if absent.
+fn serialize_subtree(el: ElementRef, extra_attrs: &[(&str, &str)], out: &mut String) {
+    let value = el.value();
+    if value.name().starts_with("mjx-") {
+        for child in el.children() {
+            if let Some(child_el) = ElementRef::wrap(child) {
+                serialize_subtree(child_el, &[], out);
+            } else if let Some(text) = child.value().as_text() {
+                escape_into(text, false, out);
+            }
+        }
+        return;
+    }
+    out.push('<');
+    out.push_str(value.name());
+    let mut seen: Vec<String> = Vec::new();
+    for (name, attr_value) in value.attrs.iter() {
+        let display = attr_display_name(name);
+        out.push(' ');
+        out.push_str(&display);
+        out.push_str("=\"");
+        escape_into(attr_value, true, out);
+        out.push('"');
+        seen.push(display);
+    }
+    for (name, attr_value) in extra_attrs {
+        if !seen.iter().any(|s| s == name) {
+            out.push(' ');
+            out.push_str(name);
+            out.push_str("=\"");
+            escape_into(attr_value, true, out);
+            out.push('"');
+        }
+    }
+    out.push('>');
+    for child in el.children() {
+        if let Some(child_el) = ElementRef::wrap(child) {
+            serialize_subtree(child_el, &[], out);
+        } else if let Some(text) = child.value().as_text() {
+            escape_into(text, false, out);
+        }
+    }
+    out.push_str("</");
+    out.push_str(value.name());
+    out.push('>');
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn convert(html: &str) -> String {
-        let mut warnings = Vec::new();
-        convert_mathjax_chtml(html, &mut warnings).unwrap_or_else(|| html.to_string())
+    /// Through the whole pipeline: containers are found by the allow-list
+    /// pass, and the MathML goes back through it.
+    fn convert_with(html: &str, warnings: &mut Vec<String>) -> String {
+        crate::sanitize_entry_html(html, warnings).unwrap()
     }
 
-    #[test]
-    fn no_op_without_containers() {
-        let html = "<p>no math here</p>";
-        let mut warnings = Vec::new();
-        assert!(convert_mathjax_chtml(html, &mut warnings).is_none());
+    fn convert(html: &str) -> String {
+        convert_with(html, &mut Vec::new())
     }
 
     #[test]
@@ -696,7 +769,7 @@ mod tests {
     fn unknown_wrapper_unwrapped_and_reported() {
         let html = r#"<mjx-container><mjx-math><mjx-future><mjx-mi><mjx-c class="mjx-c31"></mjx-c></mjx-mi></mjx-future></mjx-math></mjx-container>"#;
         let mut warnings = Vec::new();
-        let out = convert_mathjax_chtml(html, &mut warnings).unwrap();
+        let out = convert_with(html, &mut warnings);
         assert_eq!(
             out,
             format!(r#"<math xmlns="{MATHML_NS}"><mi>1</mi></math>"#)
@@ -707,9 +780,22 @@ mod tests {
 
     #[test]
     fn container_only_in_comment_is_untouched() {
-        let html = "<!-- <mjx-container> --><p>hi</p>";
-        let mut warnings = Vec::new();
-        assert!(convert_mathjax_chtml(html, &mut warnings).is_none());
+        assert_eq!(convert("<!-- <mjx-container> --><p>hi</p>"), "<p>hi</p>");
+    }
+
+    #[test]
+    fn a_container_after_any_comment_end_converts() {
+        // Comments end where the tokenizer ends them, `<!-->` and `--!>`
+        // included (#2442).
+        for comment in ["<!-->", "<!--->", "<!-- a --!>"] {
+            let html = format!(
+                r#"{comment}<p>x</p><mjx-container><mjx-math><mjx-mn><mjx-c class="mjx-c31"></mjx-c></mjx-mn></mjx-math></mjx-container>"#
+            );
+            assert_eq!(
+                convert(&html),
+                format!(r#"<p>x</p><math xmlns="{MATHML_NS}"><mn>1</mn></math>"#)
+            );
+        }
     }
 
     #[test]
@@ -723,20 +809,19 @@ mod tests {
     }
 
     #[test]
-    fn container_nested_past_the_depth_limit_is_passed_through() {
+    fn container_nested_past_the_depth_limit_is_dropped() {
         // Conversion recurses per level; this depth would overflow the stack
-        // and kill the process. The container must instead be spliced through
-        // verbatim, exactly as an unparseable range is.
+        // and kill the process. Only that container degrades, to its text.
         let html = format!(
             "<p>before</p><mjx-container><mjx-math>{}<mjx-mi><mjx-c class=\"mjx-c31\"></mjx-c></mjx-mi>{}</mjx-math></mjx-container><p>after</p>",
             "<mjx-mrow>".repeat(20_000),
             "</mjx-mrow>".repeat(20_000)
         );
         let mut warnings = Vec::new();
-        let out = convert_mathjax_chtml(&html, &mut warnings);
-        // Nothing converted, so the pass reports "unchanged" and the raw
-        // markup reaches the sanitize pass, which strips the mjx-* tags.
-        assert!(out.is_none(), "{out:?}");
+        assert_eq!(
+            convert_with(&html, &mut warnings),
+            "<p>before</p><p>after</p>"
+        );
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("nested deeper"), "{warnings:?}");
     }
@@ -753,16 +838,9 @@ mod tests {
             "<mjx-container><mjx-math>{deep}</mjx-math></mjx-container><mjx-container><mjx-math><mjx-mn><mjx-c class=\"mjx-c31\"></mjx-c></mjx-mn></mjx-math></mjx-container>"
         );
         let mut warnings = Vec::new();
-        let out = convert_mathjax_chtml(&html, &mut warnings).expect("second container converts");
-        let expected = format!(r#"<math xmlns="{MATHML_NS}"><mn>1</mn></math>"#);
-        assert!(
-            out.ends_with(&expected),
-            "tail: {}",
-            &out[out.len() - expected.len().min(out.len())..]
-        );
-        assert!(
-            out.starts_with("<mjx-container>"),
-            "deep container must survive verbatim"
+        assert_eq!(
+            convert_with(&html, &mut warnings),
+            format!(r#"<math xmlns="{MATHML_NS}"><mn>1</mn></math>"#)
         );
         assert_eq!(warnings.len(), 1, "{warnings:?}");
     }

@@ -1,1061 +1,1173 @@
-//! The main HTML allow-list pass, running on lol_html (streaming, no tree).
+//! The allow-list pass: html5ever's tokenizer reads the input, and every kept
+//! tag, attribute and text run is written from the parsed values. No input
+//! bytes pass through. Safety rests on three properties of the output, none of
+//! which depend on our model of the input being right:
 //!
-//! Semantics follow sanitize-html:
-//! - Tags not on the allow-list are unwrapped (children kept), except the
-//!   "non-text" tags (`script`/`style`/`textarea`/`option`) whose content is
-//!   dropped with them.
-//! - Attributes are allow-listed globally (`class`/`id`/`title`/`dir`/
-//!   `lang`/`role`, `data-*`, `aria-*`, the MathML presentation set) plus
-//!   per-tag additions. `role`/`aria-*` are inert ARIA hooks kept for
-//!   assistive tech (e.g. `role="doc-noteref"` on footnotes).
-//!   `class` keeps only the allow-listed names (classes.rs).
-//! - URL-carrying attributes are scheme-checked (http/https/mailto/tel;
-//!   `data:image/*` additionally for img/source), on the entity-decoded value.
-//!   Protocol-relative and relative URLs pass. `data:` is accepted only when
-//!   its MIME type is `image/*` (so `data:text/html` never reaches an image
-//!   sink); `data:image/svg+xml` is allowed because an SVG in an image context
-//!   is passive (see `is_image_url_allowed`).
-//! - Comments and doctypes are removed.
-//! - The tag allow-list applies to end tags too, in a second byte pass over the
-//!   rewriter's output — see `drop_disallowed_end_tags`, which is the only place
-//!   here that deletes bytes lol_html already tokenized.
-//! - Transforms: links lose any source `target`/`rel`, and external ones get
-//!   `target="_blank" rel="noopener noreferrer"`; images get
-//!   `loading="lazy"`; iframes survive only as normalized allow-listed embeds
-//!   with a forced sandbox; `input` survives only as an inert,
-//!   attribute-stripped task-list checkbox.
+//! 1. **It tokenizes exactly as written, in any tree state.** The only `<` are
+//!    our own tags: text escapes `& < >` and attribute values `& " < >`, and
+//!    attribute names are allow-listed plain names. We never write comments,
+//!    CDATA, doctypes or raw-text content, and the only raw-text elements we
+//!    write are an empty embed `<iframe></iframe>` and SVG `<title>` holding
+//!    escaped text, so any raw-text state ends at our own end tag.
+//! 2. **Every element and attribute is safe in every namespace** a browser
+//!    could put it in (`allowlist.rs`): URL attributes are checked on every
+//!    element that carries them, and `name` is namespaced like `id`.
+//! 3. **Memory is O(depth + largest token + largest MathJax container):**
+//!    the stack is capped at [`MAX_DOM_DEPTH`] (plus at most three implied
+//!    table elements), and deeper elements are unwrapped. Nothing is ever
+//!    refused.
 //!
-//! Unlike sanitize-html, lol_html does not re-serialize untouched markup:
-//! kept text and attribute values pass through byte-identical, and the
-//! tokenizer is HTML5-spec-conformant (the same tokenization a browser
-//! does), which removes the parser-differential class of bypasses.
+//! Our stack of emitted elements follows the tree builder's nesting rules for
+//! the allow-listed elements (`nesting.rs`), so the output is well-formed: a
+//! browser builds exactly the tree the stack describes. That is for fidelity
+//! and idempotence, not safety. Getting it wrong costs rendering, never safety.
+//!
+//! MathJax CHTML (`<mjx-container>`) is collected as the tokens arrive,
+//! converted to MathML (`mathjax.rs`) and fed back into the tokenizer in its
+//! place, so it goes through the same allow-list as everything else.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::LazyLock;
 
-use lol_html::html_content::{ContentType, Element, TextChunk, TextType};
-use lol_html::{doc_comments, doc_text, doctype, element, HtmlRewriter, Settings};
+use html5ever::tendril::StrTendril;
+use html5ever::tokenizer::states::RawKind;
+use html5ever::tokenizer::{
+    BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
+use html5ever::{Attribute, LocalName, TokenizerResult};
 
+use crate::allowlist::{
+    attr_allowed, canonical_align, is_href_allowed, url_schemes_for, ALLOWED_SVG_ATTRS,
+    ALLOWED_SVG_TAGS, DROP_WITH_CONTENT, GLOBAL_ATTRS, HTML_TAGS, IMAGE_SCHEMES, MATHML_ATTRS,
+    MATHML_TAGS,
+};
 use crate::classes::filter_classes;
 use crate::embeds::normalize_embed;
-use crate::idrefs::{prefix_fragment_href, prefix_id, prefix_id_list, ARIA_IDREF_ATTRS};
-use crate::scanner::{
-    find_byte, find_bytes, is_tag_ws, scan_to_tag_end, skip_raw_text, tag_name_end,
-    RAW_TEXT_ELEMENTS,
+use crate::idrefs::{
+    prefix_fragment_href, prefix_func_iris, prefix_id, prefix_id_list, ARIA_IDREF_ATTRS,
+    SVG_FUNC_IRI_ATTRS,
 };
-use crate::urls::{decode_attr, is_external_link, is_image_url_allowed, split_srcset};
+use crate::limits::MAX_DOM_DEPTH;
+use crate::mathjax::convert_container;
+use crate::nesting::{is_formatting, is_html_whitespace, reconstructs_before};
+use crate::urls::{is_external_link, is_image_url_allowed, split_srcset};
 
-/// Tags allowed in entry content (sanitize.ts ALLOWED_TAGS + MATHML_TAGS).
-const ALLOWED_TAGS: &[&str] = &[
-    // Sections & blocks
-    "p",
-    "div",
-    "span",
-    "section",
-    "article",
-    "header",
-    "footer",
-    "main",
-    "aside",
-    "nav",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "blockquote",
-    "pre",
-    "hr",
-    "br",
-    "figure",
-    "figcaption",
-    "details",
-    "summary",
-    "address",
-    // Inline text semantics
-    "a",
-    "b",
-    "strong",
-    "i",
-    "em",
-    "u",
-    "s",
-    "strike",
-    "del",
-    "ins",
-    "mark",
-    "small",
-    "sub",
-    "sup",
-    "abbr",
-    "cite",
-    "q",
-    "code",
-    "kbd",
-    "samp",
-    "var",
-    "time",
-    "wbr",
-    "bdi",
-    "bdo",
-    "ruby",
-    "rt",
-    "rp",
-    "dfn",
-    // Lists
-    "ul",
-    "ol",
-    "li",
-    "dl",
-    "dt",
-    "dd",
-    // Tables
-    "table",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "th",
-    "td",
-    "caption",
-    "colgroup",
-    "col",
-    // Media
-    "img",
-    "picture",
-    "source",
-    "audio",
-    "video",
-    "track",
-    // `input` is allowed ONLY as an inert GFM task-list checkbox (issue #1439):
-    // handle_input drops every attribute, keeps `checked`, and forces
-    // `type="checkbox" disabled`, so it can carry no name/value/form binding and
-    // no event handler. Any other input type is removed entirely.
-    "input",
-    // `iframe` is allowed ONLY for allow-listed media-embed providers (issue
-    // #922): handle_iframe validates the src against normalize_embed and
-    // rewrites it to the provider's canonical host with a forced sandbox;
-    // anything else is removed entirely.
-    "iframe",
-    // Presentation MathML (MathML Core renders natively). Excluded from the
-    // allow-list (and no `href`): `semantics` is unwrapped so its presentation
-    // child renders; `annotation`/`annotation-xml` are dropped with content
-    // (see DROP_WITH_CONTENT — raw-TeX-source leak + mXSS vector).
-    "math",
-    "mrow",
-    "mi",
-    "mo",
-    "mn",
-    "ms",
-    "mtext",
-    "mspace",
-    "msup",
-    "msub",
-    "msubsup",
-    "mfrac",
-    "msqrt",
-    "mroot",
-    "mover",
-    "munder",
-    "munderover",
-    "mmultiscripts",
-    "mprescripts",
-    "mtable",
-    "mtr",
-    "mtd",
-    "mlabeledtr",
-    "mpadded",
-    "mphantom",
-    "menclose",
-    "mstyle",
-    "merror",
-    "maction",
-];
-
-/// Disallowed tags whose content is dropped along with them, rather than
-/// unwrapped (children kept).
-///
-/// This is `sanitize-html`'s `nonTextTags` default (`script`/`style`/
-/// `textarea`/`option`) **plus every other element the HTML tokenizer treats
-/// as raw text / RCDATA / escapable-raw-text**. That second set is critical
-/// for XSS safety, not cosmetic: inside `<title>`/`<xmp>`/`<noembed>`/
-/// `<noframes>`/`<noscript>`/`<plaintext>` the tokenizer reads the contents
-/// as a single *text* run, so lol_html's `*` element handler never fires on
-/// any markup in there. If we merely unwrapped the element, lol_html would
-/// re-emit that text **verbatim** (it is a raw text chunk, not parsed
-/// content), and since it is no longer inside a rawtext element the browser
-/// re-parses it as live markup — e.g. `<title><img src=x onerror=alert(1)>`
-/// would round-trip to an executing `<img>`. Dropping the whole subtree
-/// closes that mutation-XSS path. (`iframe` is also a rawtext element but is
-/// allow-listed and handled separately in `handle_iframe`, so it never
-/// reaches here.)
-const DROP_WITH_CONTENT: &[&str] = &[
-    "script",
-    "style",
-    "textarea",
-    "option",
-    "title",
-    "xmp",
-    "noembed",
-    "noframes",
-    "noscript",
-    "plaintext",
-    // MathML annotations. `<semantics>` is unwrapped (its presentation-MathML
-    // child renders natively), but its annotations must be dropped WITH content,
-    // not unwrapped: `<annotation encoding="application/x-tex">` holds the raw
-    // LaTeX source (KaTeX/MathJax emit it), which unwrapping would spill into
-    // the page as visible text next to every equation; `<annotation-xml>` is an
-    // HTML integration point and a classic mXSS vector, so dropping it and its
-    // subtree is strictly safer than unwrapping (keeping children). Neither is
-    // used for visual rendering or screen-reader a11y — those use the
-    // presentation MathML we keep.
-    "annotation",
-    "annotation-xml",
-];
-
-/// Global attributes allowed on any element (`data-*` and `aria-*` handled
-/// separately). `role` and `aria-*` are ARIA hooks: inert (no script, no URL,
-/// no resource load), preserved byte-identically by lol_html, and required for
-/// assistive tech — e.g. LessWrong footnotes carry `role="doc-noteref"` /
-/// `"doc-endnotes"` / `"doc-endnote"` that screen readers announce as
-/// footnotes. Allowing them matches DOMPurify's default ARIA handling.
-const GLOBAL_ATTRS: &[&str] = &["class", "id", "title", "dir", "lang", "role"];
-
-/// MathML presentation attributes — allowed on every element, matching
-/// sanitize.ts's `allowedAttributes["*"]` (no `href`, no event handlers).
-const MATHML_ATTRS: &[&str] = &[
-    "displaystyle",
-    "scriptlevel",
-    "mathvariant",
-    "mathcolor",
-    "mathbackground",
-    "dir",
-    "display",
-    "linethickness",
-    "fence",
-    "separator",
-    "stretchy",
-    "symmetric",
-    "largeop",
-    "movablelimits",
-    "accent",
-    "accentunder",
-    "lspace",
-    "rspace",
-    "width",
-    "height",
-    "depth",
-    "voffset",
-    "open",
-    "close",
-    "separators",
-    "notation",
-    "columnalign",
-    "rowalign",
-    "columnspan",
-    "rowspan",
-    "columnlines",
-    "rowlines",
-    "subscriptshift",
-    "superscriptshift",
-];
-
-const SAFE_SCHEMES: &[&str] = &["http", "https", "mailto", "tel"];
-// img/source src (and srcset candidates): http/https + data URIs (feeds embed
-// base64 images). Deliberately NOT mailto/tel: they aren't image sources.
-// `data:` is MIME-gated to `image/*` by `is_image_url_allowed` (a
-// `data:text/html` image source would otherwise be a stored-HTML sink), which
-// still permits `data:image/svg+xml` since an SVG rendered as an image is
-// passive.
-const IMAGE_SCHEMES: &[&str] = &["http", "https", "data"];
-
-fn tag_allowed(tag: &str) -> bool {
-    ALLOWED_TAGS.contains(&tag)
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Ns {
+    Html,
+    Svg,
+    MathMl,
 }
 
-/// [`ALLOWED_TAGS`] bucketed by first letter, derived from that one list so
-/// there is still only one to edit. The end-tag pass tests a name for every `</`
-/// in the document, and scanning all ~90 entries each time was visible on
-/// `scripts/bench-sanitize.mts`; a bucket averages under ten.
-static ALLOWED_TAGS_BY_INITIAL: LazyLock<[Vec<&'static str>; 26]> = LazyLock::new(|| {
-    let mut buckets: [Vec<&'static str>; 26] = Default::default();
-    for tag in ALLOWED_TAGS {
-        // Every allow-listed name starts with an ASCII letter, so every one of
-        // them lands in a bucket — `tag_allowed_bytes_matches_tag_allowed`
-        // holds the two lookups to that.
-        if let Some(index) = bucket_index(tag.as_bytes()) {
-            buckets[index].push(tag);
+/// One element on our stack: either one we emitted, or one whose content we
+/// are dropping (`dropped`), which is always the top frame while it is open.
+pub(crate) struct Frame {
+    pub name: LocalName,
+    pub ns: Ns,
+    pub dropped: bool,
+    /// Cached tree-builder lookups (indices into the stack), each computed from
+    /// the parent when the frame is pushed so every query is O(1).
+    pub cache: ScopeCache,
+    /// For an HTML formatting element: the start tag we wrote, to reopen it
+    /// where the browser would reconstruct it.
+    pub start_tag: Option<Box<str>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ScopeCache {
+    pub special: Option<usize>,
+    pub scope_boundary: Option<usize>,
+    pub list_scope_boundary: Option<usize>,
+    pub html: Option<usize>,
+    pub table: Option<usize>,
+    pub p: Option<usize>,
+    pub li: Option<usize>,
+    pub dd_dt: Option<usize>,
+    pub heading: Option<usize>,
+    pub a: Option<usize>,
+    pub cell_or_caption: Option<usize>,
+}
+
+pub(crate) struct State {
+    pub out: String,
+    pub stack: Vec<Frame>,
+    /// Open frames by (namespace, name), so an end tag finds its element in O(1).
+    pub positions: HashMap<(Ns, LocalName), Vec<usize>, BuildHasherDefault<AtomHasher>>,
+    /// The previous input token was a `<pre>` start tag (browsers drop one
+    /// leading newline of its content).
+    pub input_after_pre: bool,
+    /// Nothing has been emitted since our last `<pre>` start tag (a serializer
+    /// writes an extra newline before content that starts with one).
+    pub output_pre_fresh: bool,
+    /// The browser's "list of active formatting elements", less the ones still
+    /// open: formatting elements closed implicitly, to reopen before the next
+    /// text or inline element (`None` is a cell/caption marker).
+    pub pending_formatting: Vec<FormattingSegment>,
+    /// Bytes reconstruction may still write (start and end tags): the input's
+    /// length plus room for short inputs. With the implied table elements and
+    /// end tags, which cost a constant per input token, output stays within
+    /// ~5× the input. Once spent, nothing more is tracked.
+    pub reconstruct_budget: usize,
+    /// Elements open inside the dropped region on top of the stack (capped at
+    /// [`MAX_DOM_DEPTH`]), so only an end tag that matches none of them can
+    /// end the region. `dropped_counts` makes the lookup O(1).
+    pub dropped_open: Vec<LocalName>,
+    pub dropped_counts: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
+    /// The same for elements unwrapped inside an SVG `<title>`/`<desc>`,
+    /// whose end tags would otherwise close the SVG around them.
+    pub unwrapped_open: Vec<LocalName>,
+    pub unwrapped_counts: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
+    /// The frame an end tag named, while `pop_through` pops down to it.
+    pub explicit_close: Option<usize>,
+    /// A `<table>` whose start tag waits for its first table part, and the
+    /// stack depth it will open at (`nesting.rs`, "foster parenting").
+    pub deferred_table: Option<(usize, Box<str>)>,
+    /// Whether pops come from an end tag or the end of input (which end a
+    /// deferred table) rather than an implied close (which carries it down).
+    pub closing_explicitly: bool,
+    /// The `<mjx-container>` being collected, if any.
+    pub mathjax: Option<MathJaxCapture>,
+    /// Converted MathML waiting to be fed back into the tokenizer.
+    pub injection: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+/// A MathJax container's markup, re-serialized from its tokens.
+pub(crate) struct MathJaxCapture {
+    html: String,
+    /// Whether the container's start tag was seen, and the open
+    /// `mjx-assistive-mml`s and `mjx-math`s (which may hold other elements:
+    /// MathML, and `<a>` for `\href`).
+    open: bool,
+    assistive: usize,
+    math: usize,
+    /// Where content an unclosed container absorbed starts in `html`.
+    recover_from: usize,
+}
+
+/// Atoms hash as their 64-bit packed value, so a multiply-mix is enough.
+#[derive(Default)]
+pub(crate) struct AtomHasher(u64);
+
+impl Hasher for AtomHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
         }
     }
-    buckets
-});
-
-/// The [`ALLOWED_TAGS_BY_INITIAL`] index for a raw tag name, or None when its
-/// first byte isn't an ASCII letter (so it can't be an allow-listed name).
-fn bucket_index(tag: &[u8]) -> Option<usize> {
-    let initial = tag.first()?.to_ascii_lowercase().wrapping_sub(b'a');
-    (initial < 26).then(|| usize::from(initial))
-}
-
-/// [`tag_allowed`] for a not-yet-lowercased raw name, so the end-tag walk can
-/// test a slice of the document instead of allocating a name per tag.
-fn tag_allowed_bytes(tag: &[u8]) -> bool {
-    bucket_index(tag).is_some_and(|index| {
-        ALLOWED_TAGS_BY_INITIAL[index]
-            .iter()
-            .any(|allowed| allowed.as_bytes().eq_ignore_ascii_case(tag))
-    })
-}
-
-/// The elements whose subtree is parsed as foreign content, where the tokenizer's
-/// rules change under it (see [`drop_disallowed_end_tags`]). `svg` reaches the
-/// end-tag pass only when SVG extraction degraded — `math` is the everyday one.
-const FOREIGN_ROOTS: &[&str] = &["svg", "math"];
-
-/// The entry of `names` matching the raw tag name `tag`, if any.
-fn matching_name<'n>(tag: &[u8], names: &[&'n str]) -> Option<&'n str> {
-    names
-        .iter()
-        .copied()
-        .find(|name| name.as_bytes().eq_ignore_ascii_case(tag))
-}
-
-fn attr_allowed(tag: &str, name: &str) -> bool {
-    if GLOBAL_ATTRS.contains(&name)
-        || MATHML_ATTRS.contains(&name)
-        || name.starts_with("data-")
-        || name.starts_with("aria-")
-    {
-        return true;
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
     }
-    match tag {
-        // `target`/`rel` are never kept from the source: external links get
-        // ours (see `handle_element`) and nothing else opens a new context, so
-        // no source value can hand a page `window.opener`.
-        "a" => matches!(name, "href" | "name"),
-        "img" => matches!(
-            name,
-            "src" | "srcset" | "sizes" | "alt" | "width" | "height" | "loading" | "decoding"
-        ),
-        "source" => matches!(name, "src" | "srcset" | "type" | "media" | "sizes"),
-        "video" => matches!(
-            name,
-            "src" | "poster" | "width" | "height" | "controls" | "loop" | "muted" | "preload"
-        ),
-        "audio" => matches!(name, "src" | "controls" | "loop" | "muted" | "preload"),
-        "track" => matches!(name, "src" | "kind" | "srclang" | "label" | "default"),
-        // `align` is how Markdown/GFM tables carry column alignment
-        // (`| :-: |`). Presentational only — no script or resource surface —
-        // and value-checked by `canonical_align`.
-        "th" => matches!(name, "colspan" | "rowspan" | "scope" | "headers" | "align"),
-        "td" => matches!(name, "colspan" | "rowspan" | "headers" | "align"),
-        "col" | "colgroup" => name == "span",
-        "time" => name == "datetime",
-        "math" => name == "xmlns",
+}
+
+struct Sink {
+    state: RefCell<State>,
+}
+
+/// Sanitize untrusted entry HTML. Never fails: pathological input is unwrapped
+/// past [`MAX_DOM_DEPTH`], never refused. `warnings` collects non-fatal
+/// diagnostics (MathJax drift) for the caller to log.
+pub fn sanitize(html: &str, warnings: &mut Vec<String>) -> String {
+    let sink = Sink {
+        state: RefCell::new(State {
+            out: String::with_capacity(html.len()),
+            stack: Vec::new(),
+            positions: HashMap::default(),
+            input_after_pre: false,
+            output_pre_fresh: false,
+            pending_formatting: Vec::new(),
+            reconstruct_budget: html.len() + 4096,
+            explicit_close: None,
+            dropped_open: Vec::new(),
+            dropped_counts: HashMap::default(),
+            unwrapped_open: Vec::new(),
+            unwrapped_counts: HashMap::default(),
+            deferred_table: None,
+            closing_explicitly: false,
+            mathjax: None,
+            injection: None,
+            warnings: Vec::new(),
+        }),
+    };
+    let mut sink = sink;
+    let mut input = StrTendril::from_slice(html);
+    loop {
+        let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
+        let queue = BufferQueue::default();
+        queue.push_back(input);
+        // `Script` is html5ever's `document.write` hook: the sink stops the
+        // tokenizer after a MathJax container so its MathML can go in front.
+        while let TokenizerResult::Script(()) = tokenizer.feed(&queue) {
+            let injection = tokenizer.sink.state.borrow_mut().injection.take();
+            if let Some(mathml) = injection.filter(|m| !m.is_empty()) {
+                queue.push_front(StrTendril::from(mathml));
+            }
+        }
+        tokenizer.end();
+        sink = tokenizer.sink;
+        // A container still open at the end of the input ends there. Its
+        // MathML goes to a fresh tokenizer: the input may have ended partway
+        // through a token, which would otherwise swallow it.
+        match sink.state.borrow_mut().finish_mathjax(true, "") {
+            Some(mathml) if !mathml.is_empty() => input = StrTendril::from(mathml),
+            _ => break,
+        }
+    }
+    let mut state = sink.state.into_inner();
+    state.closing_explicitly = true;
+    state.pop_through(0);
+    state.end_deferred_table();
+    warnings.append(&mut state.warnings);
+    state.out
+}
+
+impl TokenSink for Sink {
+    type Handle = ();
+
+    fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+        let mut state = self.state.borrow_mut();
+        if state.mathjax.is_some() {
+            return state.capture_mathjax(token);
+        }
+        match token {
+            Token::TagToken(tag) => {
+                state.input_after_pre = false;
+                match tag.kind {
+                    TagKind::StartTag => return state.start_tag(tag),
+                    TagKind::EndTag => state.end_tag(&tag.name),
+                }
+            }
+            Token::CharacterTokens(text) => {
+                let after_pre = std::mem::take(&mut state.input_after_pre);
+                let text = if after_pre {
+                    text.strip_prefix('\n').unwrap_or(&text)
+                } else {
+                    &text
+                };
+                if !text.is_empty() {
+                    state.text(text);
+                }
+            }
+            Token::CommentToken(_) | Token::DoctypeToken(_) | Token::NullCharacterToken => {
+                state.input_after_pre = false;
+            }
+            Token::EOFToken | Token::ParseError(_) => {}
+        }
+        TokenSinkResult::Continue
+    }
+
+    fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
+        self.state
+            .borrow()
+            .stack
+            .last()
+            .is_some_and(|f| f.ns != Ns::Html)
+    }
+}
+
+/// The parse context a start tag or text lands in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Context {
+    Html,
+    /// HTML parsing inside an SVG `<title>`/`<desc>`: we keep only text there.
+    TextOnly,
+    Foreign(Ns),
+}
+
+const RAW_TEXT: &[(&str, Option<RawKind>)] = &[
+    ("title", Some(RawKind::Rcdata)),
+    ("textarea", Some(RawKind::Rcdata)),
+    ("style", Some(RawKind::Rawtext)),
+    ("xmp", Some(RawKind::Rawtext)),
+    ("iframe", Some(RawKind::Rawtext)),
+    ("noembed", Some(RawKind::Rawtext)),
+    ("noframes", Some(RawKind::Rawtext)),
+    ("noscript", Some(RawKind::Rawtext)),
+    ("script", Some(RawKind::ScriptData)),
+    // PLAINTEXT runs to the end of the input.
+    ("plaintext", None),
+];
+
+fn raw_text_kind(name: &str) -> Option<Option<RawKind>> {
+    RAW_TEXT
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, kind)| *kind)
+}
+
+fn raw_text_result(kind: Option<RawKind>) -> TokenSinkResult<()> {
+    match kind {
+        Some(kind) => TokenSinkResult::RawData(kind),
+        None => TokenSinkResult::Plaintext,
+    }
+}
+
+fn is_mathml_text_integration_point(name: &str) -> bool {
+    matches!(name, "mi" | "mo" | "mn" | "ms" | "mtext")
+}
+
+fn is_svg_html_integration_point(name: &str) -> bool {
+    matches!(name, "title" | "desc" | "foreignobject")
+}
+
+static MATHML_SET: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| MATHML_TAGS.iter().copied().collect());
+static HTML_SET: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| HTML_TAGS.iter().copied().collect());
+static SVG_TAGS: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| ALLOWED_SVG_TAGS.iter().copied().collect());
+static SVG_ATTRS: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| ALLOWED_SVG_ATTRS.iter().copied().collect());
+
+fn mathml_allowed(name: &str) -> bool {
+    MATHML_SET.contains(name)
+}
+
+fn html_allowed(name: &str) -> bool {
+    HTML_SET.contains(name)
+}
+
+pub(crate) fn is_void(name: &str) -> bool {
+    matches!(
+        name,
+        "br" | "hr" | "img" | "wbr" | "input" | "col" | "source" | "track"
+    )
+}
+
+/// Start tags that end foreign content (the tree builder's breakout list).
+pub(crate) fn is_breakout(tag: &Tag) -> bool {
+    match &*tag.name {
+        "b" | "big" | "blockquote" | "body" | "br" | "center" | "code" | "dd" | "div" | "dl"
+        | "dt" | "em" | "embed" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "head" | "hr" | "i"
+        | "img" | "li" | "listing" | "menu" | "meta" | "nobr" | "ol" | "p" | "pre" | "ruby"
+        | "s" | "small" | "span" | "strong" | "strike" | "sub" | "sup" | "table" | "tt" | "u"
+        | "ul" | "var" => true,
+        "font" => tag
+            .attrs
+            .iter()
+            .any(|a| matches!(&*a.name.local, "color" | "face" | "size")),
         _ => false,
     }
 }
 
-/// `align` is the one keyword-valued attribute we allow, so its value is
-/// constrained to the three alignments GFM emits — an allow-listed attribute
-/// should never carry an arbitrary string. Returns the canonical spelling, or
-/// None to drop the attribute.
-///
-/// Canonicalizing, not just checking, is what makes the attribute *do*
-/// something: `align` is a presentational hint, so it only takes effect through
-/// the reader CSS, which matches the exact token. Accepting ` CENTER ` (or an
-/// entity-obfuscated `&#99;enter`) and writing it back raw would leave a cell
-/// that survived sanitization and still rendered unaligned.
-///
-/// `#[cold]` for the reason described on [`handle_input`].
-#[cold]
-#[inline(never)]
-fn canonical_align(value: &str) -> Option<&'static str> {
-    match decode_attr(value).trim().to_ascii_lowercase().as_str() {
-        "left" => Some("left"),
-        "center" => Some("center"),
-        "right" => Some("right"),
-        _ => None,
-    }
-}
-
-/// Schemes allowed for a URL-carrying attribute on a given tag; None when
-/// the attribute doesn't carry a URL (no scheme check).
-fn url_schemes_for(tag: &str, name: &str) -> Option<&'static [&'static str]> {
-    match (tag, name) {
-        ("a", "href") => Some(SAFE_SCHEMES),
-        ("img", "src") | ("source", "src") => Some(IMAGE_SCHEMES),
-        ("video", "src") | ("audio", "src") | ("track", "src") | ("video", "poster") => {
-            Some(SAFE_SCHEMES)
+impl State {
+    fn context(&self, start_tag: Option<&str>) -> Context {
+        let Some(top) = self.stack.last() else {
+            return Context::Html;
+        };
+        match top.ns {
+            Ns::Html => Context::Html,
+            Ns::MathMl
+                if is_mathml_text_integration_point(&top.name)
+                    && !matches!(start_tag, Some("mglyph" | "malignmark")) =>
+            {
+                Context::Html
+            }
+            Ns::Svg if is_svg_html_integration_point(&top.name) => Context::TextOnly,
+            ns => Context::Foreign(ns),
         }
-        _ => None,
     }
-}
 
-/// Whether the start tag carries an attribute lol_html can't remove: one whose
-/// name starts with `=` (the tokenizer's
-/// "unexpected-equals-sign-before-attribute-name" case), which
-/// `remove_attribute` rejects as an invalid name. Such an element must not be
-/// kept: any rewrite re-serializes the tag with a space before every
-/// attribute, and `<img data-a/=" title="x onerror=…">` comes out as
-/// `<img data-a =" title="x onerror=…" …>`, where a browser reads `="` as the
-/// start of `data-a`'s value and the title's text as live attributes.
-fn is_unremovable_attr(name: &str) -> bool {
-    name.starts_with('=')
-}
-
-fn has_unremovable_attr(el: &Element) -> bool {
-    el.attributes()
-        .iter()
-        .any(|a| is_unremovable_attr(&a.name()))
-}
-
-/// Iframes survive only as normalized allow-listed embeds: validate/rewrite
-/// the src, keep only width/height/title from the source, and force
-/// sandbox/allow/loading. Anything unrecognized is removed with its content.
-fn handle_iframe(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let src = el.get_attribute("src");
-    let embed = src
-        .as_deref()
-        .and_then(|s| normalize_embed(&decode_attr(s)));
-    let Some(embed) = embed else {
-        el.remove();
-        return Ok(());
-    };
-    if has_unremovable_attr(el) {
-        el.remove();
-        return Ok(());
+    fn top_dropped(&self) -> bool {
+        self.stack.last().is_some_and(|f| f.dropped)
     }
-    el.retain_attributes(|a| matches!(a.name().as_str(), "width" | "height" | "title"));
-    el.set_attribute("src", &embed.src)?;
-    el.set_attribute("sandbox", embed.sandbox)?;
-    el.set_attribute("allow", embed.allow)?;
-    el.set_attribute("allowfullscreen", "")?;
-    el.set_attribute("loading", "lazy")?;
-    // Load-bearing, see [`handle_text`]: an iframe's content is raw text in
-    // HTML and markup in MathML/SVG. Browsers never render it either way. The
-    // end tag is ours too: the source's can be deleted along with an unwrapped
-    // child it pops (`<iframe><foo></iframe>`), and where lol_html's namespace
-    // differs from the browser's, the browser's raw text would then run on to
-    // whatever `</iframe>` comes next — inside a kept attribute value, say.
-    if !el.can_have_content() {
-        // Self-closed in foreign content: lol_html sees no content and no end
-        // tag, but a browser that has left that namespace reads raw text.
-        el.after("</iframe>", ContentType::Html);
-        return Ok(());
-    }
-    el.set_inner_content("</iframe>", ContentType::Html);
-    // Drop the source's copy only if it is one: where lol_html thinks the
-    // iframe is foreign, an ancestor's end tag (`</math>`) can be what pops it.
-    el.on_end_tag(Box::new(|end| {
-        if end.name().eq_ignore_ascii_case("iframe") {
-            end.remove();
+
+    // ---- Start tags ----
+
+    fn start_tag(&mut self, tag: Tag) -> TokenSinkResult<()> {
+        if self.top_dropped() {
+            let top = self.stack.last_mut().expect("checked");
+            let foreign_content = top.ns != Ns::Html
+                && !(top.ns == Ns::Svg && is_svg_html_integration_point(&top.name))
+                && top.name != *"annotation-xml";
+            // Start tags that end the dropped element and are then processed
+            // as usual: a breakout from foreign content, and what implicitly
+            // closes a select or an option.
+            let ends_region = if foreign_content {
+                is_breakout(&tag)
+            } else {
+                match (&*top.name, &*tag.name) {
+                    ("select", "input" | "keygen" | "textarea") => true,
+                    ("option", "option" | "optgroup") | ("optgroup", "optgroup") => {
+                        self.dropped_open.is_empty()
+                    }
+                    _ => false,
+                }
+            };
+            if ends_region {
+                let index = self.stack.len() - 1;
+                self.pop_through(index);
+            } else {
+                if top.name == *"select" && tag.name == *"select" {
+                    // A `<select>` inside a select is parsed as `</select>`.
+                    let index = self.stack.len() - 1;
+                    self.pop_through(index);
+                    return TokenSinkResult::Continue;
+                }
+                let opens = if foreign_content {
+                    !tag.self_closing
+                } else {
+                    !is_void(&tag.name)
+                };
+                if opens && self.dropped_open.len() < MAX_DOM_DEPTH {
+                    *self.dropped_counts.entry(tag.name.clone()).or_default() += 1;
+                    self.dropped_open.push(tag.name.clone());
+                }
+                if !foreign_content {
+                    if let Some(kind) = raw_text_kind(&tag.name) {
+                        return raw_text_result(kind);
+                    }
+                }
+                return TokenSinkResult::Continue;
+            }
         }
-        Ok(())
-    }))?;
-    Ok(())
-}
-
-/// Whether [`handle_text`] could change anything. A text handler makes
-/// lol_html materialize every text chunk, which measured ~45% slower on
-/// article-shaped content (`scripts/bench-sanitize.mts`), and almost no body
-/// needs one:
-///
-/// * A `<` can only be spliced if a deletion directly follows it. Every deleted
-///   token starts with `<`, so the input has `<<`; the two deletions that
-///   aren't whole tokens (iframe and CDATA content) follow a `>` or a `[`.
-/// * CDATA only opens at `<![CDATA[`.
-fn text_needs_handling(html: &str) -> bool {
-    let bytes = html.as_bytes();
-    memchr::memmem::find(bytes, b"<<").is_some() || memchr::memmem::find(bytes, b"<![").is_some()
-}
-
-/// Keeps the output tokenizing the same way no matter what the pass deleted
-/// around it. Every deletion removes whole tokens from a stream lol_html
-/// tokenized once, but the browser tokenizes what's *left*, and two things can
-/// make that differ. Each was a working `<img onerror>` injection:
-///
-/// * **Splicing.** A `<` in text is a character only because the next byte
-///   can't start a tag, which is exactly the case when a tag we delete follows
-///   it: `<<foo>img src=x onerror=…>` is text until `<foo>` goes, then a live
-///   `<img>`. Escaping every `<` in text means nothing left can join.
-/// * **Namespace.** CDATA sections and an `<iframe>`'s raw-text content
-///   tokenize differently inside `<math>`/`<svg>` than in HTML, and the pass
-///   can't keep its idea of which one it's in agreed with the browser's. A
-///   deletion can move the browser (dropping a `<center>` that would have
-///   broken out of MathML, or the `</math>` lol_html deletes along with an
-///   unclosed element it pops), and lol_html's own tracking is wrong in places
-///   (`<math><math></p>` leaves both in a browser, one per lol_html). So
-///   neither construct keeps any content: an empty CDATA section and an empty
-///   bogus comment are equally inert, and iframes lose their content in
-///   [`handle_iframe`]. Every other raw-text element is dropped whole
-///   ([`DROP_WITH_CONTENT`]).
-///
-/// `output_parses_to_allow_listed_markup_only` is the property test behind this.
-/// Only attached when [`text_needs_handling`] or text is being observed.
-fn handle_text(text: &mut TextChunk) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    match text.text_type() {
-        TextType::CDataSection => text.remove(),
-        TextType::Data if text.as_str().contains('<') => {
-            let escaped = text.as_str().replace('<', "&lt;");
-            text.replace(&escaped, ContentType::Html);
+        if tag.name == *"mjx-container" {
+            self.mathjax = Some(MathJaxCapture {
+                html: String::new(),
+                open: false,
+                assistive: 0,
+                math: 0,
+                recover_from: 0,
+            });
+            return self.capture_mathjax(Token::TagToken(tag));
         }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// `input` survives only as the inert checkbox GFM task lists are made of
-/// (`- [x] done`), which every Markdown renderer and GitHub itself emit as
-/// `<input type="checkbox" checked disabled>`. Without it the checkbox is
-/// stripped and a done item reads exactly like a not-done one (issue #1439).
-///
-/// Rebuilt from scratch rather than filtered, so the result is a fixed shape
-/// no matter what the source wrote: every attribute is dropped (no `name`/
-/// `value`/`form*` to submit, no event handler, no `id` to collide with our
-/// UI), only the checked bit is carried over, and `disabled` is forced — so it
-/// is not focusable, not editable and not submittable. Any other `type` is
-/// removed entirely: nothing else about a form control belongs in entry
-/// content.
-///
-/// `#[cold]`/`#[inline(never)]` are load-bearing, not decoration: inlined into
-/// `handle_element` this and `canonical_align` cost a **measured 4-8%** on
-/// article-shaped content (`scripts/bench-sanitize.mts`, `medium`/`large`),
-/// because `handle_element` runs for every element of every entry on every read
-/// while an `input` or an `align` appears in almost none of them. Keeping the
-/// rare paths out of the hot function's body returns it to parity. Re-run the
-/// bench before removing these — and note its run-to-run drift is a few percent,
-/// so interleave the variants and check an A/A control first.
-#[cold]
-#[inline(never)]
-fn handle_input(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let is_checkbox = el
-        .get_attribute("type")
-        .is_some_and(|t| decode_attr(&t).trim().eq_ignore_ascii_case("checkbox"));
-    if !is_checkbox || has_unremovable_attr(el) {
-        el.remove();
-        return Ok(());
-    }
-    let checked = el.has_attribute("checked");
-    el.retain_attributes(|_| false);
-    el.set_attribute("type", "checkbox")?;
-    if checked {
-        el.set_attribute("checked", "")?;
-    }
-    el.set_attribute("disabled", "")?;
-    Ok(())
-}
-
-/// Namespacing of ids and same-document references happens inline in
-/// `handle_element`'s attribute pass (see `idrefs.rs` for the reference surface).
-///
-/// Every value is read and written **raw** (not entity-decoded). lol_html's
-/// `set_attribute` escapes `"` but not `&`, so writing back a decoded value
-/// would peel one entity layer per pass — leaving `id="a&amp;b"` and
-/// `href="#a&amp;b"` disagreeing after the rename, and making the pass
-/// non-idempotent. Operating on raw bytes keeps the two sides in step by
-/// construction. It also keeps the `#` test conservative: a raw value starting
-/// with a literal `#` always decodes to a fragment, so this can only ever
-/// under-match, never mistake a URL for a fragment.
-///
-/// The duplicate-tracking bit of an attribute that can hold an id or an id
-/// reference, or None for any other attribute. Pure name test so the caller can
-/// skip reading the value. The `aria-` prefix check guards the list scan, which
-/// would otherwise run for every attribute.
-fn idref_bit(name: &str) -> Option<u64> {
-    let index = match name {
-        "id" => 0,
-        "name" => 1,
-        "headers" => 2,
-        "href" => 3,
-        _ if name.starts_with("aria-") => {
-            ARIA_IDREF_ATTRS.iter().position(|a| *a == name)? + FIRST_ARIA_BIT
+        loop {
+            match self.context(Some(&tag.name)) {
+                Context::Foreign(ns) => {
+                    if is_breakout(&tag) {
+                        self.pop_foreign();
+                        continue;
+                    }
+                    self.foreign_start(ns, &tag);
+                    return TokenSinkResult::Continue;
+                }
+                context => return self.html_start(tag, context == Context::TextOnly),
+            }
         }
-        _ => return None,
-    };
-    Some(1 << index)
-}
+    }
 
-const ALIGN_BIT: u64 = 1 << 4;
-const FIRST_ARIA_BIT: usize = 5;
-const _: () = assert!(FIRST_ARIA_BIT + ARIA_IDREF_ATTRS.len() <= 64);
+    /// Pop until the current node is an HTML element or an integration point.
+    fn pop_foreign(&mut self) {
+        while let Some(top) = self.stack.last() {
+            let at_html = top.ns == Ns::Html
+                || (top.ns == Ns::MathMl && is_mathml_text_integration_point(&top.name))
+                || (top.ns == Ns::Svg && is_svg_html_integration_point(&top.name));
+            if at_html {
+                return;
+            }
+            let index = self.stack.len() - 1;
+            self.pop_through(index);
+        }
+    }
 
-/// Inverse of [`idref_bit`] and [`ALIGN_BIT`], by bit index.
-fn rewritable_attr_name(index: u32) -> &'static str {
-    match index {
-        0 => "id",
-        1 => "name",
-        2 => "headers",
-        3 => "href",
-        4 => "align",
-        i => ARIA_IDREF_ATTRS[i as usize - FIRST_ARIA_BIT],
+    fn foreign_start(&mut self, ns: Ns, tag: &Tag) {
+        let name = &*tag.name;
+        let allowed = match ns {
+            Ns::Svg => SVG_TAGS.contains(name),
+            _ => mathml_allowed(name),
+        };
+        let at_depth_limit = self.stack.len() >= MAX_DOM_DEPTH;
+        if !allowed || (at_depth_limit && !tag.self_closing) {
+            // SVG drops a disallowed element with its subtree; MathML unwraps,
+            // except for its annotations (raw TeX source, and an mXSS gadget).
+            let drop = ns == Ns::Svg || DROP_WITH_CONTENT.contains(&name);
+            if drop && !tag.self_closing && !(allowed && at_depth_limit) {
+                self.push(tag.name.clone(), ns, true);
+            }
+            return;
+        }
+        self.emit_start(ns, tag);
+        if tag.self_closing {
+            self.emit_end(ns, &tag.name);
+        } else {
+            self.push(tag.name.clone(), ns, false);
+        }
+    }
+
+    fn html_start(&mut self, mut tag: Tag, text_only: bool) -> TokenSinkResult<()> {
+        if tag.name == *"image" {
+            tag.name = LocalName::from("img");
+        }
+        let name = tag.name.clone();
+        if let Some(kind) = raw_text_kind(&name) {
+            if name == *"iframe" && !text_only {
+                if let Some(attrs) = iframe_attrs(&tag.attrs) {
+                    if self.place_html_start(&name) {
+                        self.emit_raw_start("iframe", &attrs);
+                        self.emit_end(Ns::Html, &name);
+                    }
+                }
+            }
+            self.push(name, Ns::Html, true);
+            return raw_text_result(kind);
+        }
+        if DROP_WITH_CONTENT.contains(&&*name) || name == *"select" {
+            self.push(name, Ns::Html, true);
+            return TokenSinkResult::Continue;
+        }
+        let (ns, allowed) = match &*name {
+            "svg" => (Ns::Svg, true),
+            "math" => (Ns::MathMl, true),
+            n => (Ns::Html, html_allowed(n)),
+        };
+        let void = ns == Ns::Html && is_void(&name);
+        let self_closing = void || (ns != Ns::Html && tag.self_closing);
+        if text_only && !self_closing && self.unwrapped_open.len() < MAX_DOM_DEPTH {
+            // Unwrapped, but its end tag mustn't close what we did write.
+            *self.unwrapped_counts.entry(name.clone()).or_default() += 1;
+            self.unwrapped_open.push(name.clone());
+        }
+        if !allowed || text_only || (!self_closing && self.stack.len() >= MAX_DOM_DEPTH) {
+            return TokenSinkResult::Continue;
+        }
+        if name == *"input" {
+            let Some(attrs) = input_attrs(&tag.attrs) else {
+                return TokenSinkResult::Continue;
+            };
+            if self.place_html_start(&name) {
+                self.emit_raw_start("input", &attrs);
+            }
+            return TokenSinkResult::Continue;
+        }
+        if !self.place_html_start(&name) {
+            return TokenSinkResult::Continue;
+        }
+        if reconstructs_before(&name) {
+            self.reconstruct_formatting();
+        }
+        let tag_start = self.out.len();
+        if name == *"table" {
+            let start = self.out.len();
+            let pre_fresh = self.output_pre_fresh;
+            self.emit_start(ns, &tag);
+            self.output_pre_fresh = pre_fresh;
+            let tag = self.out.split_off(start).into();
+            self.defer_table(tag);
+            return TokenSinkResult::Continue;
+        }
+        self.emit_start(ns, &tag);
+        if self_closing {
+            if ns != Ns::Html {
+                self.emit_end(ns, &name);
+            }
+        } else {
+            self.push(name.clone(), ns, false);
+            if ns == Ns::Html && is_formatting(&name) {
+                let written = self.out[tag_start..].into();
+                if let Some(frame) = self.stack.last_mut() {
+                    frame.start_tag = Some(written);
+                }
+            }
+            if name == *"pre" {
+                self.input_after_pre = true;
+                self.output_pre_fresh = true;
+            }
+        }
+        TokenSinkResult::Continue
+    }
+
+    // ---- End tags ----
+
+    fn end_tag(&mut self, name: &LocalName) {
+        if self.top_dropped() {
+            let index = self.stack.len() - 1;
+            if self.dropped_counts.get(name).is_some_and(|&n| n > 0) {
+                while let Some(open) = self.dropped_open.pop() {
+                    if let Some(n) = self.dropped_counts.get_mut(&open) {
+                        *n -= 1;
+                    }
+                    if open == *name {
+                        break;
+                    }
+                }
+                return;
+            }
+            if self.stack[index].name == *name {
+                self.pop_through(index);
+                return;
+            }
+            // An end tag for an element we emitted closes the dropped region
+            // too, so one unclosed `<option>` can't swallow the rest; so does
+            // a deferred table's, which isn't on the stack yet.
+            let ends_deferred_table = self.deferred_table.is_some() && name == "table";
+            if self.end_tag_target(name, index).is_none() && !ends_deferred_table {
+                return;
+            }
+            self.pop_through(index);
+        }
+        if self.unwrapped_counts.get(name).is_some_and(|&n| n > 0) {
+            while let Some(open) = self.unwrapped_open.pop() {
+                if let Some(n) = self.unwrapped_counts.get_mut(&open) {
+                    *n -= 1;
+                }
+                if open == *name {
+                    return;
+                }
+            }
+        }
+        if matches!(&**name, "p" | "br") && matches!(self.context(None), Context::Foreign(_)) {
+            // In foreign content these end tags break out to HTML.
+            self.pop_foreign();
+        }
+        if name == "table" && self.close_deferred_table() {
+            return;
+        }
+        let top = self.stack.len();
+        if let Some(target) = self.end_tag_target(name, top) {
+            // A table waiting for its first row bounds the scope of what was
+            // open before it, so a browser ignores end tags for those.
+            if self
+                .deferred_table
+                .as_ref()
+                .is_some_and(|(depth, _)| target < *depth)
+            {
+                return;
+            }
+            self.explicit_close = Some(target);
+            self.closing_explicitly = true;
+            self.pop_through(target);
+            self.closing_explicitly = false;
+            self.explicit_close = None;
+        } else if is_formatting(name) {
+            self.forget_formatting(name);
+        } else if name == "br" && matches!(self.context(Some("br")), Context::Html) {
+            // `</br>` is parsed as `<br>`.
+            if self.place_html_start(name) {
+                self.out.push_str("<br>");
+                self.output_pre_fresh = false;
+            }
+        }
+    }
+
+    // ---- MathJax ----
+
+    /// Collect one token of an `<mjx-container>`. MathJax writes only `mjx-*`
+    /// elements there outside its `mjx-math` and assistive MathML, and never
+    /// nests containers, so any other tag there, or another container, means
+    /// this one was left unclosed. It then ends before that tag, and whatever it collected
+    /// after its last `</mjx-math>` or `</mjx-assistive-mml>` (content it
+    /// absorbed) goes back in after the MathML. Nothing fed back can start a
+    /// container, so every input byte is tokenized at most twice.
+    fn capture_mathjax(&mut self, token: Token) -> TokenSinkResult<()> {
+        let Some(capture) = self.mathjax.as_mut() else {
+            return TokenSinkResult::Continue;
+        };
+        match token {
+            Token::TagToken(tag) => {
+                let name: &str = &tag.name;
+                let another_container =
+                    name == "mjx-container" && tag.kind == TagKind::StartTag && capture.open;
+                // MathJax puts `<a>` (for `\href`) inside `mjx-math`, and any
+                // MathML in its assistive copy.
+                let expected = name.starts_with("mjx-")
+                    || capture.assistive > 0
+                    || (capture.math > 0 && name == "a");
+                if !expected || another_container {
+                    let mut rest = String::new();
+                    write_raw_tag(&tag, &mut rest);
+                    self.injection = self.finish_mathjax(true, &rest);
+                    return TokenSinkResult::Script(());
+                }
+                write_raw_tag(&tag, &mut capture.html);
+                let opens = tag.kind == TagKind::StartTag && !tag.self_closing;
+                match (name, tag.kind) {
+                    // A self-closed one is open too: `/>` means nothing on an
+                    // HTML element (and what's fed back must not hold it).
+                    ("mjx-container", TagKind::StartTag) => {
+                        capture.open = true;
+                        capture.recover_from = capture.html.len();
+                    }
+                    ("mjx-assistive-mml", TagKind::StartTag) if opens => capture.assistive += 1,
+                    ("mjx-math", TagKind::StartTag) if opens => capture.math += 1,
+                    ("mjx-container", TagKind::EndTag) => {
+                        self.injection = self.finish_mathjax(false, "");
+                        return TokenSinkResult::Script(());
+                    }
+                    ("mjx-math" | "mjx-assistive-mml", TagKind::EndTag) => {
+                        if name == "mjx-assistive-mml" {
+                            capture.assistive = capture.assistive.saturating_sub(1);
+                        } else {
+                            capture.math = capture.math.saturating_sub(1);
+                        }
+                        if capture.assistive == 0 && capture.math == 0 {
+                            capture.recover_from = capture.html.len();
+                        }
+                    }
+                    _ => {}
+                }
+                if tag.kind == TagKind::StartTag {
+                    if let Some(kind) = raw_text_kind(name) {
+                        return raw_text_result(kind);
+                    }
+                }
+            }
+            Token::CharacterTokens(text) => escape_into(&text, false, &mut capture.html),
+            _ => {}
+        }
+        TokenSinkResult::Continue
+    }
+
+    /// End the container being collected: its MathML (empty if it held none),
+    /// what an unclosed one absorbed, then `rest`, to be fed back into the
+    /// tokenizer.
+    fn finish_mathjax(&mut self, unclosed: bool, rest: &str) -> Option<String> {
+        let capture = self.mathjax.take()?;
+        let mut out = convert_container(&capture.html, &mut self.warnings);
+        if unclosed {
+            out.push_str(&capture.html[capture.recover_from..]);
+        }
+        out.push_str(rest);
+        Some(out)
+    }
+
+    // ---- Text ----
+
+    fn text(&mut self, text: &str) {
+        if self.top_dropped() {
+            return;
+        }
+        if !self.place_text(text) {
+            return;
+        }
+        // Not for whitespace alone, which renders the same either way.
+        if !is_html_whitespace(text) {
+            self.reconstruct_formatting();
+        }
+        if std::mem::take(&mut self.output_pre_fresh) && text.starts_with('\n') {
+            self.out.push('\n');
+        }
+        escape_into(text, false, &mut self.out);
+    }
+
+    // ---- Stack ----
+
+    pub(crate) fn push(&mut self, name: LocalName, ns: Ns, dropped: bool) {
+        if ns == Ns::Html && !dropped && matches!(&*name, "td" | "th" | "caption") {
+            self.note_marker();
+        }
+        let index = self.stack.len();
+        let cache = self.scope_cache_for(&name, ns, index);
+        self.positions
+            .entry((ns, name.clone()))
+            .or_default()
+            .push(index);
+        self.stack.push(Frame {
+            name,
+            ns,
+            dropped,
+            cache,
+            start_tag: None,
+        });
+    }
+
+    /// Pop (emitting end tags for) every frame from the top down to and
+    /// including `index`.
+    pub(crate) fn pop_through(&mut self, index: usize) {
+        while self.stack.len() > index {
+            self.before_popping_below_deferred_table(self.stack.len() - 1);
+            let frame = self.stack.pop().expect("non-empty");
+            if let Some(list) = self.positions.get_mut(&(frame.ns, frame.name.clone())) {
+                list.pop();
+            }
+            if frame.dropped {
+                self.dropped_open.clear();
+                self.dropped_counts.clear();
+            } else {
+                if frame.ns == Ns::Svg && is_svg_html_integration_point(&frame.name) {
+                    self.unwrapped_open.clear();
+                    self.unwrapped_counts.clear();
+                }
+                self.emit_end(frame.ns, &frame.name);
+            }
+            let explicit = self.explicit_close == Some(self.stack.len());
+            self.note_popped(frame, explicit);
+        }
+    }
+
+    /// The nearest open frame of `(ns, name)` below `limit`.
+    pub(crate) fn nearest(&self, ns: Ns, name: &LocalName, limit: usize) -> Option<usize> {
+        let list = self.positions.get(&(ns, name.clone()))?;
+        list.iter().rev().copied().find(|&i| i < limit)
+    }
+
+    // ---- Output ----
+
+    fn emit_start(&mut self, ns: Ns, tag: &Tag) {
+        let name = &*tag.name;
+        let attrs = match ns {
+            Ns::Svg => svg_attrs(name, &tag.attrs),
+            _ => html_attrs(name, &tag.attrs),
+        };
+        let out_name = if ns == Ns::Svg {
+            svg_tag_case(name)
+        } else {
+            name
+        };
+        self.emit_raw_start(out_name, &attrs);
+    }
+
+    pub(crate) fn emit_raw_start(&mut self, name: &str, attrs: &[OutAttr]) {
+        self.output_pre_fresh = false;
+        self.out.push('<');
+        self.out.push_str(name);
+        for (k, v) in attrs {
+            self.out.push(' ');
+            self.out.push_str(k);
+            self.out.push_str("=\"");
+            escape_into(v, true, &mut self.out);
+            self.out.push('"');
+        }
+        self.out.push('>');
+    }
+
+    pub(crate) fn emit_end(&mut self, ns: Ns, name: &str) {
+        self.output_pre_fresh = false;
+        self.out.push_str("</");
+        self.out.push_str(if ns == Ns::Svg {
+            svg_tag_case(name)
+        } else {
+            name
+        });
+        self.out.push('>');
     }
 }
 
-/// The namespaced form of an id-defining or id-referencing attribute, or None
-/// when this particular value needs no rewrite. Only called for names that
-/// have an [`idref_bit`]. `name` must be lowercased, as lol_html gives it for
-/// HTML elements.
-fn namespaced_value(name: &str, value: &str) -> Option<String> {
-    match name {
-        // `name` on an `<a>` is the legacy anchor target, so it is an id too.
-        "id" | "name" => Some(prefix_id(value)),
-        "href" => prefix_fragment_href(value),
-        // `headers` and the ARIA idrefs are space-separated id lists.
-        _ => Some(prefix_id_list(value)),
+/// The pending formatting after one cell or caption marker, with a count per
+/// name so lookups by name don't scan.
+#[derive(Default)]
+pub(crate) struct FormattingSegment {
+    pub entries: Vec<PendingFormatting>,
+    names: HashMap<LocalName, usize, BuildHasherDefault<AtomHasher>>,
+}
+
+impl FormattingSegment {
+    pub fn count(&self, name: &LocalName) -> usize {
+        self.names.get(name).copied().unwrap_or(0)
+    }
+
+    pub fn push(&mut self, entry: PendingFormatting) {
+        *self.names.entry(entry.name.clone()).or_default() += 1;
+        self.entries.push(entry);
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        let entry = self.entries.remove(index);
+        if let Some(n) = self.names.get_mut(&entry.name) {
+            *n -= 1;
+        }
     }
 }
 
-/// Collapses each attribute in `duplicates` (a set of [`idref_bit`]s and
-/// [`ALIGN_BIT`]) to its first copy, rewritten. lol_html keeps duplicate
-/// attributes and `set_attribute` updates only the first copy, so the rewrite
-/// alone would leave a raw copy for parsers that read the last one. Must run
-/// before `rewrites` is applied, so that `get_attribute` sees the original
-/// first copy of a value that needed no rewrite.
-#[cold]
-#[inline(never)]
-fn collapse_duplicates(
-    el: &mut Element,
-    rewrites: &mut Vec<(String, String)>,
-    to_remove: &[String],
-    mut duplicates: u64,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    while duplicates != 0 {
-        let name = rewritable_attr_name(duplicates.trailing_zeros());
-        duplicates &= duplicates - 1;
-        if to_remove.iter().any(|n| n == name) {
+/// A formatting element closed implicitly, to reopen (`nesting.rs`).
+pub(crate) struct PendingFormatting {
+    /// Its depth on the stack when open; outer ones reopen first.
+    pub depth: usize,
+    pub name: LocalName,
+    pub start_tag: Box<str>,
+}
+
+/// A collected tag, re-serialized for the MathJax converter to parse.
+fn write_raw_tag(tag: &Tag, out: &mut String) {
+    out.push('<');
+    if tag.kind == TagKind::EndTag {
+        out.push('/');
+    }
+    out.push_str(&tag.name);
+    for attr in &tag.attrs {
+        out.push(' ');
+        out.push_str(&attr.name.local);
+        out.push_str("=\"");
+        escape_into(&attr.value, true, out);
+        out.push('"');
+    }
+    out.push_str(if tag.self_closing { "/>" } else { ">" });
+}
+
+/// The HTML serialization algorithm's escaping: text escapes `& < > NBSP`,
+/// attribute values also `"`.
+pub(crate) fn escape_into(s: &str, attr: bool, out: &mut String) {
+    let bytes = s.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let replacement = match bytes[i] {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' if attr => "&quot;",
+            // U+00A0 is C2 A0; C2 only ever leads U+0080..U+00BF.
+            0xC2 if bytes.get(i + 1) == Some(&0xA0) => "&nbsp;",
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&s[start..i]);
+        out.push_str(replacement);
+        i += if bytes[i] == 0xC2 { 2 } else { 1 };
+        start = i;
+    }
+    out.push_str(&s[start..]);
+}
+
+// ---- Attributes ----
+//
+// Values arrive entity-decoded and leave escaped, so every check sees what a
+// browser sees and every rewrite is idempotent by construction.
+
+fn is_idref_list(name: &str) -> bool {
+    name == "headers" || ARIA_IDREF_ATTRS.contains(&name)
+}
+
+/// An attribute to write: name and unescaped value.
+pub(crate) type OutAttr<'a> = (Cow<'a, str>, Cow<'a, str>);
+
+static ALWAYS_ALLOWED: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| GLOBAL_ATTRS.iter().chain(MATHML_ATTRS).copied().collect());
+
+/// `data-*`/`aria-*` admit any name the tokenizer produces; keep only plain
+/// ones, so the only `<`, `"` or `'` in the output are in our own syntax.
+fn html_attr_allowed(tag: &str, name: &str) -> bool {
+    ALWAYS_ALLOWED.contains(name)
+        || (attr_allowed(tag, name)
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')))
+}
+
+fn html_attrs<'a>(tag: &str, attrs: &'a [Attribute]) -> Vec<OutAttr<'a>> {
+    let mut kept: Vec<OutAttr<'a>> = Vec::with_capacity(attrs.len() + 2);
+    let mut external = false;
+    for attr in attrs {
+        let name: &'a str = &attr.name.local;
+        let value: &'a str = &attr.value;
+        if !html_attr_allowed(tag, name) || (tag == "img" && name == "loading") {
             continue;
         }
-        let value = match rewrites.iter().position(|(n, _)| n == name) {
-            Some(i) => rewrites.swap_remove(i).1,
-            None => match el.get_attribute(name) {
-                Some(value) => value,
+        let value: Cow<'a, str> = match name {
+            "class" => match filter_classes(value) {
+                Some(kept) => Cow::Owned(kept),
                 None => continue,
             },
+            "align" => match canonical_align(value) {
+                Some(canonical) => Cow::Borrowed(canonical),
+                None => continue,
+            },
+            "id" | "name" => Cow::Owned(prefix_id(value)),
+            "srcset" => {
+                if !split_srcset(value)
+                    .iter()
+                    .all(|c| is_image_url_allowed(c.url, IMAGE_SCHEMES))
+                {
+                    continue;
+                }
+                Cow::Borrowed(value)
+            }
+            _ if is_idref_list(name) => Cow::Owned(prefix_id_list(value)),
+            _ => match url_schemes_for(tag, name) {
+                Some(schemes) => {
+                    if !is_image_url_allowed(value, schemes) {
+                        continue;
+                    }
+                    if name == "href" {
+                        external = is_external_link(value);
+                        match prefix_fragment_href(value) {
+                            Some(prefixed) => Cow::Owned(prefixed),
+                            None => Cow::Borrowed(value),
+                        }
+                    } else {
+                        Cow::Borrowed(value)
+                    }
+                }
+                None => Cow::Borrowed(value),
+            },
         };
-        el.remove_attribute(name);
-        el.set_attribute(name, &value)?;
+        kept.push((Cow::Borrowed(name), value));
     }
-    Ok(())
-}
-
-fn handle_element(el: &mut Element) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let tag = el.tag_name();
-    if !tag_allowed(&tag) {
-        if DROP_WITH_CONTENT.contains(&tag.as_str()) {
-            el.remove();
-        } else {
-            el.remove_and_keep_content();
-        }
-        return Ok(());
-    }
-    if tag == "iframe" {
-        return handle_iframe(el);
-    }
-    if tag == "input" {
-        return handle_input(el);
-    }
-
-    let mut to_remove: Vec<String> = Vec::new();
-    // Id/idref rewrites (see `namespaced_value`) are collected in this same
-    // pass: a separate `get_attribute` probe per interesting name, or even a
-    // second walk of the attribute list, measurably slowed every element down —
-    // including elements with no id at all. Only attributes that survive the
-    // allow-list are considered, and a rewrite whose name is also in `to_remove`
-    // (another copy failed a check) is skipped, so a rewrite can never
-    // resurrect an attribute the filter just dropped. Only the first copy of an
-    // attribute is rewritten, as a browser reads only that one; `seen` and
-    // `duplicates` hold `idref_bit`s and `ALIGN_BIT`.
-    let mut rewrites: Vec<(String, String)> = Vec::new();
-    let mut seen: u64 = 0;
-    let mut duplicates: u64 = 0;
-    // A browser reads only the first `class`, but `set_attribute` would update
-    // only the first copy too, leaving a raw duplicate for API clients that
-    // parse differently — so a duplicate forces remove-all-then-set.
-    let mut first_class: Option<String> = None;
-    let mut duplicate_class = false;
-    // Whether the first `href` (the one a browser follows) leaves the page,
-    // decided from the value the scheme check already decoded.
-    let mut first_href_external: Option<bool> = None;
-    for attr in el.attributes() {
-        let name = attr.name();
-        if !attr_allowed(&tag, &name) {
-            if is_unremovable_attr(&name) {
-                // `<math>` goes with its content: unwrapping it would leave
-                // lol_html parsing the content as MathML and the browser as
-                // HTML. Any other allow-listed tag's content is ordinary
-                // markup (iframe and input never get here).
-                if tag == "math" {
-                    el.remove();
-                } else {
-                    el.remove_and_keep_content();
-                }
-                return Ok(());
-            }
-            to_remove.push(name);
-            continue;
-        }
-        if name == "class" {
-            if first_class.is_none() {
-                first_class = Some(attr.value());
-            } else {
-                duplicate_class = true;
-            }
-            continue;
-        }
-        // Name test before `attr.value()`, which allocates. `align` is never an
-        // idref, so this arm can settle it and skip the rest of the loop body.
-        if name == "align" {
-            if seen & ALIGN_BIT != 0 {
-                duplicates |= ALIGN_BIT;
-                continue;
-            }
-            seen |= ALIGN_BIT;
-            let value = attr.value();
-            match canonical_align(&value) {
-                None => to_remove.push(name),
-                Some(canonical) if canonical != value => {
-                    rewrites.push((name, canonical.to_string()))
-                }
-                Some(_) => {}
-            }
-            continue;
-        }
-        if let Some(schemes) = url_schemes_for(&tag, &name) {
-            // `is_image_url_allowed` matches `is_url_allowed` for every scheme
-            // except `data:`, which it MIME-gates to `image/*`. `data` is only
-            // ever in `IMAGE_SCHEMES` (image sinks), so this is a no-op for the
-            // http/https/mailto/tel attributes and closes `data:text/html` on
-            // `img`/`source` `src`.
-            let value = attr.value();
-            let decoded = decode_attr(&value);
-            if !is_image_url_allowed(&decoded, schemes) {
-                to_remove.push(name);
-                continue;
-            }
-            if name == "href" && first_href_external.is_none() {
-                first_href_external = Some(is_external_link(&decoded));
-            }
-        } else if name == "srcset" && matches!(tag.as_str(), "img" | "source") {
-            let decoded = decode_attr(&attr.value()).into_owned();
-            if !split_srcset(&decoded)
-                .iter()
-                .all(|candidate| is_image_url_allowed(candidate.url, IMAGE_SCHEMES))
-            {
-                to_remove.push(name);
-                continue;
-            }
-        }
-        // Name test before `attr.value()`, which allocates: most attributes
-        // (`class`, `alt`, `width`, …) hold no id and must not pay for a copy.
-        if let Some(bit) = idref_bit(&name) {
-            if seen & bit != 0 {
-                duplicates |= bit;
-                continue;
-            }
-            seen |= bit;
-            let value = attr.value();
-            if let Some(rewritten) = namespaced_value(&name, &value) {
-                // Skip no-op writes: `set_attribute` makes lol_html re-serialize
-                // the whole start tag, so an already-prefixed value (a
-                // re-sanitized summary) or an empty id must not pay for one.
-                if rewritten != value {
-                    rewrites.push((name, rewritten));
-                }
-            }
-        }
-    }
-    if duplicates != 0 {
-        collapse_duplicates(el, &mut rewrites, &to_remove, duplicates)?;
-    }
-    for (name, value) in rewrites {
-        if !to_remove.contains(&name) {
-            el.set_attribute(&name, &value)?;
-        }
-    }
-    let opens_externally =
-        first_href_external == Some(true) && !to_remove.iter().any(|n| n == "href");
-    // One pass however many go: `remove_attribute` walks the whole list per
-    // call, which made a tag with 100k attributes take most of a minute.
-    if !to_remove.is_empty() {
-        to_remove.sort_unstable();
-        to_remove.dedup();
-        el.retain_attributes(|a| to_remove.binary_search(&a.name()).is_err());
-    }
-    if let Some(value) = first_class {
-        match filter_classes(&value) {
-            None => el.remove_attribute("class"),
-            Some(kept) if kept != value || duplicate_class => {
-                el.remove_attribute("class");
-                el.set_attribute("class", &kept)?;
-            }
-            Some(_) => {}
-        }
-    }
-
-    if tag == "a" {
-        // External links open in a new tab with a safe rel (anti
-        // reverse-tabnabbing). Relative/in-page links are left alone.
-        if opens_externally {
-            el.set_attribute("target", "_blank")?;
-            el.set_attribute("rel", "noopener noreferrer")?;
-        }
+    if tag == "a" && external {
+        kept.push(("target".into(), "_blank".into()));
+        kept.push(("rel".into(), "noopener noreferrer".into()));
     } else if tag == "img" {
-        el.set_attribute("loading", "lazy")?;
+        kept.push(("loading".into(), "lazy".into()));
     }
-    Ok(())
+    kept
 }
 
-/// Apply the tag allow-list to *end* tags, which lol_html can't reach.
-///
-/// lol_html is a streaming rewriter with no tree, so it only ever hands us an
-/// element (and with it, the end tag to remove) when it can pair an end tag with
-/// an open element. An end tag that pairs with nothing is passed through
-/// verbatim — so a feed that ships a stray `</body>` got one back in the
-/// sanitized output. A browser ignores such a tag, but a *tree builder* need
-/// not: linkedom ends the body there and drops everything after it, which
-/// silently truncated LLM narration and AI summaries — both of which parse the
-/// sanitized HTML server-side (issue #1455). Applying the allow-list to end tags
-/// too fixes every consumer at once, and makes "the output contains only
-/// allow-listed tags" true of end tags as well as start tags.
-///
-/// **Every end tag reaching here whose name is not allow-listed is stray by
-/// construction**: a paired one was already removed with its start tag (or with
-/// the whole subtree, for [`DROP_WITH_CONTENT`]). That is why this needs no open
-/// element stack of its own, and why it can drop even a `</script>` — a real
-/// `<script>` element left no end tag behind.
-///
-/// The safety requirement is that the output must **re-tokenize exactly as it did
-/// before the cut** — mangling content is tolerable, fabricating markup is an XSS
-/// bypass. Deleting a whole end-tag token gets the tokenizer *state* right for
-/// free (an end tag returns to the data state either side of the cut), but that
-/// alone is not enough, and four things carry the rest. Each of them was a
-/// working `<img onerror>` injection before it was there, so treat them as
-/// load-bearing:
-///
-/// * Only a **bare** `</name>` is cut ([`bare_end_tag_end`]). Because lol_html
-///   passes an unpaired end tag through byte-for-byte, a feed can park arbitrary
-///   markup in one's attribute value (`</body " a="x><img src=x onerror=…>">`,
-///   which is a single ignored token) where the main pass never reaches it — so
-///   the cut must not be able to open one. Nothing decides these bytes but the
-///   name, optional whitespace and `>`.
-/// * The cut is refused when what precedes it could **join** what follows
-///   ([`cut_would_splice`]) — above all a lone `<`, which the tokenizer emitted
-///   as a character only because our `<` followed it.
-/// * Nothing is cut inside **foreign content** ([`FOREIGN_ROOTS`]). Whether a
-///   start tag opens a raw-text run is the one question the tokenizer asks the
-///   *tree* — an `<iframe>` is raw text in HTML and an ordinary element in SVG —
-///   so cutting a `</svg>` re-namespaces everything after it and can turn an
-///   embed's unsanitized fallback text into live markup. CDATA has the same
-///   shape (it exists only in foreign content, and lol_html passes its contents
-///   through untouched), so the whole region is left alone.
-/// * `iframe` is the only raw-text element the allow-list keeps, and it is
-///   allow-listed — so we can never delete the end tag that closes a raw-text
-///   run and spill its contents into the document as live markup. Adding a
-///   raw-text element to the unwrap path (see [`DROP_WITH_CONTENT`]) would break
-///   this.
-///
-/// `end_tag_drop_never_adds_markup` is the property test that stands behind all
-/// four; it is a differential against a real tree builder over generated
-/// fragments, not a list of examples, because examples are what missed them.
-///
-/// Returns `None` when there was nothing to drop — the overwhelmingly common
-/// case, which [`has_disallowed_end_tag`] settles without walking tags at all.
-///
-/// Runs on the rewriter's output rather than its input because "unpaired" is
-/// only knowable afterwards — and it must therefore run **before SVG
-/// re-insertion**, since SVG content has its own allow-list (`svg.rs`) full of
-/// tags like `</desc>` that this one has never heard of.
-fn drop_disallowed_end_tags(html: &str) -> Option<String> {
-    if !has_disallowed_end_tag(html.as_bytes()) {
+fn svg_attrs<'a>(tag: &str, attrs: &'a [Attribute]) -> Vec<OutAttr<'a>> {
+    let mut kept: Vec<OutAttr<'a>> = Vec::with_capacity(attrs.len() + 2);
+    let mut external = false;
+    for attr in attrs {
+        let name: &'a str = &attr.name.local;
+        let value: &'a str = &attr.value;
+        if !SVG_ATTRS.contains(name) {
+            continue;
+        }
+        let value: Cow<'a, str> = if name == "href" || name == "xlink:href" {
+            if !is_href_allowed(tag, value) {
+                continue;
+            }
+            if tag == "a" {
+                external |= is_external_link(value);
+            }
+            match prefix_fragment_href(value) {
+                Some(prefixed) => Cow::Owned(prefixed),
+                None => Cow::Borrowed(value),
+            }
+        } else if name == "id" || name == "name" {
+            Cow::Owned(prefix_id(value))
+        } else if SVG_FUNC_IRI_ATTRS.contains(&name) {
+            Cow::Owned(prefix_func_iris(value))
+        } else {
+            Cow::Borrowed(value)
+        };
+        kept.push((Cow::Borrowed(svg_attr_case(name)), value));
+    }
+    if tag == "a" && external {
+        kept.push(("target".into(), "_blank".into()));
+        kept.push(("rel".into(), "noopener noreferrer".into()));
+    }
+    kept
+}
+
+fn iframe_attrs(attrs: &[Attribute]) -> Option<Vec<OutAttr<'_>>> {
+    let src = attrs.iter().find(|a| &*a.name.local == "src")?;
+    let embed = normalize_embed(&src.value)?;
+    let mut kept: Vec<OutAttr<'_>> = attrs
+        .iter()
+        .filter(|a| matches!(&*a.name.local, "width" | "height" | "title"))
+        .map(|a| (Cow::Borrowed(&*a.name.local), Cow::Borrowed(&*a.value)))
+        .collect();
+    kept.push(("src".into(), embed.src.into()));
+    kept.push(("sandbox".into(), embed.sandbox.into()));
+    kept.push(("allow".into(), embed.allow.into()));
+    kept.push(("allowfullscreen".into(), "".into()));
+    kept.push(("loading".into(), "lazy".into()));
+    Some(kept)
+}
+
+fn input_attrs(attrs: &[Attribute]) -> Option<Vec<OutAttr<'static>>> {
+    let is_checkbox = attrs
+        .iter()
+        .any(|a| &*a.name.local == "type" && a.value.trim().eq_ignore_ascii_case("checkbox"));
+    if !is_checkbox {
         return None;
     }
-    Some(rewrite_dropping_disallowed_end_tags(html))
-}
-
-/// Whether the walk below could find anything to drop: is there a `</name`
-/// anywhere in `bytes` — at a tag position or not — whose name isn't
-/// allow-listed?
-///
-/// A deliberate over-approximation of the walk (which only considers real tag
-/// positions), so it is safe to skip the walk when this says no. Almost every
-/// body takes that exit, and taking it on a SIMD substring search over the bytes
-/// is what keeps the whole pass off the profile: the walk itself has to visit
-/// every attribute byte to know where tags end.
-fn has_disallowed_end_tag(bytes: &[u8]) -> bool {
-    memchr::memmem::find_iter(bytes, b"</").any(|lt| {
-        let name = &bytes[lt + 2..tag_name_end(bytes, lt + 2)];
-        name.first().is_some_and(u8::is_ascii_alphabetic) && !tag_allowed_bytes(name)
-    })
-}
-
-/// The index just past a **bare** end tag whose name ends at `name_end`: nothing
-/// between the name and the `>` but whitespace. None for anything else, which the
-/// walk then leaves alone.
-///
-/// This is the one deletable shape, and the restriction is a security boundary,
-/// not tidiness — see [`drop_disallowed_end_tags`]. It also needs no attribute
-/// scanning at all, so no divergence from the tokenizer's attribute states can
-/// put the cut in the wrong place.
-fn bare_end_tag_end(bytes: &[u8], name_end: usize) -> Option<usize> {
-    let mut i = name_end;
-    while bytes.get(i).copied().is_some_and(is_tag_ws) {
-        i += 1;
+    let mut kept: Vec<OutAttr<'static>> = vec![("type".into(), "checkbox".into())];
+    if attrs.iter().any(|a| &*a.name.local == "checked") {
+        kept.push(("checked".into(), "".into()));
     }
-    (bytes.get(i) == Some(&b'>')).then_some(i + 1)
+    kept.push(("disabled".into(), "".into()));
+    Some(kept)
 }
 
-/// Whether cutting the bytes at `lt` would let what precedes them join what
-/// follows into something that wasn't there before. Two ways that can happen,
-/// both in the data state, and both from a *complete* preceding token:
-///
-/// * A `<` the tokenizer emitted as a **character** — it does that when the next
-///   byte can't start a tag name, which is exactly the case when our `<` is next.
-///   Remove our bytes and it becomes a real tag-open: `<</body>img src=x
-///   onerror=alert(1)>` is inert text until the cut, then a live `<img>`. Only
-///   the immediately preceding byte can do this, because a `<` further back is
-///   still followed by the same byte afterwards.
-/// * An unterminated **character reference**: `&am</body>p;` joins into `&amp;`,
-///   which changes the text the reader sees (a reference can only ever produce
-///   character data, so this one mangles rather than injects — but the cut is
-///   supposed to be invisible).
-fn cut_would_splice(bytes: &[u8], lt: usize) -> bool {
-    if lt > 0 && bytes[lt - 1] == b'<' {
-        return true;
-    }
-    let mut i = lt;
-    while i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'#') {
-        i -= 1;
-    }
-    i > 0 && bytes[i - 1] == b'&'
+/// The tree builder's SVG tag-name case adjustment, for the names we keep.
+fn svg_tag_case(name: &str) -> &str {
+    const ADJUSTED: &[&str] = &[
+        "altGlyph",
+        "altGlyphDef",
+        "altGlyphItem",
+        "clipPath",
+        "feBlend",
+        "feColorMatrix",
+        "feComponentTransfer",
+        "feComposite",
+        "feConvolveMatrix",
+        "feDiffuseLighting",
+        "feDisplacementMap",
+        "feDistantLight",
+        "feDropShadow",
+        "feFlood",
+        "feFuncA",
+        "feFuncB",
+        "feFuncG",
+        "feFuncR",
+        "feGaussianBlur",
+        "feImage",
+        "feMerge",
+        "feMergeNode",
+        "feMorphology",
+        "feOffset",
+        "fePointLight",
+        "feSpecularLighting",
+        "feSpotLight",
+        "feTile",
+        "feTurbulence",
+        "glyphRef",
+        "linearGradient",
+        "radialGradient",
+        "textPath",
+    ];
+    ADJUSTED
+        .iter()
+        .find(|a| a.eq_ignore_ascii_case(name))
+        .copied()
+        .unwrap_or(name)
 }
 
-/// The rare path of [`drop_disallowed_end_tags`]: walk the tags the way the
-/// tokenizer does and cut the end tags the allow-list rejects.
-fn rewrite_dropping_disallowed_end_tags(html: &str) -> String {
-    let bytes = html.as_bytes();
-    let mut out: Option<String> = None;
-    // Everything before this has either been copied into `out` or dropped.
-    let mut kept_to = 0usize;
-    let mut i = 0usize;
-    // How deep we are in foreign content, by name-matched depth. Only ever an
-    // over-estimate (an unclosed `<svg>` holds it open to EOF, and integration
-    // points that hand parsing back to HTML aren't modelled), which costs missed
-    // cuts and nothing else.
-    let mut foreign_depth = 0usize;
-    while let Some(lt) = find_byte(bytes, i, b'<') {
-        i = lt + 1;
-        if bytes[lt..].starts_with(b"<!--") {
-            i = find_bytes(bytes, lt + 4, b"-->")
-                .map(|p| p + 3)
-                .unwrap_or(bytes.len());
-        } else if i < bytes.len() && matches!(bytes[i], b'!' | b'?') {
-            // Bogus comment / doctype: ends at the first `>`.
-            i = find_byte(bytes, i, b'>')
-                .map(|p| p + 1)
-                .unwrap_or(bytes.len());
-        } else if i < bytes.len() && bytes[i] == b'/' {
-            if !(i + 1 < bytes.len() && bytes[i + 1].is_ascii_alphabetic()) {
-                // `</>` or `</ …`: a bogus comment per spec, not an end tag.
-                i = find_byte(bytes, i + 1, b'>')
-                    .map(|p| p + 1)
-                    .unwrap_or(bytes.len());
-                continue;
-            }
-            let after_name = tag_name_end(bytes, lt + 2);
-            // An end tag may carry (ignored) attributes; the walk steps over the
-            // whole thing either way, but only a bare one can be cut.
-            let bare_end = bare_end_tag_end(bytes, after_name);
-            i = bare_end.unwrap_or_else(|| scan_to_tag_end(bytes, after_name).0);
-            let name = &bytes[lt + 2..after_name];
-            if let Some(end) = bare_end {
-                if foreign_depth == 0 && !tag_allowed_bytes(name) && !cut_would_splice(bytes, lt) {
-                    out.get_or_insert_with(|| String::with_capacity(html.len()))
-                        .push_str(&html[kept_to..lt]);
-                    kept_to = end;
-                }
-            }
-            if matching_name(name, FOREIGN_ROOTS).is_some() {
-                foreign_depth = foreign_depth.saturating_sub(1);
-            }
-        } else if i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-            let after_name = tag_name_end(bytes, i);
-            let (tag_end, self_closing) = scan_to_tag_end(bytes, after_name);
-            if !self_closing && matching_name(&bytes[i..after_name], FOREIGN_ROOTS).is_some() {
-                // In foreign content a `/` really does close the element, so a
-                // self-closing root opens nothing.
-                foreign_depth += 1;
-            }
-            // Markup inside a raw-text element is text, not tags (in practice
-            // only `<iframe>` gets here — every other raw-text element is
-            // dropped with its content by the main pass). A self-closing `/` is
-            // deliberately not consulted: an HTML element ignores it, so
-            // `<iframe …/>` still opens a raw-text run, and lol_html preserves
-            // the slash when it re-serializes the start tag.
-            i = match matching_name(&bytes[i..after_name], RAW_TEXT_ELEMENTS) {
-                Some(name) => skip_raw_text(bytes, tag_end, name),
-                None => tag_end,
-            };
-        }
-        // Anything else is a lone `<` in text; `i` already stepped past it.
-    }
-    // `has_disallowed_end_tag` over-approximates, so the walk can find nothing
-    // to cut (a `</body>` that turned out to sit inside an attribute value).
-    let mut out = out.unwrap_or_else(|| String::with_capacity(html.len()));
-    out.push_str(&html[kept_to..]);
-    out
-}
-
-/// Run the allow-list pass over `html`. Errors (rewriter failure) must be
-/// treated as fatal by the caller — there is no partial output to serve.
-pub fn sanitize_html_pass(html: &str) -> Result<String, String> {
-    sanitize_html_pass_observing_text(html, None)
-}
-
-/// [`sanitize_html_pass`], also handing `observe_text` every chunk of ordinary
-/// text it reads (not markup, comments, CDATA or raw text). That is the only
-/// place content can be put into the output afterwards without changing how
-/// the rest of it tokenizes — see `svg.rs`.
-pub fn sanitize_html_pass_observing_text(
-    html: &str,
-    mut observe_text: Option<&mut dyn FnMut(&str)>,
-) -> Result<String, String> {
-    let mut output = Vec::with_capacity(html.len());
-    let ending = std::cell::Cell::new(false);
-    let needs_text_handler = text_needs_handling(html);
-    let mut settings = Settings::new()
-        .append_element_content_handler(element!("*", handle_element))
-        .append_document_content_handler(doc_comments!(|c| {
-            c.remove();
-            Ok(())
-        }))
-        .append_document_content_handler(doctype!(|d| {
-            d.remove();
-            Ok(())
-        }));
-    if needs_text_handler || observe_text.is_some() {
-        settings = settings.append_document_content_handler(doc_text!(move |text| {
-            if let (TextType::Data, Some(observe)) = (text.text_type(), observe_text.as_mut()) {
-                observe(text.as_str());
-            }
-            handle_text(text)
-        }));
-    }
-    let mut rewriter = HtmlRewriter::new(settings, |chunk: &[u8]| {
-        if !ending.get() {
-            output.extend_from_slice(chunk);
-        }
-    });
-    rewriter.write(html.as_bytes()).map_err(|e| e.to_string())?;
-    // What lol_html only lets go of at the end is a token the input ended
-    // partway through: a tag (or a lone `<`). It passes that through raw, never
-    // handing it to `handle_element`. A browser drops it too, but output that
-    // ends inside a tag gets finished by whatever is appended to it — and
-    // clients of the feed-reader APIs wrap it in their own templates.
-    ending.set(true);
-    rewriter.end().map_err(|e| e.to_string())?;
-    let rewritten = String::from_utf8(output).map_err(|e| e.to_string())?;
-    Ok(drop_disallowed_end_tags(&rewritten).unwrap_or(rewritten))
+/// The tree builder's SVG attribute-name case adjustment, for the names we keep.
+fn svg_attr_case(name: &str) -> &str {
+    const ADJUSTED: &[&str] = &[
+        "attributeName",
+        "attributeType",
+        "baseFrequency",
+        "clipPathUnits",
+        "diffuseConstant",
+        "edgeMode",
+        "filterUnits",
+        "glyphRef",
+        "gradientTransform",
+        "gradientUnits",
+        "kernelMatrix",
+        "kernelUnitLength",
+        "keyPoints",
+        "keySplines",
+        "keyTimes",
+        "lengthAdjust",
+        "markerHeight",
+        "markerUnits",
+        "markerWidth",
+        "maskContentUnits",
+        "maskUnits",
+        "numOctaves",
+        "pathLength",
+        "patternContentUnits",
+        "patternTransform",
+        "patternUnits",
+        "preserveAlpha",
+        "preserveAspectRatio",
+        "primitiveUnits",
+        "refX",
+        "refY",
+        "repeatCount",
+        "repeatDur",
+        "specularConstant",
+        "specularExponent",
+        "spreadMethod",
+        "startOffset",
+        "stdDeviation",
+        "stitchTiles",
+        "surfaceScale",
+        "systemLanguage",
+        "tableValues",
+        "targetX",
+        "targetY",
+        "textLength",
+        "viewBox",
+        "xChannelSelector",
+        "yChannelSelector",
+        "zoomAndPan",
+    ];
+    ADJUSTED
+        .iter()
+        .find(|a| a.eq_ignore_ascii_case(name))
+        .copied()
+        .unwrap_or(name)
 }
 
 #[cfg(test)]
@@ -1063,7 +1175,7 @@ mod tests {
     use super::*;
 
     fn sanitize(html: &str) -> String {
-        sanitize_html_pass(html).unwrap()
+        super::sanitize(html, &mut Vec::new())
     }
 
     #[test]
@@ -1164,19 +1276,22 @@ mod tests {
         );
         assert_eq!(
             sanitize("<table><tr><td align=\"Center\" align=\"left\">t</td></tr></table>"),
-            "<table><tr><td align=\"center\">t</td></tr></table>"
+            "<table><tbody><tr><td align=\"center\">t</td></tr></tbody></table>"
         );
     }
 
     #[test]
     fn duplicate_href_with_a_bad_copy_is_dropped_entirely() {
         // A rewrite of the safe copy must not resurrect the removed attribute.
-        for html in [
-            "<a href=\"javascript:alert(1)\" href=\"#x\">t</a>",
-            "<a href=\"#x\" href=\"javascript:alert(1)\">t</a>",
-        ] {
-            assert_eq!(sanitize(html), "<a>t</a>", "{html}");
-        }
+        // Only the first copy exists for a browser (and the tokenizer).
+        assert_eq!(
+            sanitize("<a href=\"javascript:alert(1)\" href=\"#x\">t</a>"),
+            "<a>t</a>"
+        );
+        assert_eq!(
+            sanitize("<a href=\"#x\" href=\"javascript:alert(1)\">t</a>"),
+            "<a href=\"#uc-x\">t</a>"
+        );
     }
 
     #[test]
@@ -1225,9 +1340,8 @@ mod tests {
 
     #[test]
     fn entity_carrying_ids_stay_in_step_and_idempotent() {
-        // Values are rewritten raw. If they were decoded first, lol_html (which
-        // escapes `"` but not `&`) would peel an entity layer per pass, so the
-        // id and the href would disagree and a second pass would drift again.
+        // An id and its references are rewritten from the same decoded value
+        // and escaped once, so they stay in step and a second pass is a no-op.
         let once = sanitize("<h2 id=\"a&amp;b\">x</h2><a href=\"#a&amp;b\">y</a>");
         assert!(once.contains("id=\"uc-a&amp;b\""), "{once}");
         assert!(once.contains("href=\"#uc-a&amp;b\""), "{once}");
@@ -1238,8 +1352,7 @@ mod tests {
     fn a_rewritten_fragment_href_cannot_smuggle_a_scheme() {
         // The written value always begins with `#`, so no scheme can appear.
         let out = sanitize("<a href=\"#&#106;avascript:alert(1)\">x</a>");
-        assert!(out.contains("href=\"#uc-"), "{out}");
-        assert!(!out.contains("javascript:alert(1)\">"), "{out}");
+        assert!(out.starts_with("<a href=\"#uc-"), "{out}");
     }
 
     #[test]
@@ -1475,13 +1588,13 @@ mod tests {
 
     #[test]
     fn table_alignment_kept_only_for_real_alignments() {
-        let aligned = r#"<table><tr><th align="left">a</th><th align="center">b</th><td align="right">c</td></tr></table>"#;
+        let aligned = r#"<table><tbody><tr><th align="left">a</th><th align="center">b</th><td align="right">c</td></tr></tbody></table>"#;
         assert_eq!(sanitize(aligned), aligned);
         // Anything outside the GFM vocabulary is dropped, and `align` is not a
         // global — it only exists on cells.
         assert_eq!(
             sanitize(r#"<table><tr><td align="expression(x)">c</td></tr></table>"#),
-            "<table><tr><td>c</td></tr></table>"
+            "<table><tbody><tr><td>c</td></tr></tbody></table>"
         );
         // `align` is scoped to cells, not global — including on the legacy-HTML
         // tags where it used to be valid, which is where it would most plausibly
@@ -1498,14 +1611,12 @@ mod tests {
         // padded/uppercase/entity-obfuscated value must be rewritten, not just
         // accepted — otherwise the cell renders unaligned despite the attribute.
         for raw in [r#" CENTER "#, "Center", "&#99;enter"] {
-            let out = sanitize(&format!("<td align=\"{raw}\">x</td>"));
-            assert_eq!(out, r#"<td align="center">x</td>"#, "{raw}");
+            let out = sanitize(&format!(
+                "<table><tr><td align=\"{raw}\">x</td></tr></table>"
+            ));
+            assert!(out.contains(r#"<td align="center">x</td>"#), "{raw}: {out}");
         }
-        // Already canonical: left untouched, so no start-tag re-serialization.
-        let canonical = r#"<td align="center">x</td>"#;
-        assert_eq!(sanitize(canonical), canonical);
-        // Idempotent, like every other rewrite in this pass.
-        let once = sanitize(r#"<td align=" CENTER ">x</td>"#);
+        let once = sanitize(r#"<table><tr><td align=" CENTER ">x</td></tr></table>"#);
         assert_eq!(sanitize(&once), once);
     }
 
@@ -1515,31 +1626,6 @@ mod tests {
             sanitize(r#"<p data-para-id="7" bogus="1">x</p>"#),
             r#"<p data-para-id="7">x</p>"#
         );
-    }
-
-    #[test]
-    fn tag_allowed_bytes_matches_tag_allowed() {
-        // The end-tag pass reads the allow-list through a bucketed index, so a
-        // tag that lands in no bucket would silently lose its end tags.
-        for tag in ALLOWED_TAGS {
-            assert!(
-                tag_allowed_bytes(tag.as_bytes()),
-                "{tag} missing from the index"
-            );
-            assert!(
-                tag_allowed_bytes(tag.to_ascii_uppercase().as_bytes()),
-                "{tag} not matched case-insensitively"
-            );
-        }
-        for tag in DROP_WITH_CONTENT
-            .iter()
-            .chain(&["body", "html", "head", ""])
-        {
-            assert!(
-                !tag_allowed_bytes(tag.as_bytes()),
-                "{tag} wrongly allow-listed"
-            );
-        }
     }
 
     #[test]
@@ -1556,84 +1642,34 @@ mod tests {
         // are stray too — a real `<script>` leaves no end tag behind.
         assert_eq!(sanitize("<p>a</p></script><p>b</p>"), "<p>a</p><p>b</p>");
         assert_eq!(sanitize("<p>a</p></custom><p>b</p>"), "<p>a</p><p>b</p>");
-        // Allow-listed end tags are untouched, paired or not: a browser and a
-        // tree builder both just ignore a stray one.
-        assert_eq!(sanitize("<p>a</p></div><p>b</p>"), "<p>a</p></div><p>b</p>");
-    }
-
-    #[test]
-    fn an_end_tag_with_attributes_is_left_alone() {
-        // lol_html hands an unpaired end tag through byte-for-byte, attributes
-        // and all, so a feed can park markup in one where the main pass never
-        // reaches it. `</body " a="x><img …>">` is a single ignored token; ending
-        // the "tag" anywhere but its real `>` cuts that value open and the
-        // payload goes live. Only bare end tags are cut, so none of this is
-        // reachable — at the cost of leaving a (vanishingly rare) attributed
-        // `</body>` in place.
-        for html in [
-            r#"<p>a</p></body " x="y><img src=q onerror=alert(1)>">"#,
-            r#"<p>a</p></o " x="y><script>alert(1)</script>">"#,
-            r#"<p>a</p></body class="x><p>b</p>"#,
-            "<p>a</p></body it's><p>b</p>",
-            // Nor may it swallow the rest of the document looking for a `>`.
-            "<p>a</p></body",
-        ] {
-            let out = drop_disallowed_end_tags(html).unwrap_or_else(|| html.to_string());
-            assert_eq!(out, html, "{html}");
-            // The main pass drops a tag the input ends partway through (the
-            // unclosed quote makes `class="x>…` one), so only the others reach
-            // the end-tag pass whole.
-            if !html.ends_with("</body") && !html.contains("class=") {
-                assert_eq!(sanitize(html), html, "{html}");
-            }
-        }
+        // So are allow-listed ones: only end tags for elements we wrote exist.
+        assert_eq!(sanitize("<p>a</p></div><p>b</p>"), "<p>a</p><p>b</p>");
     }
 
     #[test]
     fn end_tag_shaped_text_inside_markup_is_left_alone() {
-        // The pass walks tags the way the tokenizer does, so a `</body>` that is
-        // not an end tag at all must survive byte-identically.
-        let attr = "<p title=\"</body>\">a</p>";
-        assert_eq!(sanitize(attr), attr);
+        // A `</body>` that is not an end tag at all is text, kept (escaped).
+        assert_eq!(
+            sanitize("<p title=\"</body>\">a</p>"),
+            "<p title=\"&lt;/body&gt;\">a</p>"
+        );
         // Inside a raw-text element the "tags" are text — including a
         // self-closed `iframe`, since an HTML element ignores the `/` and opens
-        // the raw-text run anyway. The main pass empties every iframe it keeps,
-        // so only the end-tag pass on its own can observe this.
+        // the raw-text run anyway. An embed keeps none of it.
         for open in [
             r#"<iframe src="https://www.youtube.com/embed/abc123">"#,
             r#"<iframe src="https://www.youtube.com/embed/abc123"/>"#,
         ] {
-            let html = format!("{open}</body><p>fallback</p></iframe>");
-            let out = drop_disallowed_end_tags(&html).unwrap_or_else(|| html.clone());
-            assert_eq!(out, html);
+            let out = sanitize(&format!("{open}</body><p>fallback</p></iframe>after"));
+            assert!(out.ends_with("></iframe>after"), "{out}");
+            assert!(!out.contains("fallback"), "{out}");
         }
-    }
-
-    #[test]
-    fn a_cut_that_would_splice_its_neighbours_is_refused() {
-        // A lone `<` is emitted as a *character* precisely because our `<`
-        // follows it, so deleting our bytes would promote it to a tag-open and
-        // fabricate a live element out of inert text.
-        // The main pass escapes every such `<` first (see `handle_text`), so
-        // this is the end-tag pass's own guard, exercised on its own.
-        for html in [
-            "<p>hi</p><</body>img src=x onerror=alert(1)>",
-            "<p>a < b</p><</html>img src=x onerror=alert(1)>",
-        ] {
-            let out = drop_disallowed_end_tags(html).unwrap_or_else(|| html.to_string());
-            assert_eq!(out, html, "{html}");
-        }
-        // An unterminated character reference would join across the cut too.
-        // Only text is at stake there, but the cut is meant to be invisible.
-        assert_eq!(sanitize("<p>&am</body>p;</p>"), "<p>&am</body>p;</p>");
-        // The terminated form has nothing to join to, so it is cut as usual.
-        assert_eq!(sanitize("<p>&amp;</body>x</p>"), "<p>&amp;x</p>");
     }
 
     #[test]
     fn deletions_cannot_change_how_the_rest_tokenizes() {
-        // One of each shape `output_parses_to_allow_listed_markup_only` stands
-        // behind; see `handle_text`.
+        // Each was a working injection against the lol_html pass, which kept
+        // input bytes that then tokenized differently around its deletions.
         let iframe = r#"<iframe src="https://www.youtube.com/embed/abc123">"#;
         let payload = "<img src=x onerror=alert(1)>";
         for html in [
@@ -1652,7 +1688,7 @@ mod tests {
             format!("<math><math></p><![CDATA[>{payload}]]>"),
         ] {
             let out = sanitize(&html);
-            assert!(disallowed_markup(&out, false).is_none(), "{html}\n=> {out}");
+            assert!(disallowed_markup(&out).is_none(), "{html}\n=> {out}");
         }
         // The escape changes nothing a reader sees.
         assert_eq!(sanitize("<p>a << b</p>"), "<p>a &lt;&lt; b</p>");
@@ -1671,11 +1707,7 @@ mod tests {
         // Self-closed, which lol_html takes literally in MathML.
         let self_closed = r#"<math><math></p><iframe src="https://www.youtube.com/embed/abc123"/><a title="</iframe><img src=q onerror=alert(1)>">"#;
         let out = crate::sanitize_entry_html(self_closed, &mut Vec::new()).unwrap();
-        assert_eq!(
-            disallowed_markup_even_if_appended_to(&out, false),
-            None,
-            "{out}"
-        );
+        assert_eq!(disallowed_markup_even_if_appended_to(&out), None, "{out}");
         assert!(crate::sanitize_entry_html(
             r#"<math><iframe src="https://www.youtube.com/embed/abc123"/></math>"#,
             &mut Vec::new()
@@ -1684,20 +1716,16 @@ mod tests {
         for prefix in ["<math><math></p>", "<math =x>"] {
             let input = format!("{prefix}{payload}");
             let out = crate::sanitize_entry_html(&input, &mut Vec::new()).unwrap();
-            assert_eq!(
-                disallowed_markup_even_if_appended_to(&out, false),
-                None,
-                "{out}"
-            );
+            assert_eq!(disallowed_markup_even_if_appended_to(&out), None, "{out}");
         }
     }
 
     #[test]
-    fn elements_with_an_unremovable_attribute_are_not_kept() {
-        // lol_html can't remove an attribute named `=…` (#1637), and
-        // re-serializing the tag turned one into the value of the attribute
-        // before it, so the next attribute's text went live.
-        for (input, expected) in [
+    fn an_equals_named_attribute_cannot_carry_the_next_one() {
+        // lol_html couldn't remove an attribute named `=…` (#1637), and
+        // re-serializing the tag made it the value of the attribute before it,
+        // so the next attribute's text went live (#2446).
+        for (input, text) in [
             ("<p =onclick=alert(1)>t</p>", "t"),
             (r#"<img src=x data-a/=" title="z onerror=alert(1) z">"#, ""),
             (
@@ -1714,7 +1742,13 @@ mod tests {
             ),
             ("<math =x><mi>x</mi></math>y", "y"),
         ] {
-            assert_eq!(sanitize(input), expected, "{input}");
+            let out = sanitize(input);
+            assert_eq!(
+                disallowed_markup_even_if_appended_to(&out),
+                None,
+                "{input} -> {out}"
+            );
+            assert!(out.contains(text), "{input} -> {out}");
         }
     }
 
@@ -1730,119 +1764,6 @@ mod tests {
             "<p>x</p>"
         );
         assert_eq!(sanitize("<p>x</p>trailing text"), "<p>x</p>trailing text");
-    }
-
-    #[test]
-    fn dropping_a_stray_end_tag_cannot_fabricate_markup() {
-        // Escaped text either side of the cut stays escaped: the tokenizer is in
-        // the data state on both sides, so the halves join as text.
-        let out = sanitize("<p>&lt;img src=x onerror=alert(1)</body>&gt;</p>");
-        assert_eq!(out, "<p>&lt;img src=x onerror=alert(1)&gt;</p>");
-    }
-
-    /// Every element and attribute the fragment `html` parses to, per a real
-    /// (html5ever) tree builder — the same shape a browser builds.
-    fn tree_shape(html: &str) -> Vec<String> {
-        let mut shape: Vec<String> = Vec::new();
-        for node in scraper::Html::parse_fragment(html).tree.nodes() {
-            if let Some(el) = node.value().as_element() {
-                let name = el.name().to_owned();
-                shape.extend(el.attrs().map(|(attr, _)| format!("{name}@{attr}")));
-                shape.push(name);
-            }
-        }
-        shape.sort();
-        shape
-    }
-
-    #[test]
-    fn end_tag_drop_never_adds_markup() {
-        // The invariant the end-tag pass rests on — its output must tree-build to
-        // nothing that wasn't already there — held as a *differential* against a
-        // real tree builder over generated fragments. Every bypass this pass has
-        // had was found this way and missed by hand-written examples, so keep it a
-        // property, not a list of cases (issue #1455).
-        //
-        // The pass is exercised directly, on arbitrary strings rather than only
-        // rewriter output: it adds nothing anywhere, which is stronger than it
-        // needs to be and leaves nothing to whitelist.
-        //
-        // Shapes that have produced a mis-parse: punctuation the tokenizer treats
-        // specially, quotes where an attribute name goes, raw text and foreign
-        // content, half a character reference, a payload to notice going live.
-        const PIECES: &[&str] = &[
-            "<",
-            ">",
-            "/",
-            "=",
-            "\"",
-            "'",
-            "&",
-            " ",
-            "a",
-            "x=y",
-            "</body>",
-            "</html>",
-            "</o",
-            "<p>",
-            "</p>",
-            "<img src=q onerror=alert(1)>",
-            "<script>alert(1)</script>",
-            "&am",
-            "p;",
-            "&#3",
-            "9;",
-            "-->",
-            "]]>",
-            "😀",
-            "<div title=",
-            "</iframe>",
-            "<math>",
-            "<mtext>",
-            "<svg>",
-            "</svg>",
-            "</ ",
-            "</>",
-            r#"<iframe src="https://www.youtube.com/embed/abc123">"#,
-        ];
-        // A deterministic LCG, so a failure reproduces from its seed alone.
-        let mut seed = 0x2545_F491_4F6C_DD1Du64;
-        let mut next = move || {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963);
-            (seed >> 33) as usize
-        };
-        let mut cut_something = 0usize;
-        for _ in 0..50_000 {
-            let input: String = (0..2 + next() % 8)
-                .map(|_| PIECES[next() % PIECES.len()])
-                .collect();
-            let Some(out) = drop_disallowed_end_tags(&input) else {
-                continue;
-            };
-            cut_something += usize::from(out != input);
-            let before = tree_shape(&input);
-            for item in tree_shape(&out) {
-                assert!(
-                    before.contains(&item),
-                    "the end-tag pass added {item}\n  in : {input:?}\n  out: {out:?}"
-                );
-            }
-            // Stored summaries are re-sanitized on every read, so a second pass
-            // must not find more to cut.
-            assert_eq!(
-                drop_disallowed_end_tags(&out).unwrap_or_else(|| out.clone()),
-                out,
-                "not idempotent: {input:?}"
-            );
-        }
-        // Guard against the generator drifting into shapes that never cut, which
-        // would leave the property above vacuously true.
-        assert!(
-            cut_something > 1_000,
-            "only {cut_something} inputs were cut"
-        );
     }
 
     /// Why `html`, as a browser parses it, is not something the allow-list
@@ -1863,15 +1784,15 @@ mod tests {
         (!forced).then(|| format!("{tag} target={target:?} rel={rel:?}"))
     }
 
-    fn disallowed_markup(html: &str, svg: bool) -> Option<String> {
+    fn disallowed_markup(html: &str) -> Option<String> {
         use html5ever::ns;
         for node in scraper::Html::parse_fragment(html).tree.nodes() {
             let Some(el) = node.value().as_element() else {
                 continue;
             };
             let tag = el.name();
-            // Inline SVG has its own allow-list (`svg.rs`, tested there). Inside
-            // `<math>` a browser parses it as MathML, under a MathML `<svg>`.
+            // SVG has its own allow-list (`allowlist.rs`). Inside `<math>` a
+            // browser parses it as MathML, under a MathML `<svg>`.
             let is_svg = el.name.ns == ns!(svg)
                 || (el.name.ns == ns!(mathml)
                     && node
@@ -1881,7 +1802,7 @@ mod tests {
                         .any(|e| e.name.ns == ns!(mathml) && e.name() == "svg"));
             if is_svg {
                 let lower = tag.to_ascii_lowercase();
-                if !svg || !crate::svg::ALLOWED_SVG_TAGS.contains(&lower.as_str()) {
+                if !crate::allowlist::ALLOWED_SVG_TAGS.contains(&lower.as_str()) {
                     return Some(format!("<svg:{tag}>"));
                 }
                 if let Some(bad) = unforced_link_attr(tag, el) {
@@ -1902,7 +1823,10 @@ mod tests {
             }
             // `parse_fragment`'s own wrappers (their attributes are still
             // checked below).
-            if !tag_allowed(tag) && !matches!(tag, "html" | "body") {
+            if !crate::allowlist::HTML_TAGS.contains(&tag)
+                && !crate::allowlist::MATHML_TAGS.contains(&tag)
+                && !matches!(tag, "html" | "body")
+            {
                 return Some(format!("<{tag}>"));
             }
             if let Some(bad) = unforced_link_attr(tag, el) {
@@ -1947,101 +1871,15 @@ mod tests {
     /// gets concatenated (feed-reader API clients wrap it in their own
     /// templates), so it must not end partway through a tag that whatever
     /// follows would complete: `"'>` closes a tag from any tag state.
-    fn disallowed_markup_even_if_appended_to(html: &str, svg: bool) -> Option<String> {
-        disallowed_markup(html, svg).or_else(|| disallowed_markup(&format!("{html}\"'>"), svg))
-    }
-
-    #[test]
-    fn output_parses_to_allow_listed_markup_only() {
-        // The property the whole pass exists for, checked end to end: a browser
-        // parsing the output must find nothing the allow-list rejects. Every edit
-        // the pass makes deletes bytes from a stream it tokenized once, so each is
-        // a chance for the browser to tokenize what's left differently — a lone
-        // `<` joining the next tag's name, or a dropped `</math>`/`<center>`
-        // leaving an embed's fallback text parsed as MathML instead of raw text.
-        // Like `end_tag_drop_never_adds_markup`, this is a differential against a
-        // real tree builder over generated fragments, not a list of examples.
-        const PIECES: &[&str] = &[
-            "<",
-            ">",
-            "/",
-            "=",
-            "\"",
-            " ",
-            "a",
-            "<p>",
-            "</p>",
-            "<foo>",
-            "</foo>",
-            r#"<p class="fixed footnote-content" class="absolute katex-html">"#,
-            r#"<p class=" katex-html  hidden ">"#,
-            "<!--c-->",
-            "<!doctype html>",
-            "<center>",
-            "<font color=red>",
-            "<math>",
-            "</math>",
-            "<mi>",
-            "</mi>",
-            "<mtext>",
-            "<annotation>",
-            "</annotation>",
-            r#"<annotation-xml encoding="text/html">"#,
-            "</annotation-xml>",
-            "<![CDATA[",
-            "]]>",
-            "<svg>",
-            "</svg>",
-            "<table>",
-            "<script>alert(1)</script>",
-            "<title>",
-            "</title>",
-            "<img src=q onerror=alert(1)>",
-            "img src=q onerror=alert(1)>",
-            "a href=javascript:alert(1)>",
-            // An attribute named `="` after a valueless one (#1637).
-            r#"<img src=q alt /=" title="x onerror=alert(1) ">"#,
-            "<math =x>",
-            "<mi =x>",
-            "<mtext =x>",
-            "<p =x>",
-            "<math><math></p>",
-            "<foo>",
-            r#"<a title="</iframe><img src=q onerror=alert(1)>">"#,
-            r#"<iframe src="https://www.youtube.com/embed/abc123">"#,
-            "</iframe>",
-        ];
-        // A deterministic LCG, so a failure reproduces from its seed alone.
-        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-        let mut next = move || {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963);
-            (seed >> 33) as usize
-        };
-        let mut sanitized = 0usize;
-        for _ in 0..50_000 {
-            let input: String = (0..2 + next() % 8)
-                .map(|_| PIECES[next() % PIECES.len()])
-                .collect();
-            // A rewriter error is a refusal, which serves nothing.
-            let Ok(out) = sanitize_html_pass(&input) else {
-                continue;
-            };
-            sanitized += 1;
-            if let Some(bad) = disallowed_markup_even_if_appended_to(&out, false) {
-                panic!("output parses to {bad}\n  in : {input:?}\n  out: {out:?}");
-            }
-        }
-        assert!(sanitized > 45_000, "only {sanitized} inputs were sanitized");
+    fn disallowed_markup_even_if_appended_to(html: &str) -> Option<String> {
+        disallowed_markup(html).or_else(|| disallowed_markup(&format!("{html}\"'>")))
     }
 
     #[test]
     fn pipeline_output_parses_to_allow_listed_markup_only() {
-        // The same property through the whole pipeline, whose MathJax and SVG
-        // stages rewrite the input before this pass and after it. Reinserting
-        // SVG is the one place markup is added after the pass, so it must land
-        // only where the pass read text (see `svg.rs`).
+        // Generated fragments, parsed as a browser would, contain only
+        // allow-listed markup, whole pipeline included (MathJax containers are
+        // converted and fed back through the pass).
         const PIECES: &[&str] = &[
             r#"<a href="/x" target=_blank>"#,
             r#"<a href="/x" target=_blank rel=opener>"#,
@@ -2077,6 +1915,40 @@ mod tests {
             // breakout would drop the rest into HTML.
             "<font color=red>",
             r#"<svg><desc><font color=red></font></desc><image name="x" href="https://e.com/a.png"></image></svg>"#,
+            "/",
+            "=",
+            " ",
+            "</p>",
+            "</foo>",
+            r#"<p class="fixed footnote-content" class="absolute katex-html">"#,
+            r#"<p class=" katex-html  hidden ">"#,
+            "<!doctype html>",
+            "<center>",
+            "<mi>",
+            "</mi>",
+            "<mtext>",
+            "<annotation>",
+            "</annotation>",
+            r#"<annotation-xml encoding="text/html">"#,
+            "</annotation-xml>",
+            "<table>",
+            "<script>alert(1)</script>",
+            "<title>",
+            "</title>",
+            "a href=javascript:alert(1)>",
+            r#"<img src=q alt /=" title="x onerror=alert(1) ">"#,
+            "<math =x>",
+            "<mi =x>",
+            "<mtext =x>",
+            "<p =x>",
+            "<math><math></p>",
+            r#"<a title="</iframe><img src=q onerror=alert(1)>">"#,
+            "<mjx-container/>",
+            r#"<mjx-container><mjx-math><a href="/x">"#,
+            "<!-- x",
+            "<table><p>",
+            "<table><tr>",
+            "<li><table><li>",
         ];
         let mut seed = 0x0DDB_1A5E_5BAD_5EEDu64;
         let mut next = move || {
@@ -2094,7 +1966,7 @@ mod tests {
                 continue;
             };
             sanitized += 1;
-            if let Some(bad) = disallowed_markup_even_if_appended_to(&out, true) {
+            if let Some(bad) = disallowed_markup_even_if_appended_to(&out) {
                 panic!("output parses to {bad}\n  in : {input:?}\n  out: {out:?}");
             }
         }
@@ -2147,6 +2019,8 @@ mod tests {
         // up to well past MAX_DOM_DEPTH, between payloads whose survival the
         // oracle would notice.
         const REPEATED: &[&str] = &[
+            "<mjx-container/>",
+            "<table><p>",
             "<g>",
             "<svg>",
             "<svg><g/></svg>",
@@ -2216,7 +2090,7 @@ mod tests {
                     let Ok(out) = crate::sanitize_entry_html(&input, &mut Vec::new()) else {
                         continue;
                     };
-                    if let Some(bad) = disallowed_markup_even_if_appended_to(&out, true) {
+                    if let Some(bad) = disallowed_markup_even_if_appended_to(&out) {
                         panic!("output parses to {bad}\n  in : {input:?}\n  out: {out:?}");
                     }
                 }
@@ -2235,5 +2109,484 @@ mod tests {
             ),
             r#"<ol role="doc-endnotes"><li role="doc-endnote" aria-label="Footnote 1">x</li></ol>"#
         );
+    }
+
+    /// Every attribute a browser would see on the output, by element.
+    fn parsed_attrs(html: &str) -> Vec<(String, String, String)> {
+        let doc = scraper::Html::parse_fragment(html);
+        doc.tree
+            .nodes()
+            .filter_map(|n| n.value().as_element())
+            .flat_map(|el| {
+                el.attrs()
+                    .map(|(k, v)| (el.name().to_string(), k.to_string(), v.to_string()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn past_bypasses_leave_no_live_markup() {
+        // Each of these was a working injection against the lol_html pass
+        // (#1637/#2446, #2454, the raw-text unwrap mXSS, the end-tag dropper).
+        for input in [
+            r#"<img src=x data-a/=" title="z onerror=alert(1) z">"#,
+            "<iframe src=\"https://www.youtube.com/embed/x\"><foo></iframe><p title=\"</iframe><img src=x onerror=alert(1)>\">",
+            "<math><iframe src=\"https://www.youtube.com/embed/x\"/><p title=\"</iframe><img src=x onerror=alert(1)>\">",
+            "<title><img src=x onerror=alert(1)></title>",
+            "<<foo>img src=x onerror=alert(1)>",
+            "<p>a</body \" x=\"y><img src=q onerror=alert(1)>\">",
+            "<select><xmp><script>alert(1)</script></xmp></select>",
+            "<frameset><style><img src=x onerror=alert(1)></style>",
+            "<svg><style><img src=x onerror=alert(1)></style></svg>",
+            "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>",
+            "<p>&lt;img src=x onerror=alert(1)</body>&gt;</p>",
+        ] {
+            {
+                let out = sanitize(input);
+                for (el, name, value) in parsed_attrs(&out) {
+                    assert!(!name.starts_with("on"), "{input} -> {out}: {el} {name}");
+                    assert!(!value.contains("javascript"), "{input} -> {out}");
+                }
+                assert!(!out.contains("<script"), "{input} -> {out}");
+            }
+        }
+    }
+
+    #[test]
+    fn output_has_no_markup_characters_but_our_own_tags() {
+        let out = sanitize(r#"<p title="a<b>&quot;c" data-x='>'>x &lt; y <![CDATA[z]]></p>"#);
+        assert_eq!(
+            out,
+            r#"<p title="a&lt;b&gt;&quot;c" data-x="&gt;">x &lt; y </p>"#
+        );
+    }
+
+    #[test]
+    fn urls_are_checked_on_every_element_that_carries_them() {
+        let out = sanitize(
+            r#"<svg><a href="javascript:alert(1)">x</a><a xlink:href="javascript:alert(1)">y</a><image href="data:text/html,x"/></svg>"#,
+        );
+        assert!(!out.contains("javascript"), "{out}");
+        assert!(!out.contains("data:text"), "{out}");
+    }
+
+    #[test]
+    fn name_is_namespaced_in_every_namespace() {
+        // An SVG `<a name>` that a browser puts in HTML would clobber `window`.
+        let out = sanitize(r#"<svg><a name="x">y</a></svg>"#);
+        assert!(out.contains(r#"name="uc-x""#), "{out}");
+    }
+
+    #[test]
+    fn a_dropped_region_ends_only_at_its_own_end_tag() {
+        // draw.io exports: HTML labels in a dropped foreignObject, then SVG.
+        let out = sanitize(
+            "<div><svg><switch><foreignObject><div><div>A</div></div></foreignObject>\
+             <text>A</text></switch><rect width=\"1\"/></svg><p>after</p></div>",
+        );
+        assert_eq!(
+            out,
+            "<div><svg><switch><text>A</text></switch><rect width=\"1\"></rect></svg>\
+             <p>after</p></div>"
+        );
+        assert_eq!(
+            sanitize(
+                "<svg><g transform=\"scale(2)\"><foo><g></g></foo><circle r=\"5\"/></g></svg>"
+            ),
+            "<svg><g transform=\"scale(2)\"><circle r=\"5\"></circle></g></svg>"
+        );
+        // An unclosed option still ends with the element around it.
+        assert_eq!(sanitize("<div><option>a<option>b</div>c"), "<div></div>c");
+        // A second `<select>` is parsed as `</select>`.
+        assert_eq!(sanitize("<select><select><p>after</p>"), "<p>after</p>");
+    }
+
+    #[test]
+    fn data_attribute_names_are_plain() {
+        let out = sanitize(r#"<p data-a<img="x" data-ok="y">t</p>"#);
+        assert_eq!(out, r#"<p data-ok="y">t</p>"#);
+    }
+
+    #[test]
+    fn deep_nesting_is_unwrapped_not_refused() {
+        let input = format!("{}x{}", "<div>".repeat(5000), "</div>".repeat(5000));
+        let out = sanitize(&input);
+        assert_eq!(out.matches("<div>").count(), MAX_DOM_DEPTH);
+        assert!(out.contains('x'));
+    }
+
+    #[test]
+    fn formatting_is_reconstructed_where_a_browser_would() {
+        assert_eq!(
+            sanitize("<p><i>a</p><p>b</i>c</p>"),
+            "<p><i>a</i></p><p><i>b</i>c</p>"
+        );
+        // Not into table structure, where only cells may follow.
+        assert_eq!(
+            sanitize("<a>x<table> <tr><td>y</table></a>"),
+            "<a>x <table><tbody><tr><td>y</td></tr></tbody></table></a>"
+        );
+        assert_eq!(
+            sanitize("<ul><li><b>a</li><li>b</b>c</li></ul>"),
+            "<ul><li><b>a</b></li><li><b>b</b>c</li></ul>"
+        );
+    }
+
+    #[test]
+    fn content_before_a_tables_first_row_goes_before_the_table() {
+        // Where a browser foster-parents it (narration numbers it there too).
+        assert_eq!(
+            sanitize("<table><div>Hoisted</div><tr><td>A</td></tr></table>"),
+            "<div>Hoisted</div><table><tbody><tr><td>A</td></tr></tbody></table>"
+        );
+        assert_eq!(sanitize("<table>x</table>"), "x<table></table>");
+        // Table structure closes what went before the table.
+        assert_eq!(
+            sanitize("<table><p>a<tr><td>b</table>"),
+            "<p>a</p><table><tbody><tr><td>b</td></tr></tbody></table>"
+        );
+        // After a row it's too late: it gets a cell of its own.
+        assert_eq!(
+            sanitize("<table><tr><td>A</td></tr>x</table>"),
+            "<table><tbody><tr><td>A</td></tr><tr><td>x</td></tr></tbody></table>"
+        );
+    }
+
+    #[test]
+    fn mathjax_containers_end_where_their_markup_does() {
+        let x = r#"<mjx-mi><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi>"#;
+        // A self-closed container (`/>` means nothing in HTML) once looped
+        // forever by feeding itself back in.
+        assert_eq!(
+            sanitize("<p>See <mjx-container/> here</p>"),
+            "<p>See  here</p>"
+        );
+        // `\href` puts an `<a>` inside `mjx-math`; the math after it stays.
+        let out = sanitize(&format!(
+            r#"<mjx-container><mjx-math>{x}<a href="/y">{x}</a><mjx-mn><mjx-c class="mjx-c31"></mjx-c></mjx-mn></mjx-math></mjx-container> B"#
+        ));
+        assert!(out.contains("<mn>1</mn>"), "{out}");
+        assert!(out.ends_with("</math> B"), "{out}");
+        // An unclosed container at the end of input keeps its math, however
+        // the input ends.
+        // Nor does an unclosed container lose what it absorbed.
+        let out = sanitize(&format!(
+            "<mjx-container><mjx-math>{x}<p>A</p></mjx-assistive-mml><p>B</p>"
+        ));
+        assert!(out.contains('A') && out.contains('B'), "{out}");
+        for tail in ["<!-- truncated", "<b", r#"<mjx-x title="abc"#] {
+            let out = sanitize(&format!(
+                "<p>a<mjx-container><mjx-math>{x}</mjx-math>{tail}"
+            ));
+            assert!(out.contains("<mi>𝑥</mi>"), "{tail}: {out}");
+        }
+    }
+
+    #[test]
+    fn misnested_content_before_a_table_stays_well_formed() {
+        // Found by review: hoisted content sat above the table on our stack
+        // while the output had no table between them.
+        for input in [
+            "<a href=https://e.com><table><p>link text<tr><td>c</td></tr></table>",
+            "<b><table><pre>x</pre><tr><td>c</table>after",
+            "<ul><li><table><li>x</table>",
+        ] {
+            let once = sanitize(input);
+            assert_eq!(sanitize(&once), once, "{input}");
+            assert!(!once.contains("<li><li>"), "{once}");
+        }
+    }
+
+    #[test]
+    fn a_table_waiting_for_its_first_row_is_kept() {
+        // Its end tag ends a dropped region inside it.
+        assert_eq!(
+            sanitize("<table><select></table><p>visible</p>"),
+            "<table></table><p>visible</p>"
+        );
+        // A browser ignores end tags for what was open before the table.
+        assert_eq!(
+            sanitize("<b><table>x</b><tr><td>y</table>"),
+            "<b>x<table><tbody><tr><td>y</td></tr></tbody></table></b>"
+        );
+        // A table never opens inside a `<p>`.
+        let out = sanitize("<p><a href=x><math><mi><table><a href=y>z<tr><td>c</table>after");
+        assert_eq!(sanitize(&out), out);
+        // Nor does deferring it lose a `<pre>`'s leading blank line (parsing
+        // drops the first of these newlines).
+        assert!(
+            sanitize("<pre><table>\n\nfoo<tr><td>c</table></pre>").starts_with("<pre>\n\n\nfoo")
+        );
+    }
+
+    #[test]
+    fn foreign_content_ends_where_a_browser_ends_it() {
+        assert_eq!(sanitize("<svg></p>visible"), "<svg></svg>visible");
+        assert_eq!(
+            sanitize("<ruby><li><rt>x</rt></ruby>"),
+            "<ruby><li></li><rt>x</rt></ruby>"
+        );
+    }
+
+    #[test]
+    fn formatting_reopens_as_it_was_open() {
+        // A link around a block stays around it.
+        assert_eq!(
+            sanitize("<a href=/x><h2>Title</h2></a>"),
+            "<a href=\"/x\"></a><h2><a href=\"/x\">Title</a></h2>"
+        );
+        // Outermost first, so attributes inherit as they did.
+        assert_eq!(
+            sanitize("<p><b lang=en><i lang=fr>a</p><p>b</i> c</b>"),
+            "<p><b lang=\"en\"><i lang=\"fr\">a</i></b></p><p><b lang=\"en\"><i lang=\"fr\">b</i> c</b></p>"
+        );
+        // Two of the same stay two.
+        assert_eq!(
+            sanitize("<p><b><b>a</p><p>b</b> c</b>"),
+            "<p><b><b>a</b></b></p><p><b><b>b</b> c</b></p>"
+        );
+    }
+
+    #[test]
+    fn what_ends_a_select_or_option_ends_its_dropped_region() {
+        for input in [
+            "<select><option>one</option><textarea></textarea><p>after</p>",
+            "<select><option>one</option><input><p>after</p>",
+            "<div><option>a<option>b</option><p>after</p></div>",
+        ] {
+            assert!(sanitize(input).contains("<p>after</p>"), "{input}");
+        }
+    }
+
+    #[test]
+    fn markup_unwrapped_in_an_svg_desc_cannot_close_the_svg() {
+        assert_eq!(
+            sanitize("<svg><desc><svg></svg></desc><rect width=10 /></svg>"),
+            "<svg><desc></desc><rect width=\"10\"></rect></svg>"
+        );
+    }
+
+    #[test]
+    fn a_misnested_formatting_end_tag_leaves_the_block_whole() {
+        // As the adoption agency does: the rest stays in the block, unbolded.
+        assert_eq!(
+            sanitize("<strong><p>Intro</strong> more</p><p>Next</p>"),
+            "<strong></strong><p><strong>Intro</strong> more</p><p>Next</p>"
+        );
+        let out = sanitize("<a href=/p><div><h3>Title</h3></a><p>Summary</p></div><p>Next</p>");
+        assert!(out.contains("<p>Summary</p></div><p>Next</p>"), "{out}");
+        assert!(out.contains("<h3><a href=\"/p\">Title</a></h3>"), "{out}");
+    }
+
+    #[test]
+    fn reopening_continues_past_one_spot_at_the_depth_cap() {
+        let input = format!(
+            "{}<p><i>a</p>{}z{}<p><u>x</p><p>y</p>",
+            "<div>".repeat(300),
+            "<div>".repeat(MAX_DOM_DEPTH - 300),
+            "</div>".repeat(MAX_DOM_DEPTH)
+        );
+        assert!(sanitize(&input).ends_with("<p><u>y</u></p>"));
+    }
+
+    #[test]
+    fn reconstruction_output_is_bounded_by_the_input() {
+        let link = format!("<a href=\"https://e.com/{}\">", "x".repeat(2000));
+        let input = format!("{link}{}", "<p>y</p>".repeat(20_000));
+        let out = sanitize(&input);
+        assert!(
+            out.len() < 3 * input.len(),
+            "{} vs {}",
+            out.len(),
+            input.len()
+        );
+    }
+
+    #[test]
+    fn preserves_camel_case_attributes() {
+        let out = sanitize(r#"<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>"#);
+        assert!(out.contains(r#"viewBox="0 0 10 10""#), "{out}");
+        assert!(out.contains("<circle"));
+    }
+
+    #[test]
+    fn case_folded_input_is_adjusted_back() {
+        // Browsers adjust known SVG attributes/tags to canonical case; the
+        // html5ever foreign-content parse does the same.
+        let out = sanitize(r#"<svg viewbox="0 0 10 10"><lineargradient id="g"/></svg>"#);
+        assert!(out.contains(r#"viewBox="0 0 10 10""#), "{out}");
+        assert!(out.contains("<linearGradient"), "{out}");
+    }
+
+    #[test]
+    fn drops_script_and_event_handlers() {
+        let out = sanitize(
+            r#"<svg onload="alert(1)"><script>alert(1)</script><circle onclick="x" r="1"/></svg>"#,
+        );
+        assert!(!out.contains("script"), "{out}");
+        assert!(!out.contains("onload"), "{out}");
+        assert!(!out.contains("onclick"), "{out}");
+        assert!(out.contains("<circle r=\"1\"></circle>"), "{out}");
+    }
+
+    #[test]
+    fn drops_foreign_object_subtree() {
+        let out = sanitize(
+            r#"<svg><foreignObject><img src="x" onerror="alert(1)"></foreignObject><rect width="5"/></svg>"#,
+        );
+        assert!(!out.to_lowercase().contains("foreignobject"), "{out}");
+        assert!(!out.contains("img"), "{out}");
+        assert!(out.contains("<rect width=\"5\"></rect>"), "{out}");
+    }
+
+    #[test]
+    fn svg_source_target_and_rel_never_survive() {
+        assert_eq!(
+            sanitize(
+                r##"<svg><a href="#x" target="_blank" rel="opener"><text>in</text></a><a href="/\x" target="_self" rel="opener"><text>out</text></a></svg>"##
+            ),
+            r##"<svg><a href="#uc-x"><text>in</text></a><a href="/\x" target="_blank" rel="noopener noreferrer"><text>out</text></a></svg>"##
+        );
+    }
+
+    #[test]
+    fn href_rules_per_element() {
+        let out = sanitize(
+            r#"<svg><a href="javascript:alert(1)"><text>bad</text></a><a href="https://x.com"><text>ok</text></a><linearGradient href="https://evil.com/g"/><image href="data:image/png;base64,AA=="/></svg>"#,
+        );
+        assert!(!out.contains("javascript:"), "{out}");
+        assert!(out.contains(r#"href="https://x.com""#), "{out}");
+        assert!(out.contains(r#"rel="noopener noreferrer""#), "{out}");
+        // Non-image/non-a href must be a #fragment ref.
+        assert!(!out.contains("evil.com"), "{out}");
+        assert!(out.contains("data:image/png"), "{out}");
+    }
+
+    #[test]
+    fn only_svg_namespace_elements_are_emitted() {
+        // Under `<desc>` these are HTML elements (`<image>` becomes `<img>`).
+        let out = sanitize(
+            r#"<svg><desc><font color="red">t</font><image name="getElementById"/><a href="https://x.com">l</a></desc><rect width="1"/></svg>"#,
+        );
+        assert!(!out.contains("font"), "{out}");
+        assert!(!out.contains("getElementById"), "{out}");
+        assert!(!out.contains("<a"), "{out}");
+        assert!(out.contains(r#"<rect width="1"></rect>"#), "{out}");
+    }
+
+    #[test]
+    fn deeply_but_legitimately_nested_svg_still_round_trips() {
+        // The guard must not clip real (merely group-heavy) illustrations: a
+        // tree that fits under MAX_DOM_DEPTH is emitted in full. 100 levels is
+        // already far past anything real; the debug build's fat frames keep
+        // these tests off the limit itself (see the margin note in limits.rs).
+        let levels = 100;
+        let deep = format!(
+            "<svg>{}<circle r=\"1\"/>{}</svg>",
+            "<g>".repeat(levels),
+            "</g>".repeat(levels)
+        );
+        let out = sanitize(&deep);
+        assert_eq!(
+            out.matches("<g").count(),
+            levels,
+            "{}",
+            &out[..out.len().min(200)]
+        );
+        assert!(out.contains("<circle r=\"1\"></circle>"), "{out}");
+    }
+
+    // Namespacing tests use escaped strings rather than `r#"…"#`: the literals
+    // contain `"#`, which closes a single-hash raw string early.
+
+    #[test]
+    fn namespaces_ids_with_their_paint_references() {
+        // A gradient is reached by `url(#id)`; if the id moves and the funcIRI
+        // doesn't, the shape renders unpainted.
+        let out = sanitize(concat!(
+            "<svg><defs><linearGradient id=\"g\"><stop stop-color=\"red\"/></linearGradient>",
+            "<clipPath id=\"c\"><rect/></clipPath></defs>",
+            "<rect fill=\"url(#g)\" clip-path=\"url(#c)\" stroke=\"url(#g)\"/></svg>"
+        ));
+        assert!(out.contains("id=\"uc-g\""), "{out}");
+        assert!(out.contains("id=\"uc-c\""), "{out}");
+        assert!(out.contains("fill=\"url(#uc-g)\""), "{out}");
+        assert!(out.contains("clip-path=\"url(#uc-c)\""), "{out}");
+        assert!(out.contains("stroke=\"url(#uc-g)\""), "{out}");
+        assert!(!out.contains("url(#g)"), "{out}");
+    }
+
+    #[test]
+    fn namespaces_mask_filter_and_template_references() {
+        let out = sanitize(concat!(
+            "<svg><defs><mask id=\"m\"><rect/></mask>",
+            "<filter id=\"f\"><feGaussianBlur in=\"SourceGraphic\"/></filter>",
+            "<symbol id=\"s\"><circle/></symbol></defs>",
+            "<g mask=\"url(#m)\" filter=\"url(#f)\"><text href=\"#s\">x</text></g></svg>"
+        ));
+        assert!(out.contains("mask=\"url(#uc-m)\""), "{out}");
+        assert!(out.contains("filter=\"url(#uc-f)\""), "{out}");
+        assert!(out.contains("id=\"uc-s\""), "{out}");
+        assert!(out.contains("href=\"#uc-s\""), "{out}");
+        // Filter primitives' `in` names a value inside the filter, not a
+        // document id, so it must keep its original value.
+        assert!(out.contains("in=\"SourceGraphic\""), "{out}");
+    }
+
+    #[test]
+    fn namespaces_every_func_iri_attribute() {
+        // Driven off the constant so a typo in an entry can't ship silently.
+        for attr in SVG_FUNC_IRI_ATTRS {
+            let out = sanitize(&format!("<svg><rect {attr}=\"url(#g)\"/></svg>"));
+            assert!(
+                out.contains(&format!("{attr}=\"url(#uc-g)\"")),
+                "{attr} not namespaced: {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn namespaces_the_legacy_xlink_href_form() {
+        // Older SVG in the wild references templates via xlink:href.
+        let out = sanitize(concat!(
+            "<svg><defs><symbol id=\"s\"><circle/></symbol></defs>",
+            "<text xlink:href=\"#s\">x</text></svg>"
+        ));
+        assert!(out.contains("id=\"uc-s\""), "{out}");
+        assert!(out.contains("xlink:href=\"#uc-s\""), "{out}");
+    }
+
+    #[test]
+    fn matches_url_case_insensitively() {
+        // `url(` is a CSS function token; `URL(#g)` left unrewritten would point
+        // at the pre-rename id and the shape would render unpainted.
+        let out = sanitize("<svg><linearGradient id=\"g\"/><rect fill=\"URL(#g)\"/></svg>");
+        assert!(out.contains("id=\"uc-g\""), "{out}");
+        assert!(out.contains("fill=\"URL(#uc-g)\""), "{out}");
+    }
+
+    #[test]
+    fn leaves_filter_primitive_value_names_alone() {
+        // `in`/`in2`/`result` name values within one filter, not document ids.
+        let out = sanitize(concat!(
+            "<svg><filter id=\"f\"><feGaussianBlur in=\"SourceGraphic\" result=\"blur\"/>",
+            "<feBlend in=\"blur\" in2=\"SourceGraphic\"/></filter></svg>"
+        ));
+        assert!(out.contains("result=\"blur\""), "{out}");
+        assert!(out.contains("in=\"blur\""), "{out}");
+        assert!(out.contains("in2=\"SourceGraphic\""), "{out}");
+        assert!(!out.contains("uc-blur"), "{out}");
+        assert!(!out.contains("uc-SourceGraphic"), "{out}");
+    }
+
+    #[test]
+    fn leaves_non_reference_paint_values_alone() {
+        let out = sanitize(
+            "<svg><rect fill=\"#ff0000\" stroke=\"none\" clip-path=\"circle(50%)\"/></svg>",
+        );
+        assert!(out.contains("fill=\"#ff0000\""), "{out}");
+        assert!(out.contains("stroke=\"none\""), "{out}");
+        assert!(out.contains("clip-path=\"circle(50%)\""), "{out}");
     }
 }
