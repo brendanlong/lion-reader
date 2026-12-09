@@ -50,5 +50,6 @@ export function safeRedirectPath(target: string | null | undefined, fallback = "
  * the extension's connect page, is where they land however they get an account.
  */
 export function withRedirectParam(path: string, redirect: string | null): string {
-  return redirect ? `${path}?redirect=${encodeURIComponent(safeRedirectPath(redirect))}` : path;
+  const target = safeRedirectPath(redirect, "");
+  return target ? `${path}?redirect=${encodeURIComponent(target)}` : path;
 }

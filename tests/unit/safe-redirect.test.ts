@@ -63,6 +63,6 @@ describe("withRedirectParam", () => {
   });
 
   it("never passes an off-site redirect along", () => {
-    expect(withRedirectParam("/register", "//evil.com")).toBe("/register?redirect=%2Fall");
+    expect(withRedirectParam("/register", "//evil.com")).toBe("/register");
   });
 });
