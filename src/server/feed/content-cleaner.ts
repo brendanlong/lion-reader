@@ -213,10 +213,10 @@ export function cleanContent(
  * fixed cost of scheduling a thread-pool task isn't worth paying (mirroring
  * `sanitizeEntryHtmlAsync`).
  *
- * Intended for app-server request paths (saved articles, on-demand
- * full-content fetch). Background jobs (feed fetching, email ingest)
- * deliberately use the synchronous `cleanContent` — they already run off the
- * request path, so the async hop would be pure overhead.
+ * Intended for request paths (saved articles, on-demand full-content fetch,
+ * the email webhook). Background jobs deliberately use the synchronous
+ * `cleanContent` — they already run off the request path, so the async hop
+ * would be pure overhead.
  */
 export async function cleanContentAsync(
   html: string,
