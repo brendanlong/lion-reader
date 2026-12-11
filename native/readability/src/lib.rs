@@ -22,6 +22,8 @@ pub struct ExtractOptions {
     pub keep_classes: Option<bool>,
     /// Character threshold for content detection (Mozilla `charThreshold`).
     pub char_threshold: Option<u32>,
+    /// Remove blocks whose text is mostly links (default true).
+    pub clean_link_dense: Option<bool>,
 }
 
 #[napi(object)]
@@ -46,6 +48,9 @@ fn build_config(options: Option<&ExtractOptions>) -> Config {
         }
         if let Some(char_threshold) = options.char_threshold {
             cfg.char_threshold = char_threshold as usize;
+        }
+        if let Some(clean_link_dense) = options.clean_link_dense {
+            cfg.clean_link_dense = clean_link_dense;
         }
     }
     cfg

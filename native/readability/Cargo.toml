@@ -15,8 +15,9 @@ crate-type = ["cdylib"]
 [dependencies]
 # Fork until niklak/dom_smoothie#254 and #256 are released (#2345): upstream drops
 # section headings whose class contains "header" (Substack's
-# `header-anchor-post`). The fork also extends #254 to h1/h4-h6.
-dom_smoothie = { git = "https://github.com/brendanlong/dom_smoothie", rev = "cbc0e0e3b1078c63e58067f73cc1a13358938389" }
+# `header-anchor-post`). The fork also extends #254 to h1/h4-h6, and adds
+# `Config::clean_link_dense`, which emails turn off.
+dom_smoothie = { git = "https://github.com/brendanlong/dom_smoothie", rev = "b6a730ac7b20d9cacd19ac7a710c6a6cb4a4bf8f" }
 # The tree builder dom_smoothie parses with (via dom_query), run first to bound
 # its cost (src/parse_guard.rs, which checks the versions agree).
 html5ever = "0.40.1"
