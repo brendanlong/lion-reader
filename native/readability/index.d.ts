@@ -8,6 +8,8 @@ export interface ExtractOptions {
   keepClasses?: boolean;
   /** Character threshold for content detection (Mozilla `charThreshold`). */
   charThreshold?: number;
+  /** Remove blocks whose text is mostly links (default true). */
+  cleanLinkDense?: boolean;
 }
 
 export interface ExtractedArticle {

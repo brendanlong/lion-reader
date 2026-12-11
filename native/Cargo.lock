@@ -586,7 +586,7 @@ dependencies = [
 [[package]]
 name = "dom_smoothie"
 version = "0.20.0"
-source = "git+https://github.com/brendanlong/dom_smoothie?rev=cbc0e0e3b1078c63e58067f73cc1a13358938389#cbc0e0e3b1078c63e58067f73cc1a13358938389"
+source = "git+https://github.com/brendanlong/dom_smoothie?rev=b6a730ac7b20d9cacd19ac7a710c6a6cb4a4bf8f#b6a730ac7b20d9cacd19ac7a710c6a6cb4a4bf8f"
 dependencies = [
  "dom_query",
  "flagset",

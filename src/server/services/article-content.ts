@@ -166,6 +166,8 @@ export interface ProcessedArticleContent {
  *   often short, accept a shorter input than a web page).
  * @param options.minCleanedLength - Passed to Readability (uploads, being
  *   trusted user content, accept a shorter extraction than a web page).
+ * @param options.cleanLinkDense - Passed to Readability (emails keep
+ *   link-dense blocks).
  * @throws `CONTENT_TOO_LARGE` when the stored HTML (images still inline
  *   included) is over the saved-article limit, checked here since conversions
  *   (PDF, Markdown, `.docx`) and inlined images can grow what was fetched
@@ -179,6 +181,7 @@ export async function processArticleContent(
     objectsPrefix: string | null;
     minContentLength?: number;
     minCleanedLength?: number;
+    cleanLinkDense?: boolean;
   }
 ): Promise<ProcessedArticleContent> {
   const { html, pluginContent, preCleanedContent } = bundle;
@@ -200,6 +203,7 @@ export async function processArticleContent(
     url: baseUrl ?? undefined,
     minContentLength: options.minContentLength,
     minCleanedLength: options.minCleanedLength,
+    cleanLinkDense: options.cleanLinkDense,
     imageUrlPrefix,
   };
   const readability = options.offload
