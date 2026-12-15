@@ -26,6 +26,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { applyUnreadCounts } from "@/lib/cache/operations";
 import { trpc, type TRPCClientUtils } from "@/lib/trpc/client";
 import { goToSidebarFeed } from "@/components/layout/sidebar-feed-navigation";
+import { setShowUnreadCounts } from "@/lib/hooks/useShowUnreadCounts";
 import {
   renderWithTrpc,
   stubMemoryLocalStorage,
@@ -94,6 +95,8 @@ describe("Sidebar", () => {
     vi.clearAllMocks();
     mockPathname.mockReturnValue("/all");
     stubMemoryLocalStorage();
+    // The preference's in-memory cache outlives the stubbed storage.
+    setShowUnreadCounts(true);
   });
 
   it("renders the nav counts and tag sections from queries", async () => {
@@ -103,6 +106,17 @@ describe("Sidebar", () => {
     expect(await screen.findByText("Tech")).toBeInTheDocument();
     // "All Items" nav count from entries.countLists (rendered as "(18)").
     expect(await screen.findByText("(18)")).toBeInTheDocument();
+  });
+
+  it("hides every count, but not the lists, when unread counts are turned off", async () => {
+    setShowUnreadCounts(false);
+    renderWithTrpc(<Sidebar />, { handlers: baseHandlers() });
+
+    await expandTechTag();
+    expect(await screen.findByText("Feed One")).toBeInTheDocument();
+    expect(screen.getByText("Tech")).toBeInTheDocument();
+    // Nav (18), tag (5) and subscription (5) counts.
+    expect(screen.queryByText(/^\(\d+\)$/)).not.toBeInTheDocument();
   });
 
   it("loads a section's subscriptions when expanded", async () => {

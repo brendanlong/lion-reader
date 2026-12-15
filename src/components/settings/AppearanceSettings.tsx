@@ -7,6 +7,7 @@
  * - Text justification for entry content
  * - Font family for entry content
  * - Entry list density
+ * - Sidebar unread counts
  */
 
 "use client";
@@ -17,6 +18,8 @@ import { useIsEInkDisplay } from "@/lib/theme/eink";
 import { useIsHydrated } from "@/lib/hooks/useIsHydrated";
 import { useAppearance, useEntryTextStyles } from "@/lib/appearance/AppearanceProvider";
 import { OptionGroup } from "@/components/settings/OptionGroup";
+import { SwitchRow } from "@/components/ui/switch";
+import { setShowUnreadCounts, useShowUnreadCounts } from "@/lib/hooks/useShowUnreadCounts";
 import type {
   TextSize,
   TextJustification,
@@ -81,6 +84,7 @@ export function AppearanceSettings() {
       <ThemeSettings />
       <ArticleTextSettings />
       <EntryListSettings />
+      <SidebarSettings />
     </div>
   );
 }
@@ -169,6 +173,22 @@ export function EntryListSettings() {
         value={settings.listDensity}
         options={LIST_DENSITY_OPTIONS}
         onChange={(listDensity) => updateSettings({ listDensity })}
+      />
+    </SettingsSection>
+  );
+}
+
+export function SidebarSettings() {
+  const showUnreadCounts = useShowUnreadCounts();
+
+  return (
+    <SettingsSection id="sidebar" title="Sidebar" description="Applies to this browser only.">
+      <SwitchRow
+        id="show-unread-counts-label"
+        label="Show unread counts"
+        description="The number of unread articles next to each feed, tag, and list."
+        checked={showUnreadCounts}
+        onChange={() => setShowUnreadCounts(!showUnreadCounts)}
       />
     </SettingsSection>
   );

@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Pick your font, text size, and list layout, and choose a theme for daytime, late-night reading, or e-ink screens.",
-  publishedAt: new Date("2026-10-20T02:39:57Z"),
+  publishedAt: new Date("2026-12-15T12:00:00Z"),
   score: 80,
   starred: false,
   summaryHtml: `<p>Lion Reader offers <strong>Light</strong>, <strong>Dark</strong>, and <strong>e-paper</strong> themes, with an Auto option that follows your device&rsquo;s setting and switches to e-paper on e-ink readers. Choose a serif or sans-serif font, adjust text size and alignment, and switch between Comfortable and Compact list views; settings save per device.</p>`,
@@ -35,6 +35,10 @@ const article: DemoArticle = {
     <h3>Roomy or Compact Lists</h3>
 
     <p>The default <strong>Comfortable</strong> list shows each article as a card with a short preview. Switch to <strong>Compact</strong> to fit many more articles on screen at once when you&rsquo;re working through a backlog.</p>
+
+    <h3>Hide Unread Counts</h3>
+
+    <p>If a growing number next to every feed feels like a to-do list, turn off <strong>Show unread counts</strong>. Your feeds and tags stay in the sidebar; only the numbers go away.</p>
   `,
 };
 

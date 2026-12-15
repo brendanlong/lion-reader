@@ -12,6 +12,7 @@ import { EditIcon, CloseIcon } from "@/components/ui/icons";
 import { ClientLink } from "@/components/ui/client-link";
 import type { SubscriptionRow } from "@/lib/local-db/subscriptions";
 import { untitledSubscriptionLabel } from "@/lib/collections";
+import { useShowUnreadCounts } from "@/lib/hooks/useShowUnreadCounts";
 
 // ============================================================================
 // Types
@@ -48,6 +49,7 @@ export function SubscriptionItem({
   const isCollection = subscription.type === "collection";
   const displayTitle = subscription.title || untitledSubscriptionLabel(subscription.type);
   const subHref = `/subscription/${subscription.id}`;
+  const showUnreadCounts = useShowUnreadCounts();
 
   return (
     <li className="group relative flex items-center">
@@ -65,7 +67,7 @@ export function SubscriptionItem({
         {/* pr-8 keeps long titles clear of the desktop hover-overlay buttons;
             on hover-less devices the buttons are in-flow, so reclaim the space */}
         <span className="hover-none:pr-2 truncate pr-8">{displayTitle}</span>
-        {subscription.unreadCount > 0 && (
+        {showUnreadCounts && subscription.unreadCount > 0 && (
           <span className="ui-text-xs text-muted shrink-0 tabular-nums group-hover:hidden">
             ({subscription.unreadCount})
           </span>

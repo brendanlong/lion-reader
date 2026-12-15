@@ -106,6 +106,13 @@ export const SETTINGS_SEARCH_INDEX = [
     keywords: ["list density", "compact", "comfortable", "spacing", "preview", "snippet", "cards"],
   },
   {
+    id: "sidebar",
+    page: "/settings/appearance",
+    title: "Sidebar",
+    description: "Show or hide unread counts next to your feeds, tags, and lists.",
+    keywords: ["unread counts", "badges", "numbers", "hide counts", "distraction", "inbox zero"],
+  },
+  {
     id: "mark-read",
     page: "/settings/reading",
     title: "Mark as Read",

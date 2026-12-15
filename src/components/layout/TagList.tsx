@@ -20,6 +20,7 @@ import { isSidebarLinkCurrent, useSidebarSelection } from "@/lib/hooks/useSideba
 import { UNCATEGORIZED_SECTION, isInSidebarSection } from "@/lib/sidebar-sections";
 import { TagSubscriptionList } from "./TagSubscriptionList";
 import { useLocalTags, useUnreadCounts } from "@/lib/hooks/useLocalTags";
+import { useShowUnreadCounts } from "@/lib/hooks/useShowUnreadCounts";
 import { countKey, type CountedList } from "@/lib/local-db/counts";
 import type { SubscriptionRow } from "@/lib/local-db/subscriptions";
 
@@ -63,6 +64,7 @@ function TagSection({
   onPrefetch,
   children,
 }: TagSectionProps) {
+  const showUnreadCounts = useShowUnreadCounts();
   return (
     <li>
       <div className="flex min-h-[44px] items-center">
@@ -86,7 +88,7 @@ function TagSection({
           isActive={isActive}
           icon={<ColorDot color={color} size="sm" />}
           label={label}
-          count={count}
+          count={showUnreadCounts ? count : 0}
           onClick={onNavigate}
           onPrefetch={onPrefetch}
         />
