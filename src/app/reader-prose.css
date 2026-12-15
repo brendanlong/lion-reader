@@ -127,6 +127,23 @@
   margin-bottom: 0;
 }
 
+/* A footnote marker is a superscript digit, a few px wide: widen the area that
+   hovers or taps it without moving the text. */
+.reader-prose sup > a[href^="#"] {
+  padding: 0.25em 0.3em;
+  margin: -0.25em -0.3em;
+}
+/* The marker whose note the preview card is showing. E-paper carries state on
+   borders, not fills. */
+.reader-prose a[data-footnote-open] {
+  background: var(--accent-subtle);
+  border-radius: 2px;
+}
+.epaper .reader-prose a[data-footnote-open] {
+  background: none;
+  outline: 1px solid currentColor;
+}
+
 /* Tighten the space between footnotes now that each is a single line + body. */
 .reader-prose .footnote-section > li {
   margin-top: 0.5em;

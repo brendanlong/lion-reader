@@ -14,10 +14,49 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { cloneFootnote, findFootnote, placeFootnotePopover } from "@/lib/footnotes";
 
-/** Hover this long before a preview opens, so sweeping across text doesn't flash cards. */
-const OPEN_DELAY_MS = 150;
-/** Grace period to move from the marker into the card (to select text or follow a link). */
-const CLOSE_DELAY_MS = 200;
+/**
+ * Hover this long before a preview opens, so sweeping the pointer across a
+ * marker-dense paragraph doesn't flash cards. Moving from one marker to
+ * another while a card is open switches at once.
+ */
+const OPEN_DELAY_MS = 300;
+/** Grace period to move from the (tiny) marker into the card, to select text or follow a link. */
+const CLOSE_DELAY_MS = 300;
+
+/** Tallest a card gets before it scrolls. */
+const MAX_CARD_HEIGHT = "min(24rem, 60vh)";
+
+/** {@link MAX_CARD_HEIGHT} in px. */
+function maxCardHeight(): number {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return Math.min(24 * rem, 0.6 * window.innerHeight);
+}
+
+/** Set on a marker while its note is showing. */
+const OPEN_MARKER_ATTRIBUTE = "data-footnote-open";
+
+/**
+ * The part of the window the article shows through: its nearest scrolling
+ * ancestor (below the sticky header, beside the sidebar), or the window.
+ */
+function visibleArea(container: Element) {
+  let top = 0;
+  let left = 0;
+  let bottom = window.innerHeight;
+  let right = document.documentElement.clientWidth;
+  for (let el = container.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY === "auto" || overflowY === "scroll") {
+      const rect = el.getBoundingClientRect();
+      top = Math.max(top, rect.top);
+      left = Math.max(left, rect.left);
+      bottom = Math.min(bottom, rect.bottom);
+      right = Math.min(right, rect.right);
+      break;
+    }
+  }
+  return { top, left, bottom, right };
+}
 
 interface OpenFootnote {
   marker: HTMLAnchorElement;
@@ -69,10 +108,13 @@ export function useFootnotePreview(
       if (marker === current) return;
       const note = findFootnote(marker, container);
       if (!note) return;
-      openTimer = setTimeout(() => {
-        current = marker;
-        setOpen({ marker, note, container });
-      }, delay);
+      openTimer = setTimeout(
+        () => {
+          current = marker;
+          setOpen({ marker, note, container });
+        },
+        current ? 0 : delay
+      );
     };
     const hide = (delay: number) => {
       cancel();
@@ -100,8 +142,13 @@ export function useFootnotePreview(
     const onFocusOut = () => hide(0);
     // Following the link (or any click in the article) dismisses the preview.
     const onClick = () => hide(0);
+    // Capture phase, stopped, so Escape closes the card and not the article
+    // (the reader's own Escape shortcut), like the dialog does.
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && current) hide(0);
+      if (e.key !== "Escape" || !current) return;
+      e.stopPropagation();
+      e.preventDefault();
+      hide(0);
     };
     cardHandlers.current = { enter: cancel, leave: () => hide(CLOSE_DELAY_MS) };
 
@@ -110,7 +157,7 @@ export function useFootnotePreview(
     container.addEventListener("focusin", onFocusIn);
     container.addEventListener("focusout", onFocusOut);
     container.addEventListener("click", onClick);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       cancel();
       container.removeEventListener("pointerover", onPointerOver);
@@ -118,7 +165,7 @@ export function useFootnotePreview(
       container.removeEventListener("focusin", onFocusIn);
       container.removeEventListener("focusout", onFocusOut);
       container.removeEventListener("click", onClick);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       setOpen(null);
     };
   }, [containerRef, content]);
@@ -150,7 +197,6 @@ export function FootnotePopover({
   textSizeClass,
 }: FootnotePopoverProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
 
   // Fixed-position, so it follows its marker through scrolls and resizes
   // (focusing a marker from the keyboard scrolls it into view, so closing on
@@ -159,17 +205,37 @@ export function FootnotePopover({
     const card = cardRef.current;
     if (!card) return;
     const marker = footnote.marker.getBoundingClientRect();
-    const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
-    const onScreen = marker.bottom > 0 && marker.top < viewport.height;
-    setPosition(
-      onScreen ? placeFootnotePopover(marker, card.getBoundingClientRect(), viewport) : null
-    );
+    const bounds = visibleArea(footnote.container);
+    // Hidden, not closed, while its marker is scrolled out of view.
+    if (marker.bottom <= bounds.top || marker.top >= bounds.bottom) {
+      card.style.visibility = "hidden";
+      return;
+    }
+    // The card's natural size, ignoring the height cap the last placement set.
+    const borders = card.offsetHeight - card.clientHeight;
+    const size = {
+      width: card.offsetWidth,
+      height: Math.min(card.scrollHeight + borders, maxCardHeight()),
+    };
+    // Set directly rather than through state: this runs on every scroll frame.
+    const { top, left, maxHeight } = placeFootnotePopover(marker, size, bounds);
+    card.style.top = `${top}px`;
+    card.style.left = `${left}px`;
+    card.style.maxHeight = `min(${MAX_CARD_HEIGHT}, ${maxHeight}px)`;
+    card.style.visibility = "visible";
   }, [footnote]);
 
   useLayoutEffect(() => {
     cardRef.current?.replaceChildren(cloneFootnote(footnote.note, footnote.container));
     place();
   }, [footnote, place]);
+
+  // Marks the marker whose note is showing (styled in reader-prose.css).
+  useEffect(() => {
+    const { marker } = footnote;
+    marker.setAttribute(OPEN_MARKER_ATTRIBUTE, "");
+    return () => marker.removeAttribute(OPEN_MARKER_ATTRIBUTE);
+  }, [footnote]);
 
   useEffect(() => {
     let frame = 0;
@@ -189,11 +255,12 @@ export function FootnotePopover({
   return createPortal(
     <div
       ref={cardRef}
-      role="note"
-      aria-label="Footnote"
+      // Visual only: the marker is a link to the real note, which is where
+      // assistive tech (and Enter) already goes; a copy would just repeat it.
+      aria-hidden="true"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      className={`${textSizeClass} reader-prose prose-a:text-accent footnote-preview border-edge-strong bg-surface epaper:shadow-none fixed z-50 max-h-[40vh] w-max max-w-[min(28rem,calc(100vw-1rem))] overflow-y-auto rounded-lg border px-4 py-3 shadow-lg`}
+      className={`${textSizeClass} reader-prose prose-a:text-accent footnote-preview border-edge-emphasis epaper:border-edge-strong bg-surface epaper:shadow-none fixed z-50 w-max max-w-[min(28rem,calc(100vw-1rem))] min-w-[min(12rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border px-4 py-3 shadow-lg`}
       style={{
         ...textStyle,
         // A note is secondary text: a step smaller than the article, and never
@@ -203,9 +270,13 @@ export function FootnotePopover({
             ? `calc(${textStyle.fontSize} * 0.875)`
             : undefined,
         textAlign: "left",
-        top: position?.top ?? 0,
-        left: position?.left ?? 0,
-        visibility: position ? "visible" : "hidden",
+        lineHeight: 1.5,
+        // Placed (and shown) by `place`, once it can measure the card; React
+        // leaves these alone afterwards because they never change.
+        top: 0,
+        left: 0,
+        maxHeight: MAX_CARD_HEIGHT,
+        visibility: "hidden",
       }}
     />,
     document.body

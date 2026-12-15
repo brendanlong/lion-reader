@@ -141,7 +141,8 @@ describe("cloneFootnote", () => {
 });
 
 describe("placeFootnotePopover", () => {
-  const viewport = { width: 800, height: 600 };
+  // The article's scroll area: below a 60px header, right of a 100px sidebar.
+  const bounds = { top: 60, bottom: 600, left: 100, right: 900 };
   const size = { width: 200, height: 100 };
   const markerAt = (top: number, left: number) => ({
     top,
@@ -150,29 +151,36 @@ describe("placeFootnotePopover", () => {
     right: left + 10,
   });
 
-  it("goes below the marker, centered on it, when it fits", () => {
-    expect(placeFootnotePopover(markerAt(100, 400), size, viewport)).toEqual({
-      top: 120 + FOOTNOTE_POPOVER_GAP,
-      left: 405 - 100,
+  it("goes above the marker, over text already read, centered on it", () => {
+    expect(placeFootnotePopover(markerAt(300, 500), size, bounds)).toEqual({
+      top: 300 - FOOTNOTE_POPOVER_GAP - size.height,
+      left: 505 - size.width / 2,
+      maxHeight: 300 - FOOTNOTE_POPOVER_GAP - FOOTNOTE_POPOVER_MARGIN - bounds.top,
     });
   });
 
-  it("flips above the marker when there's more room there", () => {
-    expect(placeFootnotePopover(markerAt(550, 400), size, viewport).top).toBe(
-      550 - FOOTNOTE_POPOVER_GAP - size.height
+  it("goes below when it doesn't fit above and there's more room below", () => {
+    // Too close to the header for the card to fit above it.
+    const marker = markerAt(bounds.top + 50, 500);
+    expect(placeFootnotePopover(marker, size, bounds)).toEqual(
+      expect.objectContaining({
+        top: marker.bottom + FOOTNOTE_POPOVER_GAP,
+        maxHeight: bounds.bottom - FOOTNOTE_POPOVER_MARGIN - FOOTNOTE_POPOVER_GAP - marker.bottom,
+      })
     );
   });
 
-  it("stays below when neither side fits but below has more room", () => {
-    expect(
-      placeFootnotePopover(markerAt(50, 400), { width: 200, height: 1000 }, viewport).top
-    ).toBe(70 + FOOTNOTE_POPOVER_GAP);
+  it("caps a note too tall for either side to the room on the side it picks, without covering its marker", () => {
+    const marker = markerAt(400, 500);
+    const placed = placeFootnotePopover(marker, { width: 200, height: 2000 }, bounds);
+    expect(placed.top).toBe(bounds.top + FOOTNOTE_POPOVER_MARGIN);
+    expect(placed.top + placed.maxHeight).toBe(marker.top - FOOTNOTE_POPOVER_GAP);
   });
 
   it.each([
-    ["left", 0, FOOTNOTE_POPOVER_MARGIN],
-    ["right", 795, 800 - FOOTNOTE_POPOVER_MARGIN - size.width],
-  ])("stays on screen near the %s edge", (_, left, expected) => {
-    expect(placeFootnotePopover(markerAt(100, left), size, viewport).left).toBe(expected);
+    ["left", bounds.left, bounds.left + FOOTNOTE_POPOVER_MARGIN],
+    ["right", bounds.right - 5, bounds.right - FOOTNOTE_POPOVER_MARGIN - size.width],
+  ])("stays inside the article area near its %s edge", (_, left, expected) => {
+    expect(placeFootnotePopover(markerAt(300, left), size, bounds).left).toBe(expected);
   });
 });

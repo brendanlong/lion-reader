@@ -151,30 +151,34 @@ export interface Size {
   height: number;
 }
 
-/** Gap between the marker and the preview, and between the preview and the window edge, in px. */
+/** Gap between the marker and the preview, and between the preview and the visible area's edge, in px. */
 export const FOOTNOTE_POPOVER_GAP = 6;
 export const FOOTNOTE_POPOVER_MARGIN = 8;
 
 /**
- * Where to put a preview of `size` for a marker at `marker` in a `viewport`:
- * below the marker unless it fits better above, centered on it but kept on
- * screen.
+ * Where to put a preview of `size` (its full, uncapped size) for a marker at
+ * `marker`, within the visible area `bounds` (the article's scroll area):
+ * above the marker, over text already read, unless it fits better below,
+ * where it would cover what comes next. Centered on the marker but kept
+ * inside `bounds`, with `maxHeight` the room on the chosen side, so a long
+ * note scrolls instead of covering its own marker.
  */
 export function placeFootnotePopover(
   marker: Rect,
   size: Size,
-  viewport: Size
-): { top: number; left: number } {
-  const below = marker.bottom + FOOTNOTE_POPOVER_GAP;
-  const spaceBelow = viewport.height - below - FOOTNOTE_POPOVER_MARGIN;
-  const spaceAbove = marker.top - FOOTNOTE_POPOVER_GAP - FOOTNOTE_POPOVER_MARGIN;
-  const top =
-    size.height > spaceBelow && spaceAbove > spaceBelow
-      ? Math.max(FOOTNOTE_POPOVER_MARGIN, marker.top - FOOTNOTE_POPOVER_GAP - size.height)
-      : below;
+  bounds: Rect
+): { top: number; left: number; maxHeight: number } {
+  const spaceAbove = marker.top - FOOTNOTE_POPOVER_GAP - FOOTNOTE_POPOVER_MARGIN - bounds.top;
+  const spaceBelow = bounds.bottom - FOOTNOTE_POPOVER_MARGIN - FOOTNOTE_POPOVER_GAP - marker.bottom;
+  const above = size.height <= spaceAbove || spaceAbove >= spaceBelow;
+  const maxHeight = Math.max(0, above ? spaceAbove : spaceBelow);
+  const top = above
+    ? marker.top - FOOTNOTE_POPOVER_GAP - Math.min(size.height, maxHeight)
+    : marker.bottom + FOOTNOTE_POPOVER_GAP;
 
   const centered = (marker.left + marker.right) / 2 - size.width / 2;
-  const maxLeft = viewport.width - FOOTNOTE_POPOVER_MARGIN - size.width;
-  const left = Math.max(FOOTNOTE_POPOVER_MARGIN, Math.min(centered, maxLeft));
-  return { top, left };
+  const minLeft = bounds.left + FOOTNOTE_POPOVER_MARGIN;
+  const maxLeft = bounds.right - FOOTNOTE_POPOVER_MARGIN - size.width;
+  const left = Math.max(minLeft, Math.min(centered, maxLeft));
+  return { top, left, maxHeight };
 }

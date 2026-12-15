@@ -42,11 +42,11 @@ const article: DemoArticle = {
 
     <h3>Footnotes Without the Jump</h3>
 
-    <p>When an article has footnotes, rest your mouse on a footnote number to read the note right where you are, without losing your place.<sup><a href="#appearance-fn1" id="appearance-fnref1" role="doc-noteref">1</a></sup> On a phone or tablet, tap the number to jump down to the note, and tap its arrow to jump back.</p>
+    <p>When an article has footnotes, rest your mouse on a footnote&rsquo;s number to read the note right where you are, without losing your place.<sup><a href="#appearance-fn1" id="appearance-fnref1" role="doc-noteref">1</a></sup> On a touch screen, tapping still jumps to the note.</p>
 
     <section class="footnotes" role="doc-endnotes">
       <ol>
-        <li id="appearance-fn1"><p>Like this one. You can also press Tab to reach a footnote number and show its note from the keyboard. <a href="#appearance-fnref1" role="doc-backlink">&#x21A9;&#xFE0E;</a></p></li>
+        <li id="appearance-fn1"><p>Like this one. You can also press Tab to reach a footnote&rsquo;s number and show its note from the keyboard, and Esc to hide it. <a href="#appearance-fnref1" role="doc-backlink">&#x21A9;&#xFE0E;</a></p></li>
       </ol>
     </section>
   `,
