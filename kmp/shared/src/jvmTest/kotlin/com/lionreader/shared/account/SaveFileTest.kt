@@ -32,6 +32,16 @@ class SaveFileTest {
     }
 
     @Test
+    fun aLinkThatIsAFeedOffersToSubscribe() = runTest {
+        server.saveError =
+            HttpStatusCode.BadRequest to
+                """{"message":"URL_IS_FEED","code":"BAD_REQUEST",
+                   "data":{"httpStatus":400,"appErrorCode":"URL_IS_FEED"}}"""
+
+        assertEquals(SaveOutcome.IsFeed, connection.saveLink("https://example.com/feed.xml"))
+    }
+
+    @Test
     fun uploadsAnyOtherFileAsAnArticle() = runTest {
         val outcome = connection.saveFile("Paper.pdf", byteArrayOf(0x25), "share-1")
 

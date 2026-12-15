@@ -101,6 +101,9 @@ data class NavSubscription(
     val tagIds: List<String>,
 )
 
+/** A subscription on the device, by its [title] (null until a sync names it). */
+data class KnownSubscription(val title: String?)
+
 data class NavTag(val id: String, val name: String, val color: String?, val unread: Int)
 
 data class Navigation(
@@ -420,6 +423,22 @@ class Reader(
      */
     suspend fun unreadIds(scope: ListScope): List<String> =
         withContext(context) { queryUnreadIds(scope) }
+
+    /** The subscription [id] if the device has it, or null. */
+    suspend fun knownSubscription(id: String): KnownSubscription? =
+        withContext(context) {
+            db.subscriptionQueries.subscriptionTitleById(id).executeAsOneOrNull()?.let {
+                KnownSubscription(it.title)
+            }
+        }
+
+    /** A subscription the device has to the feed at [url], or null. */
+    suspend fun knownSubscriptionTo(url: String): KnownSubscription? =
+        withContext(context) {
+            db.subscriptionQueries.subscriptionTitleByUrl(url).executeAsOneOrNull()?.let {
+                KnownSubscription(it.title)
+            }
+        }
 
     private fun queryUnreadIds(scope: ListScope): List<String> {
         val filter = ScopeFilter(scope)

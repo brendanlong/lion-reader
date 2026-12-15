@@ -173,6 +173,23 @@ data class Subscription(
 
 @Serializable data class UpdateSubscriptionRequest(val fetchFullContent: Boolean)
 
+@Serializable data class CreateSubscriptionRequest(val url: String)
+
+/** A feed as `GET /feeds/preview` reads it, without subscribing. */
+@Serializable
+data class FeedPreview(
+    /** The feed's own URL, which the link may have redirected or pointed to. */
+    val url: String,
+    val title: String,
+    val description: String? = null,
+    val siteUrl: String? = null,
+    val sampleEntries: List<FeedPreviewEntry> = emptyList(),
+)
+
+@Serializable data class FeedPreviewEntry(val title: String? = null)
+
+@Serializable data class FeedPreviewResponse(val feed: FeedPreview)
+
 @Serializable
 data class SubscriptionPage(val items: List<Subscription>, val nextCursor: String? = null)
 

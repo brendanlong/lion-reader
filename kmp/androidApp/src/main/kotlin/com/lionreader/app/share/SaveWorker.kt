@@ -67,6 +67,7 @@ class SaveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 Result.retry()
             }
             is SaveOutcome.Failed -> Result.failure(workDataOf(ERROR to outcome.message))
+            SaveOutcome.IsFeed -> Result.failure(workDataOf(FEED to true))
         }
     }
 
@@ -83,6 +84,9 @@ class SaveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         const val TITLE = "title"
         const val ERROR = "error"
+
+        /** Set on a failed link save whose link is a feed, to offer subscribing instead. */
+        const val FEED = "feed"
         private const val URL = "url"
         private const val FILE = "file"
         private const val FILENAME = "filename"
