@@ -118,6 +118,15 @@
   font-size: inherit;
 }
 
+/* Footnote preview card (FootnotePreview.tsx): a copy of one note, so its
+   first and last blocks' margins would only pad the card. */
+.reader-prose.footnote-preview > :first-child {
+  margin-top: 0;
+}
+.reader-prose.footnote-preview > :last-child {
+  margin-bottom: 0;
+}
+
 /* Tighten the space between footnotes now that each is a single line + body. */
 .reader-prose .footnote-section > li {
   margin-top: 0.5em;

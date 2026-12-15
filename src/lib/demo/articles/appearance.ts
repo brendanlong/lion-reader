@@ -9,7 +9,7 @@ const article: DemoArticle = {
   author: null,
   summary:
     "Pick your font, text size, and list layout, and choose a theme for daytime, late-night reading, or e-ink screens.",
-  publishedAt: new Date("2026-12-15T12:00:00Z"),
+  publishedAt: new Date("2026-12-15T18:00:00Z"),
   score: 80,
   starred: false,
   summaryHtml: `<p>Lion Reader offers <strong>Light</strong>, <strong>Dark</strong>, and <strong>e-paper</strong> themes, with an Auto option that follows your device&rsquo;s setting and switches to e-paper on e-ink readers. Choose a serif or sans-serif font, adjust text size and alignment, and switch between Comfortable and Compact list views; settings save per device.</p>`,
@@ -39,6 +39,16 @@ const article: DemoArticle = {
     <h3>Hide Unread Counts</h3>
 
     <p>If a growing number next to every feed feels like a to-do list, turn off <strong>Show unread counts</strong>. Your feeds and tags stay in the sidebar; only the numbers go away. See <a href="/demo/all?entry=unread-counts">Read Without Unread Counts</a> for more ways to make your reader feel less like a to-do list.</p>
+
+    <h3>Footnotes Without the Jump</h3>
+
+    <p>When an article has footnotes, rest your mouse on a footnote number to read the note right where you are, without losing your place.<sup><a href="#appearance-fn1" id="appearance-fnref1" role="doc-noteref">1</a></sup> On a phone or tablet, tap the number to jump down to the note, and tap its arrow to jump back.</p>
+
+    <section class="footnotes" role="doc-endnotes">
+      <ol>
+        <li id="appearance-fn1"><p>Like this one. You can also press Tab to reach a footnote number and show its note from the keyboard. <a href="#appearance-fnref1" role="doc-backlink">&#x21A9;&#xFE0E;</a></p></li>
+      </ol>
+    </section>
   `,
 };
 
