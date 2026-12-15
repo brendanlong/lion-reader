@@ -155,6 +155,9 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onSignOut: () -> Unit) {
                 value ->
                 update { it.copy(hideEmptyLists = value) }
             }
+            SettingSwitch("Show unread counts", settings.showUnreadCounts) { value ->
+                update { it.copy(showUnreadCounts = value) }
+            }
             HorizontalDivider()
             Section("E-readers") {
                 SettingSwitch("Animations", settings.animations) { value ->
