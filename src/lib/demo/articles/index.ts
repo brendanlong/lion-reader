@@ -11,6 +11,7 @@ import books from "./books";
 // Reading Experience
 import fullContent from "./full-content";
 import appearance from "./appearance";
+import unreadCounts from "./unread-counts";
 import textToSpeech from "./text-to-speech";
 import aiSummaries from "./ai-summaries";
 import keyboardShortcuts from "./keyboard-shortcuts";
@@ -47,6 +48,7 @@ const FEATURE_ARTICLES: DemoArticle[] = [
   // Reading Experience
   fullContent,
   appearance,
+  unreadCounts,
   textToSpeech,
   aiSummaries,
   keyboardShortcuts,

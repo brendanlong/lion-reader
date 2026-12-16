@@ -102,6 +102,7 @@ const DEMO_ARTICLE_IDS = [
   "search",
   "tags",
   "text-to-speech",
+  "unread-counts",
   "wallabag-api",
   "welcome",
 ] as const;

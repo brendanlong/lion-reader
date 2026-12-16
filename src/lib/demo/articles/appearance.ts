@@ -38,7 +38,7 @@ const article: DemoArticle = {
 
     <h3>Hide Unread Counts</h3>
 
-    <p>If a growing number next to every feed feels like a to-do list, turn off <strong>Show unread counts</strong>. Your feeds and tags stay in the sidebar; only the numbers go away.</p>
+    <p>If a growing number next to every feed feels like a to-do list, turn off <strong>Show unread counts</strong>. Your feeds and tags stay in the sidebar; only the numbers go away. See <a href="/demo/all?entry=unread-counts">Read Without Unread Counts</a> for more ways to make your reader feel less like a to-do list.</p>
   `,
 };
 

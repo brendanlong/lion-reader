@@ -30,9 +30,7 @@ export interface DemoArticle {
   /**
    * Model ID that generated `summaryHtml`, shown in the summary card footer via
    * `formatModelName` (e.g. "claude-sonnet-5" -> "Claude Sonnet 5"). Set this to
-   * the Sonnet model the summary was actually generated with — summaries written
-   * on or before 2026-06-30 used `claude-sonnet-4-6`; later ones use
-   * `claude-sonnet-5`.
+   * the Sonnet model the summary was actually generated with.
    */
   summaryModelId: string;
   /**
