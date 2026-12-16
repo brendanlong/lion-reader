@@ -1,6 +1,7 @@
 package com.lionreader.shared.sync
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.lionreader.shared.api.ApiException
 import com.lionreader.shared.api.ApiJson
 import com.lionreader.shared.api.LionReaderApi
 import com.lionreader.shared.api.ListFilter
@@ -18,6 +19,7 @@ import com.lionreader.shared.db.LionReaderDatabase
 import io.ktor.client.HttpClient
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -29,6 +31,7 @@ import org.junit.Assume.assumeTrue
 private data class Fixture(
     val serverUrl: String,
     val userId: String,
+    val feedUrl: String,
     val accessToken: String,
     val refreshToken: String,
     val entryIds: List<String>,
@@ -40,13 +43,10 @@ private data class Fixture(
  * skipped.
  */
 class RealServerTest {
-    @Test
-    fun offlineChangesSyncAndConflictsResolveByChangeTime() = runBlocking {
+    private fun fixtureAndApi(): Pair<Fixture, LionReaderApi> {
         val raw = System.getenv("LION_READER_TEST_FIXTURE")
         assumeTrue("LION_READER_TEST_FIXTURE not set", !raw.isNullOrBlank())
         val fixture = ApiJson.decodeFromString(Fixture.serializer(), raw!!)
-        val (first, second, third) = fixture.entryIds
-
         val http = HttpClient()
         val tokens =
             object : TokenStore {
@@ -68,6 +68,26 @@ class RealServerTest {
                 http,
                 AppAuth(fixture.serverUrl, http, tokens, now = System::currentTimeMillis),
             )
+        return fixture to api
+    }
+
+    /** The app's token may preview and subscribe, which most endpoints refuse to tokens. */
+    @Test
+    fun appTokenCanPreviewAndSubscribe() = runBlocking {
+        val (fixture, api) = fixtureAndApi()
+
+        // An invalid URL gets past the token check and fails validation, without fetching.
+        val rejected = assertFailsWith<ApiException> { api.previewFeed("not-a-url") }
+        assertEquals(400, rejected.status)
+
+        assertEquals(fixture.feedUrl, api.subscribe(fixture.feedUrl).url)
+    }
+
+    @Test
+    fun offlineChangesSyncAndConflictsResolveByChangeTime() = runBlocking {
+        val (fixture, api) = fixtureAndApi()
+        val (first, second, third) = fixture.entryIds
+
         var deviceClock = System.currentTimeMillis()
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             AppSchema.create(driver)

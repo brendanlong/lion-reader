@@ -148,10 +148,10 @@ describe("API token scope enforcement", () => {
     });
   });
 
-  describe("feeds.preview / feeds.discover", () => {
-    // These trigger outbound fetches, so they require a confirmed session (see
-    // issue #951): anonymous or token access would be a scanning/amplification
-    // primitive. Both rejections happen at the auth gate, before any fetch.
+  describe("feeds.preview / feeds.discover / subscriptions.create", () => {
+    // These trigger outbound fetches (issue #951), so they're closed to
+    // anonymous callers, and to tokens other than the native app's
+    // (`reader:full-access`, app-api.test.ts), at the auth gate, before any fetch.
     it("rejects unauthenticated callers", async () => {
       const caller = createCaller(createUnauthContext());
 
@@ -163,12 +163,25 @@ describe("API token scope enforcement", () => {
       });
     });
 
-    it("rejects API tokens (session-only)", async () => {
-      const userId = await createUser();
-      const caller = createCaller(await createTokenContext(userId, ["mcp"]));
+    it("rejects API tokens, whatever their scope", async () => {
+      for (const scopes of [["mcp"], ["saved:write"]] satisfies ApiTokenScope[][]) {
+        const userId = await createUser();
+        const caller = createCaller(await createTokenContext(userId, scopes));
 
-      await expectForbidden(caller.feeds.preview({ url: "https://example.com/feed.xml" }));
-      await expectForbidden(caller.feeds.discover({ url: "https://example.com/" }));
+        await expectForbidden(caller.feeds.preview({ url: "https://example.com/feed.xml" }));
+        await expectForbidden(caller.subscriptions.create({ url: "https://example.com/feed.xml" }));
+        await expectForbidden(caller.feeds.discover({ url: "https://example.com/" }));
+      }
+    });
+
+    it("lets a browser session through", async () => {
+      const userId = await createUser();
+      const caller = createCaller(await createAuthContext(userId));
+
+      // An invalid URL fails validation after the gate, so nothing is fetched.
+      await expectPassedScopeGate(caller.feeds.preview({ url: "not-a-url" }), "BAD_REQUEST");
+      await expectPassedScopeGate(caller.subscriptions.create({ url: "not-a-url" }), "BAD_REQUEST");
+      await expectPassedScopeGate(caller.feeds.discover({ url: "not-a-url" }), "BAD_REQUEST");
     });
   });
 

@@ -144,8 +144,10 @@ describe("app token authentication", () => {
 
   it("rejects the app's token on session-only endpoints", async () => {
     const userId = await createUser();
-    const res = await rest(await appToken(userId), "GET", "/users/me/sessions");
-    expect(res.status).toBe(403);
+    const token = await appToken(userId);
+    expect((await rest(token, "GET", "/users/me/sessions")).status).toBe(403);
+    // Discovery fans out more fetches than a preview; the app doesn't need it.
+    expect((await rest(token, "GET", "/feeds/discover?url=https://example.com/")).status).toBe(403);
   });
 
   it("rejects an MCP-audience token, even with reader:full-access", async () => {
