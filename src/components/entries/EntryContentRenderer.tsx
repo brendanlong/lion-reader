@@ -12,6 +12,7 @@ import React, { useCallback, useRef } from "react";
 import { useImagePrefetch } from "@/lib/hooks/useImagePrefetch";
 import { useRouteBase } from "@/lib/hooks/useAppLocation";
 import { handleContentLinkClick } from "@/lib/navigation";
+import { FootnotePopover, useFootnotePreview } from "./FootnotePreview";
 
 interface EntryContentRendererProps {
   /** Sanitized HTML content to render */
@@ -55,6 +56,7 @@ export const EntryContentRenderer = React.memo(function EntryContentRenderer({
   );
 
   useImagePrefetch(internalRef, sanitizedContent);
+  const footnotePreview = useFootnotePreview(internalRef, sanitizedContent);
 
   // Links between articles (the demo's cross-links) stay inside the SPA.
   const routeBase = useRouteBase();
@@ -68,13 +70,24 @@ export const EntryContentRenderer = React.memo(function EntryContentRenderer({
 
   if (sanitizedContent) {
     return (
-      <div
-        ref={setContentRef}
-        className={`${textSizeClass} reader-prose prose-headings:font-semibold prose-headings:text-zinc-900 dark:prose-headings:text-zinc-100 prose-a:text-accent prose-a:underline-offset-2 prose-img:rounded-lg prose-pre:overflow-x-auto prose-pre:whitespace-pre-wrap prose-pre:break-words prose-pre:bg-zinc-100 dark:prose-pre:bg-zinc-800 prose-code:text-zinc-800 dark:prose-code:text-zinc-200 prose-code:before:content-none prose-code:after:content-none prose-blockquote:border-l-zinc-300 dark:prose-blockquote:border-l-zinc-600 prose-blockquote:text-zinc-600 dark:prose-blockquote:text-zinc-400 max-w-none`}
-        style={textStyle}
-        onClick={handleClick}
-        dangerouslySetInnerHTML={{ __html: sanitizedContent }}
-      />
+      <>
+        <div
+          ref={setContentRef}
+          className={`${textSizeClass} reader-prose prose-headings:font-semibold prose-headings:text-zinc-900 dark:prose-headings:text-zinc-100 prose-a:text-accent prose-a:underline-offset-2 prose-img:rounded-lg prose-pre:overflow-x-auto prose-pre:whitespace-pre-wrap prose-pre:break-words prose-pre:bg-zinc-100 dark:prose-pre:bg-zinc-800 prose-code:text-zinc-800 dark:prose-code:text-zinc-200 prose-code:before:content-none prose-code:after:content-none prose-blockquote:border-l-zinc-300 dark:prose-blockquote:border-l-zinc-600 prose-blockquote:text-zinc-600 dark:prose-blockquote:text-zinc-400 max-w-none`}
+          style={textStyle}
+          onClick={handleClick}
+          dangerouslySetInnerHTML={{ __html: sanitizedContent }}
+        />
+        {footnotePreview.open && (
+          <FootnotePopover
+            footnote={footnotePreview.open}
+            onPointerEnter={footnotePreview.onCardEnter}
+            onPointerLeave={footnotePreview.onCardLeave}
+            textSizeClass={textSizeClass}
+            textStyle={textStyle}
+          />
+        )}
+      </>
     );
   }
 
