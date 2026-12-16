@@ -7,7 +7,12 @@
 
 import { z } from "zod";
 
-import { createTRPCRouter, expensiveConfirmedProtectedProcedure } from "../trpc";
+import {
+  createTRPCRouter,
+  expensiveConfirmedProtectedProcedure,
+  expensiveScopedProtectedProcedure,
+} from "../trpc";
+import { OAUTH_SCOPES } from "@/server/oauth/utils";
 import { feedUrlSchema } from "../validation";
 import {
   fetchUrl,
@@ -236,15 +241,15 @@ export const feedsRouter = createTRPCRouter({
    * Preview the feed a URL resolves to (`resolveFeedAtUrl`, as subscribing
    * does) without saving anything.
    *
-   * Requires a confirmed session: the only UI that calls this is the subscribe
-   * page, which is behind auth anyway, and it triggers outbound fetches — so
-   * anonymous access would be a free scanning/amplification primitive. Also
-   * uses the strict "expensive" rate limit.
+   * Requires a confirmed account: it triggers outbound fetches, so anonymous
+   * access would be a free scanning/amplification primitive. Also uses the
+   * strict "expensive" rate limit. Open to the native app's token (it previews
+   * a shared link that turned out to be a feed before subscribing).
    *
    * @param url - The feed URL (or HTML page with feed discovery)
    * @returns Feed preview with title, description, and sample entries
    */
-  preview: expensiveConfirmedProtectedProcedure
+  preview: expensiveScopedProtectedProcedure(OAUTH_SCOPES.READER_FULL_ACCESS)
     .meta({
       openapi: {
         method: "GET",
