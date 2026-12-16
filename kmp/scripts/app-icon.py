@@ -9,6 +9,9 @@ as muddy grays, so there's also an e-ink foreground for a white background
 (`ic_launcher_eink.xml`): a black book with a white spine and pages, and the
 lion in gray with white ears and mane highlights.
 
+It also writes the notification icon (`drawable-*/ic_notification`): the
+monochrome line art, filling the status bar's 24dp icon less 1dp of padding.
+
 Render the logo first; ImageMagick's built-in SVG renderer gets its shapes
 wrong, so use librsvg (or anything built on it, like sharp). From kmp/:
 
@@ -135,8 +138,26 @@ def write_layer(layer, dp_per_px, name):
         canvas.save(f"{RES}/mipmap-{density}/{name}.webp", lossless=True)
 
 
+NOTIFICATION_DP, NOTIFICATION_PADDING_DP = 24, 1
+
+
+def write_notification_icon(art):
+    art = trimmed(art)
+    for density, factor in DENSITIES.items():
+        size = round(NOTIFICATION_DP * factor)
+        fit = (NOTIFICATION_DP - 2 * NOTIFICATION_PADDING_DP) * factor / max(art.size)
+        scaled = art.resize((round(art.width * fit), round(art.height * fit)), Image.LANCZOS)
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        canvas.alpha_composite(
+            scaled, ((size - scaled.width) // 2, (size - scaled.height) // 2)
+        )
+        canvas.save(f"{RES}/drawable-{density}/ic_notification.webp", lossless=True)
+
+
 logo = trimmed(Image.open(sys.argv[1]).convert("RGBA"))
 dp_per_px = safe_scale(logo)
 write_layer(logo, dp_per_px, "ic_launcher_foreground")
-write_layer(outline_art(logo), dp_per_px, "ic_launcher_monochrome")
+outlines = outline_art(logo)
+write_layer(outlines, dp_per_px, "ic_launcher_monochrome")
+write_notification_icon(outlines)
 write_layer(eink_art(logo), dp_per_px, "ic_launcher_eink_foreground")

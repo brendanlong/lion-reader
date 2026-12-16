@@ -204,7 +204,8 @@ private fun FeedSummary(feed: FeedPreview) {
     }
 }
 
-private fun hostOf(url: String): String? = runCatching {
+/** [url]'s host, without a leading `www.`; null if it has none. */
+internal fun hostOf(url: String): String? = runCatching {
     URI(url).host
 }
     .getOrNull()

@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -53,8 +54,11 @@ class ShareActivity : ComponentActivity() {
         val signedIn = graph.accounts.connection.value.auth.signedIn.value
         // Only once: a recreated dialog (rotation) follows the same work.
         if (link != null && !tooLong && signedIn) {
-            if (subscribeOnly) subscribe.start(link)
-            else if (savedInstanceState == null) SaveWorker.enqueue(this, link)
+            if (subscribeOnly) {
+                // This dialog takes over from the notification that may have opened it.
+                SaveNotifications.cancel(this, SaveWorker.workName(link))
+                subscribe.start(link)
+            } else if (savedInstanceState == null) SaveWorker.enqueue(this, link)
         }
         if (file != null && signedIn) fileShare.start(file, send?.type)
         setContent {
@@ -113,7 +117,21 @@ class ShareActivity : ComponentActivity() {
                     }
                 }
                 .collectAsStateWithLifecycle(null)
+        // While it's on screen, this dialog says how the save went, not a notification.
+        DisposableEffect(workName) {
+            SaveWorker.watch(workName)
+            onDispose { SaveWorker.unwatch(workName) }
+        }
         val info = work
+        val waiting =
+            info?.state == WorkInfo.State.ENQUEUED && (info.runAttemptCount > 0 || !isOnline())
+        // Left to finish in the background: that's when a notification of how it went helps.
+        LaunchedEffect(waiting) { if (waiting) SaveNotifications.askPermission(this@ShareActivity) }
+        // A result posted while this was in the background is shown here now.
+        LaunchedEffect(info?.state?.isFinished) {
+            if (info?.state?.isFinished == true)
+                SaveNotifications.cancel(this@ShareActivity, workName)
+        }
         when (info?.state) {
             WorkInfo.State.SUCCEEDED -> {
                 val title = info.outputData.getString(SaveWorker.TITLE)

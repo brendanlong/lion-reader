@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The share dialog checks whether the device is online. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Says how a save that finished in the background went (SaveNotifications). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
@@ -87,6 +89,10 @@
         </activity>
         <!-- Only the app binds it: the notification, lock screen and headset
              controls reach the player through the system's media session. -->
+        <receiver
+            android:name=".share.SaveNotificationReceiver"
+            android:exported="false" />
+
         <service
             android:name=".narration.NarrationService"
             android:exported="false"
