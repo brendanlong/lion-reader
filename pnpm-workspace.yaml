@@ -67,6 +67,10 @@ overrides:
   # GHSA-4x5r-pxfx-6jf8: until eslint-plugin-react-hooks and
   # @babel/helper-module-transforms' peer range want @babel/core >=7.29.6
   "@babel/core@7": ^7.29.6
+  # GHSA-rfgr-cjwv-66j6: @babel/core and @babel/helper-compilation-targets
+  # allow ^6.3.1, but `pnpm update` leaves them on 6.3.1. Drop once they
+  # resolve semver >=6.3.2 without this.
+  "semver@6": ^6.3.2
   # GHSA-p498-v437-472g: until eslint wants @humanfs/node >=0.16.8
   "@humanfs/node@0": ^0.16.8
   # GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c: until @sentry/bundler-plugins (via
