@@ -15,7 +15,7 @@ class SaveNotificationReceiver : BroadcastReceiver() {
                 val feedUrl = intent.getStringExtra(EXTRA_FEED_URL) ?: return
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: feedUrl
                 SaveNotifications.subscribing(context, key, title)
-                SubscribeWorker.enqueue(context, key, link, feedUrl, title)
+                SubscribeWorker.enqueue(context, link, feedUrl, title)
             }
             ACTION_CANCEL -> SaveNotifications.cancel(context, key)
         }

@@ -20,15 +20,15 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Subscribes to a feed the user confirmed from its notification ([SaveNotifications.feed]), as the
- * subscribe dialog does, and updates the notification with how it went. Waits for a network and
- * retries what may work later; a rejection is the notification's to say.
+ * subscribe dialog does, and updates the notification with how it went. Waits for a network; any
+ * other failure is the notification's to say.
  */
 class SubscribeWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext
-        val key = inputData.getString(KEY) ?: return Result.failure()
         val link = inputData.getString(LINK) ?: return Result.failure()
+        val key = SaveWorker.workName(link)
         val feedUrl = inputData.getString(FEED_URL) ?: return Result.failure()
         val title = inputData.getString(TITLE) ?: feedUrl
         val accounts = app.graph.accounts
@@ -54,7 +54,9 @@ class SubscribeWorker(context: Context, params: WorkerParameters) :
         } catch (e: Exception) {
             val failed =
                 subscribeFailure(e, "Lion Reader couldn't subscribe to this feed.", app::isOnline)
-            if (failed.canRetry) return Result.retry()
+            // Offline, it waits for a network; anything else the user can retry from the dialog
+            // the notification opens, rather than a subscribe spinning on with no end.
+            if (failed.canRetry && !app.isOnline()) return Result.retry()
             SaveNotifications.subscribeFailed(
                 app,
                 key,
@@ -68,27 +70,29 @@ class SubscribeWorker(context: Context, params: WorkerParameters) :
     }
 
     companion object {
-        private const val KEY = "key"
         private const val LINK = "link"
         private const val FEED_URL = "feedUrl"
         private const val TITLE = "title"
 
-        /**
-         * Subscribes to [feedUrl] (from the link saved as [key]), once however often it's asked.
-         */
-        fun enqueue(context: Context, key: String, link: String, feedUrl: String, title: String) {
+        /** The subscribe for the link saved as [key]: one per notification, which it updates. */
+        fun workName(key: String) = "subscribe:$key"
+
+        /** Subscribes to [feedUrl], from the saved [link]; once however often it's asked. */
+        fun enqueue(context: Context, link: String, feedUrl: String, title: String) {
             val request =
                 OneTimeWorkRequestBuilder<SubscribeWorker>()
                     .setConstraints(
                         Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                     )
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                    .setInputData(
-                        workDataOf(KEY to key, LINK to link, FEED_URL to feedUrl, TITLE to title)
-                    )
+                    .setInputData(workDataOf(LINK to link, FEED_URL to feedUrl, TITLE to title))
                     .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork("subscribe:$feedUrl", ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(
+                    workName(SaveWorker.workName(link)),
+                    ExistingWorkPolicy.KEEP,
+                    request,
+                )
         }
     }
 }

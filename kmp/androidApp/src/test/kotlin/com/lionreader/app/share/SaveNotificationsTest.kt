@@ -81,7 +81,9 @@ class SaveNotificationsTest {
         tap("Subscribe")
 
         assertTrue(posted().actionTitles().isEmpty())
-        val queued = WorkManager.getInstance(context).getWorkInfosForUniqueWork("subscribe:$link")
+        val queued =
+            WorkManager.getInstance(context)
+                .getWorkInfosForUniqueWork(SubscribeWorker.workName(key))
         assertEquals(WorkInfo.State.ENQUEUED, queued.get().single().state)
     }
 

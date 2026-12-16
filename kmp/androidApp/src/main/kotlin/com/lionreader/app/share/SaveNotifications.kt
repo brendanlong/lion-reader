@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -29,11 +30,15 @@ object SaveNotifications {
 
     /**
      * Asks for permission to post these, on Android 13+ where it's needed, when a save is left to
-     * finish in the background: that's when they're useful, and when the request makes sense.
-     * Android itself stops asking once the user has said no twice.
+     * finish in the background: that's when they're useful, and when the request makes sense. Only
+     * until the user first says no.
      */
     fun askPermission(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || mayPost(activity)) return
+        // Set once the user has said no: then don't ask again.
+        if (activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            return
+        }
         activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
@@ -45,7 +50,11 @@ object SaveNotifications {
     fun feed(context: Context, key: String, link: String, preview: FeedPreview?): Boolean {
         val title = preview?.title?.ifBlank { null }
         val builder =
-            builder(context, open = ShareActivity.subscribeIntent(context, link), key)
+            builder(
+                    context,
+                    open = identified(ShareActivity.subscribeIntent(context, link), key),
+                    key,
+                )
                 .setContentTitle(
                     if (title != null) "Subscribe to “$title”?" else "That link is a feed"
                 )
@@ -113,7 +122,7 @@ object SaveNotifications {
                     context,
                     open =
                         if (needsSignIn) Intent(context, MainActivity::class.java)
-                        else ShareActivity.subscribeIntent(context, link),
+                        else identified(ShareActivity.subscribeIntent(context, link), key),
                     key,
                 )
                 .setContentTitle("Couldn't subscribe to “$title”")
@@ -155,7 +164,7 @@ object SaveNotifications {
                     setContentIntent(
                         PendingIntent.getActivity(
                             context,
-                            key.hashCode(),
+                            0,
                             open,
                             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                         )
@@ -167,11 +176,18 @@ object SaveNotifications {
     private fun broadcast(context: Context, key: String, intent: Intent): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            // Requests differ by action as well as key; the extras alone don't make them distinct.
-            (intent.action + key).hashCode(),
-            intent,
+            0,
+            identified(intent, key),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+
+    /**
+     * [intent] made distinct per [key], so one notification's PendingIntent never replaces
+     * another's extras: Android tells PendingIntents apart by action, data and component, not
+     * extras. Not for [MainActivity], which reads its data as a link to open.
+     */
+    private fun identified(intent: Intent, key: String): Intent =
+        intent.setData(Uri.fromParts("lionreader-save", key, null))
 
     // mayPost checks the permission.
     @SuppressLint("MissingPermission")

@@ -90,25 +90,36 @@ class SaveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 Result.failure(workDataOf(ERROR to outcome.message, NOTIFIED to notified))
             }
             SaveOutcome.IsFeed -> {
-                val notified =
-                    unwatched &&
-                        SaveNotifications.feed(
-                            app,
-                            key,
-                            url!!,
-                            // Shown so the user can tell what they'd subscribe to; without it, the
-                            // notification only opens the dialog.
-                            try {
-                                connection.api.previewFeed(url)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                null
-                            },
-                        )
+                val notified = unwatched && notifyFeed(key, url!!)
                 Result.failure(workDataOf(FEED to true, NOTIFIED to notified))
             }
         }
+    }
+
+    /**
+     * Offers to subscribe to the feed at [url], previewed so the user can tell what they'd
+     * subscribe to (without a preview, the notification only opens the dialog), or says they
+     * already have it. Returns whether it was posted.
+     */
+    private suspend fun notifyFeed(key: String, url: String): Boolean {
+        val accounts = applicationContext.graph.accounts
+        val preview =
+            try {
+                accounts.connection.value.api.previewFeed(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        val known = preview?.let { accounts.account.value?.reader?.knownSubscriptionTo(it.url) }
+        return if (known != null) {
+            SaveNotifications.subscribed(
+                applicationContext,
+                key,
+                known.title ?: preview.title,
+                already = true,
+            )
+        } else SaveNotifications.feed(applicationContext, key, url, preview)
     }
 
     companion object {
@@ -129,19 +140,22 @@ class SaveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val NOTIFIED = "notified"
 
         /**
-         * The saves (by work name) that something on screen is following, so their results are its
-         * to show while the app is in the foreground; any other save's failure or feed goes to a
-         * notification.
+         * The saves (by work name) that something on screen is following, each with how many things
+         * are, so their results are its to show while the app is in the foreground; any other
+         * save's failure or feed goes to a notification.
          */
-        private val watched = MutableStateFlow<Set<String>>(emptySet())
+        private val watched = MutableStateFlow<Map<String, Int>>(emptyMap())
 
         /** Marks the save named [workName] as shown on screen ([watched]) until [unwatch]. */
         fun watch(workName: String) {
-            watched.update { it + workName }
+            watched.update { it + (workName to (it[workName] ?: 0) + 1) }
         }
 
         fun unwatch(workName: String) {
-            watched.update { it - workName }
+            watched.update {
+                val left = (it[workName] ?: 0) - 1
+                if (left > 0) it + (workName to left) else it - workName
+            }
         }
 
         /** Set on a failed link save whose link is a feed, to offer subscribing instead. */
