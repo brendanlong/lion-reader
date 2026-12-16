@@ -89,7 +89,7 @@ function main(): void {
       const one = (b ?? a)!;
       rows.push(
         [name, b ? fmtMs(one.ms.median) : "–", a ? fmtMs(one.ms.median) : "–"]
-          .concat(new Array<string>(9).fill(""))
+          .concat(new Array<string>(8).fill(""))
           .concat([a ? "added" : "removed"])
       );
       return;

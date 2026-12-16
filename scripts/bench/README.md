@@ -27,7 +27,7 @@ suite** (#1846). Slowdowns are acceptable when they're measured and explained.
 pnpm build:native      # once per checkout: the benchmarks run the app's code, sanitizer included
 pnpm services          # as a background task: throwaway Postgres + Redis
 pnpm bench:db:seed     # ~3 minutes; refuses to wipe a database that isn't a benchmark one
-pnpm bench:db          # ~6 minutes; prints a table, writes scripts/bench/results/<time>-<sha>.json
+pnpm bench:db          # ~7 minutes; prints a table, writes scripts/bench/results/<time>-<sha>.json
 ```
 
 The scripts use the `DATABASE_URL` in `.env.local-services`. `pnpm bench:db`
@@ -66,13 +66,12 @@ differently. A warm time several times the cold one points at a slow generic
 plan (#1862).
 
 Reads report **cold ms** and **cold reads**: each iteration on a new
-connection after evicting every table, index and TOAST relation (not the
-system catalogs) from shared buffers (`evictAppRelations()` in `run.ts`;
-needs Postgres 18). Cold reads are the pages a server whose cache doesn't hold
-the user's data has to fetch, and are the number to watch: cold ms here only
-adds copying from the OS page cache (`pnpm services` keeps its data on tmpfs),
-while production's volume serves 8 kB random reads at a few thousand per
-second, so every thousand cold reads costs a fraction of a second there.
+connection after evicting every table, index and TOAST relation except the
+system catalogs' from shared buffers (`evictAppRelations()` in `run.ts`; needs
+Postgres 18). Cold reads are the pages a server whose cache doesn't hold the
+user's data has to fetch, and are the number to watch: locally they're served
+from the OS page cache, so cold ms barely moves, while in production each one
+can be a random read from a volume whose IOPS and bandwidth are capped.
 
 ## Comparing before and after
 

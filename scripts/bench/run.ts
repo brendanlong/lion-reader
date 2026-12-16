@@ -176,19 +176,21 @@ async function enableEviction(client: Client): Promise<boolean> {
   }
 }
 
+/** Postgres's FirstNormalObjectId: relations below it are the system catalogs and their TOAST. */
+const FIRST_NORMAL_OBJECT_ID = 16384;
+
 /**
  * Evicts every table, index and TOAST relation outside the system catalogs
  * from shared buffers. The catalogs stay cached, as they are on a server
  * that's been up for a while. The OS page cache isn't touched (it can't be
- * from here, and `pnpm services` keeps its data on tmpfs anyway), so cold
- * times only add the copies from it; the buffers read are the meaningful
- * number.
+ * from here), so cold times only add copies from it; the buffers read are the
+ * meaningful number.
  */
 async function evictAppRelations(client: Client): Promise<void> {
   await client.query(
     `SELECT pg_buffercache_evict_relation(c.oid) FROM pg_class c
      WHERE c.relkind IN ('r', 'i', 't', 'm') AND c.relpersistence = 'p'
-       AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)`
+       AND c.oid >= ${FIRST_NORMAL_OBJECT_ID}`
   );
 }
 
