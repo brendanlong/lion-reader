@@ -2,16 +2,12 @@ package com.lionreader.app.share
 
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,23 +19,29 @@ import androidx.work.WorkManager
 import com.lionreader.app.MainActivity
 import com.lionreader.app.graph
 import com.lionreader.app.ui.LionReaderTheme
+import com.lionreader.shared.account.FeedSubscriber
 import com.lionreader.shared.links.MAX_LINK_LENGTH
 import com.lionreader.shared.links.sharedLink
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 
 /**
  * The share-sheet target: saves the shared link or file (see [SaveWorker]) and shows how that goes
- * in a small dialog over the app it was shared from.
+ * in a small dialog over the app it was shared from. A link that's a feed offers to subscribe
+ * instead ([SubscribeModel]), as does [subscribeIntent], for a link saved from within the app.
  */
 class ShareActivity : ComponentActivity() {
     private val fileShare: FileShareModel by viewModels()
+    private val subscribe: SubscribeModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val send = intent.takeIf { it.action == Intent.ACTION_SEND }
+        // A link already found to be a feed (subscribeIntent): offer to subscribe, not save.
+        val subscribeOnly = intent.action == ACTION_SUBSCRIBE
         // A CharSequence per the docs; some apps send styled text.
-        val link = send?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().let(::sharedLink)
+        val link =
+            if (subscribeOnly) sharedLink(intent.getStringExtra(EXTRA_URL))
+            else send?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().let(::sharedLink)
         // A link wins: apps attach a preview image to the links they share.
         val file =
             if (link != null) null
@@ -50,23 +52,30 @@ class ShareActivity : ComponentActivity() {
         val tooLong = link != null && link.length > MAX_LINK_LENGTH
         val signedIn = graph.accounts.connection.value.auth.signedIn.value
         // Only once: a recreated dialog (rotation) follows the same work.
-        if (savedInstanceState == null && link != null && !tooLong && signedIn) {
-            SaveWorker.enqueue(this, link)
+        if (link != null && !tooLong && signedIn) {
+            if (subscribeOnly) subscribe.start(link)
+            else if (savedInstanceState == null) SaveWorker.enqueue(this, link)
         }
         if (file != null && signedIn) fileShare.start(file, send?.type)
         setContent {
             val settings by graph.currentSettings.collectAsStateWithLifecycle()
+            val subscriber by subscribe.subscriber.collectAsStateWithLifecycle()
             LionReaderTheme(settings.theme) {
+                val feed = subscriber
                 when {
+                    feed != null -> SubscribeDialog(feed)
                     file == null && link == null ->
                         Message("There's no link to save in what was shared.")
                     tooLong -> Message("That link is too long to save.")
                     !signedIn ->
                         Message(
-                            "Sign in to Lion Reader to save ${if (file != null) "files" else "links"}.",
+                            if (subscribeOnly) "Sign in to Lion Reader to subscribe."
+                            else
+                                "Sign in to Lion Reader to save ${if (file != null) "files" else "links"}.",
                             action = "Open Lion Reader" to ::openApp,
                         )
-                    link != null -> Progress(SaveWorker.workName(link), "link")
+                    link != null ->
+                        Progress(SaveWorker.workName(link), "link") { subscribe.start(link) }
                     else -> FileProgress()
                 }
             }
@@ -91,9 +100,12 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    /** Follows the [SaveWorker] job named [workName], which saves a [what] ("link" or "file"). */
+    /**
+     * Follows the [SaveWorker] job named [workName], which saves a [what] ("link" or "file"), and
+     * calls [onFeed] if the link turns out to be a feed.
+     */
     @Composable
-    private fun Progress(workName: String, what: String) {
+    private fun Progress(workName: String, what: String, onFeed: () -> Unit = {}) {
         val work by
             remember(workName) {
                     WorkManager.getInstance(this).getWorkInfosForUniqueWorkFlow(workName).map {
@@ -105,11 +117,12 @@ class ShareActivity : ComponentActivity() {
         when (info?.state) {
             WorkInfo.State.SUCCEEDED -> {
                 val title = info.outputData.getString(SaveWorker.TITLE)
-                LaunchedEffect(Unit) {
-                    delay(1_200)
-                    finish()
-                }
+                CloseSoon(::finish)
                 Message(if (title != null) "Saved “$title”." else "Saved.")
+            }
+            WorkInfo.State.FAILED if info.outputData.getBoolean(SaveWorker.FEED, false) -> {
+                LaunchedEffect(Unit) { onFeed() }
+                Message("Saving…")
             }
             WorkInfo.State.FAILED ->
                 Message(
@@ -138,15 +151,24 @@ class ShareActivity : ComponentActivity() {
         action: Pair<String, () -> Unit>? = null,
         onClose: () -> Unit = ::finish,
     ) {
-        AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text("Save to Lion Reader") },
-            text = { Text(text) },
-            confirmButton = {
-                if (action != null) TextButton(onClick = action.second) { Text(action.first) }
-                else TextButton(onClick = onClose) { Text("Close") }
-            },
-            dismissButton = action?.let { { TextButton(onClick = ::finish) { Text("Close") } } },
+        ShareDialog(
+            title = "Save to Lion Reader",
+            confirm = action?.let { DialogButton(it.first, onClick = it.second) },
+            onClose = onClose,
+        ) {
+            Text(text)
+        }
+    }
+
+    @Composable
+    private fun SubscribeDialog(subscriber: FeedSubscriber) {
+        val state by subscriber.state.collectAsStateWithLifecycle()
+        SubscribeDialog(
+            state,
+            onSubscribe = subscriber::subscribe,
+            onRetry = subscriber::retry,
+            onOpenApp = ::openApp,
+            onClose = ::finish,
         )
     }
 
@@ -155,10 +177,14 @@ class ShareActivity : ComponentActivity() {
         finish()
     }
 
-    private fun isOnline(): Boolean {
-        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        return connectivity
-            .getNetworkCapabilities(connectivity.activeNetwork)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    companion object {
+        private const val ACTION_SUBSCRIBE = "com.lionreader.app.action.SUBSCRIBE"
+        private const val EXTRA_URL = "url"
+
+        /** Opens the dialog to subscribe to [url], a link the server said is a feed. */
+        fun subscribeIntent(context: Context, url: String): Intent =
+            Intent(context, ShareActivity::class.java)
+                .setAction(ACTION_SUBSCRIBE)
+                .putExtra(EXTRA_URL, url)
     }
 }

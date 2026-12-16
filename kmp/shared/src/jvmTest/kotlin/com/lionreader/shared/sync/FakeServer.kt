@@ -3,11 +3,14 @@ package com.lionreader.shared.sync
 import com.lionreader.shared.account.ServerConnection
 import com.lionreader.shared.api.ApiJson
 import com.lionreader.shared.api.BulkStateResponse
+import com.lionreader.shared.api.CreateSubscriptionRequest
 import com.lionreader.shared.api.Deletion
 import com.lionreader.shared.api.EntryListItem
 import com.lionreader.shared.api.EntryListPage
 import com.lionreader.shared.api.EntryState
 import com.lionreader.shared.api.EventEntry
+import com.lionreader.shared.api.FeedPreview
+import com.lionreader.shared.api.FeedPreviewResponse
 import com.lionreader.shared.api.FetchFullContentResult
 import com.lionreader.shared.api.FullEntry
 import com.lionreader.shared.api.GenerateSummaryRequest
@@ -102,6 +105,14 @@ class FakeServer {
      */
     val savedUrls = mutableListOf<String>()
     var saveError: Pair<HttpStatusCode, String>? = null
+
+    /**
+     * Feeds `GET /feeds/preview` finds, by the URL asked for; previewing any other URL is rejected.
+     * `POST /subscriptions` subscribes to one by its own URL, adding it to [subscriptions] (or
+     * returning the subscription already there); [subscribeError] answers it instead.
+     */
+    val feeds = mutableMapOf<String, FeedPreview>()
+    var subscribeError: Pair<HttpStatusCode, String>? = null
 
     /** Files saved with `POST /saved/upload`, as sent (Base64 content). */
     val uploads = mutableListOf<UploadFileRequest>()
@@ -412,6 +423,41 @@ class FakeServer {
                 val times = body.entries.associate { it.id to it.changedAt }
                 stateWrite(body.entries.map { it.id }) {
                     it.copy(starred = body.starred, starredChangedAt = times[it.id])
+                }
+            }
+            // Neither this nor POST /subscriptions checks token scopes; RealServerTest checks the
+            // real server lets the app's token call both.
+            path == "/feeds/preview" -> {
+                val feed = feeds[request.url.parameters["url"]]
+                if (feed == null) {
+                    respond(
+                        """{"message":"No feed found at this URL","code":"BAD_REQUEST"}""",
+                        HttpStatusCode.BadRequest,
+                        jsonHeaders,
+                    )
+                } else json(FeedPreviewResponse.serializer(), FeedPreviewResponse(feed))
+            }
+            path == "/subscriptions" && request.method == HttpMethod.Post -> {
+                val url = body(request, CreateSubscriptionRequest.serializer()).url
+                val error = subscribeError
+                val feed = feeds.values.find { it.url == url }
+                when {
+                    error != null -> respond(error.second, error.first, jsonHeaders)
+                    feed == null -> respond("{}", HttpStatusCode.BadRequest, jsonHeaders)
+                    else -> {
+                        val subscription =
+                            subscriptions.find { it.url == url }
+                                ?: Subscription(
+                                        "sub-${subscriptions.size + 1}",
+                                        type = "web",
+                                        url = url,
+                                        title = feed.title,
+                                        originalTitle = feed.title,
+                                        tags = emptyList(),
+                                    )
+                                    .also { subscriptions += it }
+                        json(Subscription.serializer(), subscription)
+                    }
                 }
             }
             path == "/subscriptions" ->

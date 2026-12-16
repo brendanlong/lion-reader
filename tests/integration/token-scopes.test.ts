@@ -148,10 +148,12 @@ describe("API token scope enforcement", () => {
     });
   });
 
-  describe("feeds.preview / feeds.discover", () => {
-    // These trigger outbound fetches, so they require a confirmed session (see
-    // issue #951): anonymous or token access would be a scanning/amplification
-    // primitive. Both rejections happen at the auth gate, before any fetch.
+  describe("feeds.preview / feeds.discover / subscriptions.create", () => {
+    // These trigger outbound fetches (issue #951), so the auth gate closes them
+    // to anonymous callers and API tokens. Preview and subscribe are open to the
+    // native app's token (app-api.test.ts); discover isn't. The tokens' calls use
+    // an invalid URL, so if the gate let one through it would fail validation
+    // (BAD_REQUEST) instead of fetching.
     it("rejects unauthenticated callers", async () => {
       const caller = createCaller(createUnauthContext());
 
@@ -163,12 +165,21 @@ describe("API token scope enforcement", () => {
       });
     });
 
-    it("rejects API tokens (session-only)", async () => {
-      const userId = await createUser();
-      const caller = createCaller(await createTokenContext(userId, ["mcp"]));
+    it("rejects API tokens", async () => {
+      const saveOnly = createCaller(await createTokenContext(await createUser(), ["saved:write"]));
+      await expectForbidden(saveOnly.feeds.preview({ url: "not-a-url" }));
+      await expectForbidden(saveOnly.subscriptions.create({ url: "not-a-url" }));
+      await expectForbidden(saveOnly.feeds.discover({ url: "not-a-url" }));
 
-      await expectForbidden(caller.feeds.preview({ url: "https://example.com/feed.xml" }));
-      await expectForbidden(caller.feeds.discover({ url: "https://example.com/" }));
+      // mcp on preview and subscribe: app-api.test.ts.
+      const mcp = createCaller(await createTokenContext(await createUser(), ["mcp"]));
+      await expectForbidden(mcp.feeds.discover({ url: "not-a-url" }));
+    });
+
+    it("lets a browser session preview", async () => {
+      const caller = createCaller(await createAuthContext(await createUser()));
+
+      await expectPassedScopeGate(caller.feeds.preview({ url: "not-a-url" }), "BAD_REQUEST");
     });
   });
 

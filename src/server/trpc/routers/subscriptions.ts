@@ -11,6 +11,7 @@ import {
   createTRPCRouter,
   confirmedProtectedProcedure as protectedProcedure,
   expensiveConfirmedProtectedProcedure as expensiveProtectedProcedure,
+  expensiveScopedProtectedProcedure,
   scopedProtectedProcedure,
 } from "../trpc";
 import { READER_SCOPES } from "@/server/auth/api-token";
@@ -77,9 +78,10 @@ export const subscriptionsRouter = createTRPCRouter({
    * @returns The subscription and feed
    *
    * Note: This endpoint uses stricter rate limiting (10 burst, 1/sec)
-   * since it involves external HTTP requests.
+   * since it involves external HTTP requests. Open to the native app's token,
+   * which subscribes to a shared link that turned out to be a feed.
    */
-  create: expensiveProtectedProcedure
+  create: expensiveScopedProtectedProcedure(OAUTH_SCOPES.READER_FULL_ACCESS)
     .meta({
       openapi: {
         method: "POST",

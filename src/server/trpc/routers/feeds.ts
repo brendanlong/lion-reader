@@ -7,7 +7,12 @@
 
 import { z } from "zod";
 
-import { createTRPCRouter, expensiveConfirmedProtectedProcedure } from "../trpc";
+import {
+  createTRPCRouter,
+  expensiveConfirmedProtectedProcedure,
+  expensiveScopedProtectedProcedure,
+} from "../trpc";
+import { OAUTH_SCOPES } from "@/server/oauth/utils";
 import { feedUrlSchema } from "../validation";
 import {
   fetchUrl,
@@ -236,15 +241,15 @@ export const feedsRouter = createTRPCRouter({
    * Preview the feed a URL resolves to (`resolveFeedAtUrl`, as subscribing
    * does) without saving anything.
    *
-   * Requires a confirmed session: the only UI that calls this is the subscribe
-   * page, which is behind auth anyway, and it triggers outbound fetches — so
-   * anonymous access would be a free scanning/amplification primitive. Also
-   * uses the strict "expensive" rate limit.
+   * Requires a confirmed account: it triggers outbound fetches, so anonymous
+   * access would be a free scanning/amplification primitive. Also uses the
+   * strict "expensive" rate limit. Open to the native app's token (it previews
+   * a shared link that turned out to be a feed before subscribing).
    *
    * @param url - The feed URL (or HTML page with feed discovery)
    * @returns Feed preview with title, description, and sample entries
    */
-  preview: expensiveConfirmedProtectedProcedure
+  preview: expensiveScopedProtectedProcedure(OAUTH_SCOPES.READER_FULL_ACCESS)
     .meta({
       openapi: {
         method: "GET",
@@ -303,9 +308,9 @@ export const feedsRouter = createTRPCRouter({
    * 4. Returns all discovered feeds with title, type, and URL
    * 5. Deduplicates by URL
    *
-   * Requires a confirmed session (see `preview` above) — this one fans out
-   * several outbound fetches, so it's the stronger scanning/amplification
-   * primitive. Also uses the strict "expensive" rate limit.
+   * Session-only, confirmed, and on the strict "expensive" rate limit: it fans
+   * out several outbound fetches, so it's a stronger scanning/amplification
+   * primitive than `preview`, and no token client needs it.
    *
    * @param url - The URL to discover feeds from
    * @returns Array of discovered feeds

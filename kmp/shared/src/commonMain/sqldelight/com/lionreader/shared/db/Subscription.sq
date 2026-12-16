@@ -49,6 +49,12 @@ DELETE FROM subscription;
 selectSubscriptions:
 SELECT * FROM subscription ORDER BY title COLLATE NOCASE;
 
+subscriptionTitleById:
+SELECT title FROM subscription WHERE id = ?;
+
+subscriptionTitleByUrl:
+SELECT title FROM subscription WHERE url = ? LIMIT 1;
+
 insertTagIgnore:
 INSERT OR IGNORE INTO tag(id, name, color) VALUES (?, ?, ?);
 

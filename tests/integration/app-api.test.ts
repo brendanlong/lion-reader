@@ -6,7 +6,7 @@
  * is accepted, and only on endpoints that opted in), the authorize endpoint's
  * audience binding, and the app-only endpoints (`sync.changes`,
  * `entries.getMany`, `entries.setStarredMany`, clock-skew rebasing, summaries, full content,
- * saving shared links, cloud voices).
+ * saving shared links, subscribing to shared feeds, cloud voices).
  */
 
 import { describe, it, expect, afterAll, afterEach, beforeAll, vi } from "vitest";
@@ -134,10 +134,20 @@ describe("app token authentication", () => {
     expect(JSON.stringify(await upload.json())).toContain("Unsupported file type");
   });
 
+  // The app subscribes to a shared link that's a feed. A 400 (the URL fails
+  // validation, so nothing is fetched) means the request got past the scope gate.
+  it("accepts the app's token on previewing and subscribing to a feed", async () => {
+    const token = await appToken(await createUser());
+    expect((await rest(token, "GET", "/feeds/preview?url=not-a-url")).status).toBe(400);
+    expect((await rest(token, "POST", "/subscriptions", { url: "not-a-url" })).status).toBe(400);
+  });
+
   it("rejects the app's token on session-only endpoints", async () => {
     const userId = await createUser();
-    const res = await rest(await appToken(userId), "GET", "/users/me/sessions");
-    expect(res.status).toBe(403);
+    const token = await appToken(userId);
+    expect((await rest(token, "GET", "/users/me/sessions")).status).toBe(403);
+    // Discovery fans out more fetches than a preview; the app doesn't need it.
+    expect((await rest(token, "GET", "/feeds/discover?url=https://example.com/")).status).toBe(403);
   });
 
   it("rejects an MCP-audience token, even with reader:full-access", async () => {
@@ -171,6 +181,8 @@ describe("app token authentication", () => {
     expect((await rest(token, "GET", "/sync/changes")).status).toBe(403);
     expect((await rest(token, "POST", "/entries/batch", { ids: [userId] })).status).toBe(403);
     expect((await rest(token, "POST", "/entries/mark-all-read", {})).status).toBe(403);
+    expect((await rest(token, "GET", "/feeds/preview?url=not-a-url")).status).toBe(403);
+    expect((await rest(token, "POST", "/subscriptions", { url: "not-a-url" })).status).toBe(403);
   });
 
   it("opens the SSE stream for the app's token only", async () => {

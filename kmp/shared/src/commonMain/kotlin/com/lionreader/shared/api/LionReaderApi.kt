@@ -132,6 +132,22 @@ class LionReaderApi(private val http: HttpClient, private val auth: AppAuth) {
             cursor?.let { parameter("cursor", it) }
         }
 
+    /** Reads the feed at [url] (a feed's URL, or a page that links one) without subscribing. */
+    suspend fun previewFeed(url: String): FeedPreview =
+        get(FeedPreviewResponse.serializer(), "/feeds/preview") { parameter("url", url) }.feed
+
+    /**
+     * Subscribes to the feed at [url]. Subscribing to a feed the user already has returns that
+     * subscription, unchanged.
+     */
+    suspend fun subscribe(url: String): Subscription =
+        post(
+            Subscription.serializer(),
+            "/subscriptions",
+            CreateSubscriptionRequest(url),
+            CreateSubscriptionRequest.serializer(),
+        )
+
     /** Turns full content on or off for a subscription; the subscription as it now is. */
     suspend fun setFullContent(subscriptionId: String, enabled: Boolean): Subscription =
         send(
