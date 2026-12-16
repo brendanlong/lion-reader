@@ -85,7 +85,7 @@ class FeedSubscriber(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    failure(e, "Lion Reader couldn't load this feed.")
+                    subscribeFailure(e, "Lion Reader couldn't load this feed.", isOnline)
                 }
         }
     }
@@ -96,39 +96,61 @@ class FeedSubscriber(
         scope.launch {
             _state.value =
                 try {
-                    val subscription = connection.api.subscribe(feed.url)
-                    val title = subscription.title ?: feed.title
-                    // The server returns a subscription the user already had as if new; the
-                    // preview's URL may not be the one stored (a redirect), so check by id too.
-                    if (reader?.knownSubscription(subscription.id) != null) {
-                        SubscribeState.AlreadySubscribed(title)
-                    } else {
-                        onSubscribed()
-                        SubscribeState.Subscribed(title)
-                    }
+                    connection.subscribeToFeed(feed.url, feed.title, reader, onSubscribed)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     failedFeed = feed
-                    failure(e, "Lion Reader couldn't subscribe to this feed.")
+                    subscribeFailure(e, "Lion Reader couldn't subscribe to this feed.", isOnline)
                 }
         }
     }
-
-    private fun failure(e: Exception, rejected: String): SubscribeState.Failed =
-        when (val why = e.apiFailure()) {
-            ApiFailure.SignedOut ->
-                SubscribeState.Failed("Sign in to Lion Reader to subscribe.", needsSignIn = true)
-            is ApiFailure.Rejected -> SubscribeState.Failed(why.message ?: rejected)
-            ApiFailure.Unreachable if !isOnline() ->
-                SubscribeState.Failed(
-                    "You're offline. Connect and try again to subscribe.",
-                    canRetry = true,
-                )
-            else ->
-                SubscribeState.Failed(
-                    why.message ?: "Couldn't reach Lion Reader. Try again in a moment.",
-                    canRetry = true,
-                )
-        }
 }
+
+/**
+ * Subscribes to the feed at [feedUrl], which the user has confirmed, and says whether it's new
+ * ([SubscribeState.Subscribed], after [onSubscribed]) or one they already had: the server answers
+ * both the same, so [reader] (the account's local data) tells them apart. [title] stands in for a
+ * subscription without one. Throws if the server didn't subscribe.
+ */
+suspend fun ServerConnection.subscribeToFeed(
+    feedUrl: String,
+    title: String,
+    reader: Reader?,
+    onSubscribed: () -> Unit,
+): SubscribeState {
+    val subscription = api.subscribe(feedUrl)
+    val name = subscription.title ?: title
+    // The preview's URL may not be the one stored (a redirect), so check by id too.
+    return if (reader?.knownSubscription(subscription.id) != null) {
+        SubscribeState.AlreadySubscribed(name)
+    } else {
+        onSubscribed()
+        SubscribeState.Subscribed(name)
+    }
+}
+
+/**
+ * What failing to preview or subscribe with [e] means for the user; [rejected] if the server said
+ * no without a reason.
+ */
+fun subscribeFailure(
+    e: Exception,
+    rejected: String,
+    isOnline: () -> Boolean,
+): SubscribeState.Failed =
+    when (val why = e.apiFailure()) {
+        ApiFailure.SignedOut ->
+            SubscribeState.Failed("Sign in to Lion Reader to subscribe.", needsSignIn = true)
+        is ApiFailure.Rejected -> SubscribeState.Failed(why.message ?: rejected)
+        ApiFailure.Unreachable if !isOnline() ->
+            SubscribeState.Failed(
+                "You're offline. Connect and try again to subscribe.",
+                canRetry = true,
+            )
+        else ->
+            SubscribeState.Failed(
+                why.message ?: "Couldn't reach Lion Reader. Try again in a moment.",
+                canRetry = true,
+            )
+    }
