@@ -65,8 +65,9 @@ class SaveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
         retryMessages.update { it - id }
         // Unless something on screen is following this save, a failure or a feed is a
-        // notification's to say.
-        val unwatched = key !in watched.value || !isAppInForeground()
+        // notification's to say, if the user lets us post one.
+        val unwatched =
+            (key !in watched.value || !isAppInForeground()) && SaveNotifications.mayPost(app)
         return when (outcome) {
             is SaveOutcome.Saved -> {
                 // Bring the new article onto the device.

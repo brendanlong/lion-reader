@@ -197,7 +197,8 @@ object SaveNotifications {
         return true
     }
 
-    private fun mayPost(context: Context): Boolean =
+    /** Whether these can be posted: the permission (Android 13+), and notifications on. */
+    fun mayPost(context: Context): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED) &&
