@@ -308,9 +308,9 @@ export const feedsRouter = createTRPCRouter({
    * 4. Returns all discovered feeds with title, type, and URL
    * 5. Deduplicates by URL
    *
-   * Requires a confirmed session (see `preview` above) — this one fans out
-   * several outbound fetches, so it's the stronger scanning/amplification
-   * primitive. Also uses the strict "expensive" rate limit.
+   * Session-only, confirmed, and on the strict "expensive" rate limit: it fans
+   * out several outbound fetches, so it's a stronger scanning/amplification
+   * primitive than `preview`, and no token client needs it.
    *
    * @param url - The URL to discover feeds from
    * @returns Array of discovered feeds

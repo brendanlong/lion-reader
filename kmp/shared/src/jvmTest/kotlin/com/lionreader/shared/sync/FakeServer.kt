@@ -425,8 +425,8 @@ class FakeServer {
                     it.copy(starred = body.starred, starredChangedAt = times[it.id])
                 }
             }
-            // Token scopes aren't modelled; RealServerTest checks the app's token may preview and
-            // subscribe.
+            // Neither this nor POST /subscriptions checks token scopes; RealServerTest checks the
+            // real server lets the app's token call both.
             path == "/feeds/preview" -> {
                 val feed = feeds[request.url.parameters["url"]]
                 if (feed == null) {

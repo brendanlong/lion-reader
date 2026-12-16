@@ -71,7 +71,7 @@ class RealServerTest {
         return fixture to api
     }
 
-    /** The app's token may preview and subscribe, which most endpoints refuse to tokens. */
+    /** The real server lets the app's token preview and subscribe (FakeServer doesn't check). */
     @Test
     fun appTokenCanPreviewAndSubscribe() = runBlocking {
         val (fixture, api) = fixtureAndApi()
@@ -80,6 +80,7 @@ class RealServerTest {
         val rejected = assertFailsWith<ApiException> { api.previewFeed("not-a-url") }
         assertEquals(400, rejected.status)
 
+        // The fixture user already has this feed, so this returns that subscription unchanged.
         assertEquals(fixture.feedUrl, api.subscribe(fixture.feedUrl).url)
     }
 
