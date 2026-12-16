@@ -535,6 +535,30 @@ class HomeScreenTest {
     }
 
     @Test
+    fun unreadCountsCanBeHiddenFromTheDrawer() {
+        db.subscriptionQueries.upsertSubscription(
+            "busy",
+            "Busy Feed",
+            "https://e.com/busy",
+            "Busy Feed",
+            null,
+            null,
+        )
+        seed("a", "An article", read = false, subscription = "busy")
+        show()
+
+        composeRule.onNodeWithContentDescription("Lists").performClick()
+        // All's and the feed's.
+        composeRule.onAllNodesWithText("1").assertCountEquals(2)
+
+        settings.value = settings.value.copy(showUnreadCounts = false)
+        composeRule.waitUntil {
+            composeRule.onAllNodesWithText("1").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithText("Busy Feed").assertIsDisplayed()
+    }
+
+    @Test
     fun theOpenListStaysInTheDrawerWhenEmpty() {
         db.subscriptionQueries.upsertSubscription(
             "quiet",

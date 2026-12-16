@@ -106,6 +106,8 @@ data class AppSettings(
     val expandedTags: Set<String> = emptySet(),
     /** Leave feeds and tags with nothing unread out of the drawer. */
     val hideEmptyLists: Boolean = false,
+    /** The drawer shows how many articles each list has unread. */
+    val showUnreadCounts: Boolean = true,
     val markReadOn: MarkReadOn = MarkReadOn.OPENED,
     /** Off for e-readers, where animation only smears. */
     val animations: Boolean = true,
@@ -175,6 +177,9 @@ internal val STORED_SETTINGS: List<Stored<*>> =
         },
         Stored(booleanPreferencesKey("hide_empty_lists"), { hideEmptyLists }) {
             copy(hideEmptyLists = it)
+        },
+        Stored(booleanPreferencesKey("show_unread_counts"), { showUnreadCounts }) {
+            copy(showUnreadCounts = it)
         },
         enumStored("mark_read_on", { markReadOn }) { copy(markReadOn = it) },
         Stored(booleanPreferencesKey("animations"), { animations }) { copy(animations = it) },

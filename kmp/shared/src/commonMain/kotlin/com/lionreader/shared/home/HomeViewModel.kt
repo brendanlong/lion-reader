@@ -102,6 +102,9 @@ class HomeViewModel(
     val hideEmptyLists: StateFlow<Boolean> =
         settings.map { it.hideEmptyLists }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val showUnreadCounts: StateFlow<Boolean> =
+        settings.map { it.showUnreadCounts }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val expandedTags: StateFlow<Set<String>> =
         settings.map { it.expandedTags }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 

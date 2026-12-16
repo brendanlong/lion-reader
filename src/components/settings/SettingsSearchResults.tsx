@@ -17,7 +17,12 @@ import { PasswordSection } from "./PasswordSection";
 import { LinkedAccounts } from "./LinkedAccounts";
 import { KeyboardShortcutsSettings } from "./KeyboardShortcutsSettings";
 import { AboutSection } from "./AboutSection";
-import { ArticleTextSettings, EntryListSettings, ThemeSettings } from "./AppearanceSettings";
+import {
+  ArticleTextSettings,
+  EntryListSettings,
+  SidebarSettings,
+  ThemeSettings,
+} from "./AppearanceSettings";
 import { MarkReadSettings } from "./MarkReadSettings";
 import { TagManagement } from "./TagManagement";
 import { OpmlImportExport } from "./OpmlImportExport";
@@ -55,6 +60,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, ComponentType> = {
   theme: ThemeSettings,
   "article-text": ArticleTextSettings,
   "entry-list": EntryListSettings,
+  sidebar: SidebarSettings,
   "mark-read": MarkReadSettings,
   tags: TagManagement,
   "import-export": OpmlImportExport,

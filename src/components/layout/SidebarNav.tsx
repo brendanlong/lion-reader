@@ -13,6 +13,7 @@ import { trpc } from "@/lib/trpc/client";
 import { NavLink } from "@/components/ui/nav-link";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { useUnreadCount } from "@/lib/hooks/useLocalTags";
+import { useShowUnreadCounts } from "@/lib/hooks/useShowUnreadCounts";
 import type { CountedList } from "@/lib/local-db/counts";
 
 interface SidebarNavProps {
@@ -63,6 +64,7 @@ const NAV_LINKS: Array<{ href: string; label: string; count?: CountedList }> = [
  */
 export function SidebarNav({ onNavigate, onPrefetch }: SidebarNavProps) {
   const pathname = useAppPathname();
+  const showUnreadCounts = useShowUnreadCounts();
 
   return (
     <div className="space-y-1 p-3">
@@ -72,7 +74,8 @@ export function SidebarNav({ onNavigate, onPrefetch }: SidebarNavProps) {
           href={href}
           isActive={pathname === href}
           countElement={
-            count && (
+            count &&
+            showUnreadCounts && (
               <SuspenseCount>
                 <UnreadCount list={count} />
               </SuspenseCount>

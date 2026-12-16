@@ -124,6 +124,7 @@ fun HomeScreen(
     val status by model.status.collectAsStateWithLifecycle()
     val expandedTags by model.expandedTags.collectAsStateWithLifecycle()
     val hideEmptyLists by model.hideEmptyLists.collectAsStateWithLifecycle()
+    val showUnreadCounts by model.showUnreadCounts.collectAsStateWithLifecycle()
     val search by model.search.collectAsStateWithLifecycle()
     val searchResults by model.searchResults.collectAsStateWithLifecycle()
     val shown by model.shown.collectAsStateWithLifecycle()
@@ -163,6 +164,7 @@ fun HomeScreen(
                     selected = scope,
                     expandedTags = expandedTags,
                     hideEmpty = hideEmptyLists,
+                    showCounts = showUnreadCounts,
                     onToggleTag = model::toggleTag,
                     onSelect = {
                         model.select(it)
@@ -492,12 +494,15 @@ private fun Drawer(
     expandedTags: Set<String>,
     /** Leave out feeds and tags with nothing unread, except the one open. */
     hideEmpty: Boolean,
+    showCounts: Boolean,
     onToggleTag: (String) -> Unit,
     onSelect: (ListScope) -> Unit,
     onSettings: () -> Unit,
 ) {
     fun shown(sub: NavSubscription) =
         !hideEmpty || sub.unread > 0 || selected == ListScope.Subscription(sub.id)
+    /** A row's badge: its unread count, unless counts are hidden. */
+    fun badge(unread: Int?) = unread.takeIf { showCounts }
     LazyColumn(modifier = Modifier.padding(horizontal = 12.dp)) {
         item {
             Text(
@@ -517,17 +522,17 @@ private fun Drawer(
         }
         item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
         item {
-            DrawerRow("All", navigation?.allUnread, selected == ListScope.All) {
+            DrawerRow("All", badge(navigation?.allUnread), selected == ListScope.All) {
                 onSelect(ListScope.All)
             }
         }
         item {
-            DrawerRow("Starred", navigation?.starredUnread, selected == ListScope.Starred) {
+            DrawerRow("Starred", badge(navigation?.starredUnread), selected == ListScope.Starred) {
                 onSelect(ListScope.Starred)
             }
         }
         item {
-            DrawerRow("Saved", navigation?.savedUnread, selected == ListScope.Saved) {
+            DrawerRow("Saved", badge(navigation?.savedUnread), selected == ListScope.Saved) {
                 onSelect(ListScope.Saved)
             }
         }
@@ -561,7 +566,7 @@ private fun Drawer(
                 item(key = "group-$key") {
                     DrawerRow(
                         name,
-                        unread,
+                        badge(unread),
                         selected == scope,
                         icon = {
                             if (subscriptions.isNotEmpty()) {
@@ -579,7 +584,7 @@ private fun Drawer(
                 items(subscriptions, key = { "group-$key-${it.id}" }) { sub ->
                     DrawerRow(
                         sub.title,
-                        sub.unread,
+                        badge(sub.unread),
                         selected == ListScope.Subscription(sub.id),
                         indent = true,
                     ) {
@@ -600,7 +605,11 @@ private fun Drawer(
             if (nav.tags.isEmpty()) {
                 // Without tags there's nothing to group feeds apart from.
                 items(uncategorized.filter(::shown), key = { "sub-${it.id}" }) { sub ->
-                    DrawerRow(sub.title, sub.unread, selected == ListScope.Subscription(sub.id)) {
+                    DrawerRow(
+                        sub.title,
+                        badge(sub.unread),
+                        selected == ListScope.Subscription(sub.id),
+                    ) {
                         onSelect(ListScope.Subscription(sub.id))
                     }
                 }
