@@ -95,14 +95,13 @@ fun SubscribeDialog(
     when (state) {
         SubscribeState.LoadingPreview ->
             ShareDialog(title, onClose) {
-                Lead("This link is a feed, not an article.")
-                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
                         Modifier.size(20.dp).clearAndSetSemantics {},
                         strokeWidth = 2.dp,
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text("Loading a preview…")
+                    Lead("Loading the feed…")
                 }
             }
         is SubscribeState.Ready ->
@@ -115,7 +114,7 @@ fun SubscribeDialog(
                     else DialogButton("Subscribe", onClick = onSubscribe),
                 closeLabel = if (state.subscribing) "Close" else "Cancel",
             ) {
-                Lead("This link is a feed, not an article. Subscribe to it instead?")
+                Lead("Subscribe to this feed?")
                 FeedSummary(state.feed)
             }
         is SubscribeState.Subscribed -> {
