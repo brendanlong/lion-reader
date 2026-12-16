@@ -22,7 +22,10 @@
  * the triggers run on production's long-lived pooled connections. The default
  * of 5 puts every trigger statement past that switch. Writes are also measured
  * cold: each iteration on a new connection, so the triggers still use custom
- * plans (and catalog caches are empty).
+ * plans (and catalog caches are empty). Reads are also measured cold: each
+ * iteration on a new connection after evicting the app's tables and indexes
+ * from shared buffers, so the buffers it reads are the pages a server whose
+ * cache doesn't hold this user's data would have to fetch.
  *
  *   pnpm bench:db [--iterations 5] [--warmup 5] [--filter write.,search] [--out file.json] [--note text]
  */
@@ -89,6 +92,8 @@ interface RunOptions {
   serialize: boolean;
   /** pg_stat_statements is loaded, so buffers can include trigger work. */
   pgss: boolean;
+  /** pg_buffercache can evict relations (Postgres 18+), so reads can be measured cold. */
+  evict: boolean;
 }
 
 interface Sample {
@@ -158,6 +163,35 @@ async function enablePgStatStatements(client: Client): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Whether pg_buffercache_evict_relation is usable, creating the extension if needed. */
+async function enableEviction(client: Client): Promise<boolean> {
+  try {
+    await client.query("CREATE EXTENSION IF NOT EXISTS pg_buffercache");
+    await client.query("SELECT pg_buffercache_evict_relation('users'::regclass)");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Postgres's FirstNormalObjectId: relations below it are the system catalogs and their TOAST. */
+const FIRST_NORMAL_OBJECT_ID = 16384;
+
+/**
+ * Evicts every table, index and TOAST relation outside the system catalogs
+ * from shared buffers. The catalogs stay cached, as they are on a server
+ * that's been up for a while. The OS page cache isn't touched (it can't be
+ * from here), so cold times only add copies from it; the buffers read are the
+ * meaningful number.
+ */
+async function evictAppRelations(client: Client): Promise<void> {
+  await client.query(
+    `SELECT pg_buffercache_evict_relation(c.oid) FROM pg_class c
+     WHERE c.relkind IN ('r', 'i', 't', 'm') AND c.relpersistence = 'p'
+       AND c.oid >= ${FIRST_NORMAL_OBJECT_ID}`
+  );
 }
 
 /** Totals over pg_stat_statements' top-level entries (reading them uses no buffers). */
@@ -357,11 +391,12 @@ async function runBenchmark(
     const prepared = await bench.prepare(client);
 
     let cold: Measurement | undefined;
-    if (bench.kind === "write") {
+    if (bench.kind === "write" || opts.evict) {
       const coldRuns: Iteration[] = [];
       for (let i = 0; i < iterations; i++) {
         const fresh = await connect();
         try {
+          if (bench.kind === "read") await evictAppRelations(fresh);
           coldRuns.push(await iterate(fresh, bench, prepared, opts));
         } finally {
           await fresh.end();
@@ -504,12 +539,24 @@ function summaryTable(results: BenchResult[]): string {
       : shown.join(", ");
   };
   return markdownTable(
-    ["benchmark", "ms", "max ms", "cold ms", "trigger ms", "buffers", "rows", "WAL", "access"],
+    [
+      "benchmark",
+      "ms",
+      "max ms",
+      "cold ms",
+      "cold reads",
+      "trigger ms",
+      "buffers",
+      "rows",
+      "WAL",
+      "access",
+    ],
     results.map((r) => [
       r.name,
       fmtMs(r.ms.median),
       fmtMs(r.ms.max),
       r.cold ? fmtMs(r.cold.ms.median) : "",
+      r.kind === "read" && r.cold?.buffers ? fmtCount(r.cold.buffers.read) : "",
       r.triggerMs > 0 ? fmtMs(r.triggerMs) : "",
       fmtCount(bestBuffers(r)),
       fmtCount(r.rows),
@@ -557,10 +604,16 @@ async function main(): Promise<void> {
   const opts: RunOptions = {
     serialize: versionNum >= 170000,
     pgss: await enablePgStatStatements(admin),
+    evict: await enableEviction(admin),
   };
   if (!opts.pgss) {
     console.error(
       "pg_stat_statements isn't loaded: buffers will exclude trigger work (see scripts/bench/README.md)"
+    );
+  }
+  if (!opts.evict) {
+    console.error(
+      "pg_buffercache_evict_relation isn't available (needs Postgres 18 and a superuser): reads won't be measured cold"
     );
   }
   const analyzed = await analyzeStale(admin);
