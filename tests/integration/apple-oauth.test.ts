@@ -201,10 +201,10 @@ OF/2NxApJCzGCEDdfSp6VQO30hyhRANCAAQRWz+jn65BtOMvdyHKcvjBeBSDZH2r
     it("stores the sign-in's return path alongside the state", async () => {
       const { createAppleAuthUrl } = await import("../../src/server/auth/oauth/apple");
 
-      const result = await createAppleAuthUrl({ returnPath: "/extension/save" });
+      const result = await createAppleAuthUrl({ returnPath: "/extension/connect" });
 
       const storedState = await redis.get(`oauth:apple:state:${result.state}`);
-      expect(JSON.parse(storedState!)).toEqual({ returnPath: "/extension/save" });
+      expect(JSON.parse(storedState!)).toEqual({ returnPath: "/extension/connect" });
     });
   });
 

@@ -9,7 +9,13 @@
 import { test, expect } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
-import { getDb, createConfirmedUser, loginAs, closeTestConnections } from "./helpers";
+import {
+  getDb,
+  createConfirmedUser,
+  createPasswordUser,
+  loginAs,
+  closeTestConnections,
+} from "./helpers";
 import { apiTokens, entries, invites, users } from "../../src/server/db/schema";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 
@@ -104,4 +110,75 @@ test("sends a user who hasn't finished signup to finish it, returning to connect
     `/complete-signup?redirect=${encodeURIComponent(`/extension/connect?state=${state}`)}`
   );
   expect(await db.select().from(apiTokens).where(eq(apiTokens.userId, user.id))).toHaveLength(0);
+});
+
+// Extensions before 1.1.0 start at /extension/save with the page they're saving
+// and never retry it, so Connect saves it for them; loading still does nothing.
+test.describe("an extension before 1.1.0", () => {
+  test("loses nothing: Connect saves the page it was saving", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const db = getDb();
+    const user = await createConfirmedUser(db);
+    await loginAs(context, user, baseURL!);
+    // A page of our own, which the test server may fetch (ALLOW_PRIVATE_NETWORK_FETCH).
+    const url = `${baseURL}/terms`;
+    const state = crypto.randomUUID();
+
+    await page.goto(
+      `/extension/save?url=${encodeURIComponent(url)}&title=${encodeURIComponent("The Terms")}&state=${state}`
+    );
+
+    await expect(page).toHaveURL(/\/extension\/connect\?/);
+    const connect = new URL(page.url()).searchParams;
+    expect([connect.get("url"), connect.get("title"), connect.get("state")]).toEqual([
+      url,
+      "The Terms",
+      state,
+    ]);
+    await expect(page.getByText(url)).toBeVisible();
+    await expect(page.getByText("The Terms")).toBeVisible();
+    expect(await db.select().from(apiTokens).where(eq(apiTokens.userId, user.id))).toHaveLength(0);
+    expect(await db.select().from(entries).where(eq(entries.ownerUserId, user.id))).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Connect" }).click();
+
+    await page.waitForURL(/\/extension\/callback\?/);
+    const callback = new URL(page.url()).searchParams;
+    expect(callback.get("state")).toBe(state);
+    expect(callback.get("title")).toBeTruthy();
+    expect(await db.select().from(apiTokens).where(eq(apiTokens.userId, user.id))).toHaveLength(1);
+    const saved = await db
+      .select({ url: entries.url })
+      .from(entries)
+      .where(eq(entries.ownerUserId, user.id));
+    expect(saved.map((entry) => entry.url)).toEqual([url]);
+  });
+
+  test("keeps the page through the login round-trip", async ({ page }) => {
+    const db = getDb();
+    const user = await createPasswordUser(db);
+    const url = "https://example.com/an article?x=1&y=2";
+    const state = crypto.randomUUID();
+
+    await page.goto(
+      `/extension/save?url=${encodeURIComponent(url)}&title=${encodeURIComponent("A & B")}&state=${state}`
+    );
+    await expect(page).toHaveURL(/\/login\?redirect=/);
+    await page.getByLabel("Email").fill(user.email);
+    await page.getByLabel("Password").fill(user.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await page.waitForURL(/\/extension\/connect\?/);
+    const connect = new URL(page.url()).searchParams;
+    expect([connect.get("url"), connect.get("title"), connect.get("state")]).toEqual([
+      url,
+      "A & B",
+      state,
+    ]);
+    await expect(page.getByText(url)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect" })).toBeVisible();
+  });
 });

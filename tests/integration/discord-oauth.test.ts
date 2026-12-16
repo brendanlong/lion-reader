@@ -128,7 +128,7 @@ describe("Discord OAuth", () => {
 
       const { state } = await createDiscordAuthUrl({
         inviteToken: "invite-abc",
-        returnPath: "/extension/save",
+        returnPath: "/extension/connect",
       });
 
       const result = await validateDiscordCallback("mock-auth-code", state);
@@ -144,7 +144,7 @@ describe("Discord OAuth", () => {
       expect(result.flow).toEqual({
         kind: "sign-in",
         inviteToken: "invite-abc",
-        returnPath: "/extension/save",
+        returnPath: "/extension/connect",
       });
     });
 
