@@ -1,13 +1,13 @@
 /**
  * Demo-only content rendered inside specific articles (via EntryContentOptions):
- * the welcome article's sign-up call to action, and the live appearance settings
- * beneath the appearance article.
+ * the welcome article's sign-up call to action, and live settings beneath the
+ * appearance and unread-counts articles.
  */
 
 "use client";
 
 import { PageLink } from "@/components/ui/page-link";
-import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
+import { AppearanceSettings, SidebarSettings } from "@/components/settings/AppearanceSettings";
 import type { EntryContentSlots } from "@/components/entries/EntryContentOptions";
 
 function WelcomeCallToAction() {
@@ -48,12 +48,22 @@ function AppearanceTryIt() {
   );
 }
 
+function UnreadCountsTryIt() {
+  return (
+    <div className="border-edge-strong mt-8 border-t pt-8">
+      <SidebarSettings />
+    </div>
+  );
+}
+
 export function demoEntrySlots(entryId: string): EntryContentSlots | undefined {
   switch (entryId) {
     case "welcome":
       return { beforeContent: <WelcomeCallToAction /> };
     case "appearance":
       return { afterContent: <AppearanceTryIt /> };
+    case "unread-counts":
+      return { afterContent: <UnreadCountsTryIt /> };
     default:
       return undefined;
   }
