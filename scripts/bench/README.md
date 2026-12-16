@@ -65,6 +65,15 @@ that alters which plan the triggers settle on shows up as warm and cold moving
 differently. A warm time several times the cold one points at a slow generic
 plan (#1862).
 
+Reads report **cold ms** and **cold reads**: each iteration on a new
+connection after evicting every table, index and TOAST relation (not the
+system catalogs) from shared buffers (`evictAppRelations()` in `run.ts`;
+needs Postgres 18). Cold reads are the pages a server whose cache doesn't hold
+the user's data has to fetch, and are the number to watch: cold ms here only
+adds copying from the OS page cache (`pnpm services` keeps its data on tmpfs),
+while production's volume serves 8 kB random reads at a few thousand per
+second, so every thousand cold reads costs a fraction of a second there.
+
 ## Comparing before and after
 
 Absolute numbers depend on the machine and Postgres settings, so only compare

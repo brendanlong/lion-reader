@@ -82,12 +82,14 @@ function main(): void {
 
   const rows: string[][] = [];
   const planNotes: string[] = [];
+  const coldReads = (r: BenchResult): string =>
+    r.kind === "read" && r.cold?.buffers ? fmtCount(r.cold.buffers.read) : "";
   const pair = (b: BenchResult | undefined, a: BenchResult | undefined, name: string) => {
     if (!b || !a) {
       const one = (b ?? a)!;
       rows.push(
         [name, b ? fmtMs(one.ms.median) : "–", a ? fmtMs(one.ms.median) : "–"]
-          .concat(new Array<string>(8).fill(""))
+          .concat(new Array<string>(9).fill(""))
           .concat([a ? "added" : "removed"])
       );
       return;
@@ -111,6 +113,7 @@ function main(): void {
       arrow(b.walBytes > 0 ? fmtBytes(b.walBytes) : "", a.walBytes > 0 ? fmtBytes(a.walBytes) : ""),
       arrow(b.triggerMs > 0 ? fmtMs(b.triggerMs) : "", a.triggerMs > 0 ? fmtMs(a.triggerMs) : ""),
       arrow(b.cold ? fmtMs(b.cold.ms.median) : "", a.cold ? fmtMs(a.cold.ms.median) : ""),
+      arrow(coldReads(b), coldReads(a)),
       planChanged ? "changed" : "",
     ]);
   };
@@ -140,6 +143,7 @@ function main(): void {
         "WAL",
         "trigger ms",
         "cold ms",
+        "cold reads",
         "plan",
       ],
       rows
