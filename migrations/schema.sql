@@ -716,6 +716,15 @@ CREATE SEQUENCE public.entries_greader_item_id_seq
 
 ALTER SEQUENCE public.entries_greader_item_id_seq OWNED BY public.entries.greader_item_id;
 
+CREATE TABLE public.entry_reading_positions (
+    user_id uuid NOT NULL,
+    entry_id uuid NOT NULL,
+    element integer NOT NULL,
+    fingerprint text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT entry_reading_positions_element_check CHECK ((element >= 0))
+);
+
 CREATE TABLE public.entry_summaries (
     id uuid NOT NULL,
     content_hash text NOT NULL,
@@ -1143,6 +1152,9 @@ ALTER TABLE ONLY public.email_tokens
 ALTER TABLE ONLY public.entries
     ADD CONSTRAINT entries_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.entry_reading_positions
+    ADD CONSTRAINT entry_reading_positions_pkey PRIMARY KEY (user_id, entry_id);
+
 ALTER TABLE ONLY public.entry_summaries
     ADD CONSTRAINT entry_summaries_pkey PRIMARY KEY (id);
 
@@ -1468,6 +1480,9 @@ ALTER TABLE ONLY public.entries
 
 ALTER TABLE ONLY public.entries
     ADD CONSTRAINT entries_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.entry_reading_positions
+    ADD CONSTRAINT entry_reading_positions_user_id_entry_id_fkey FOREIGN KEY (user_id, entry_id) REFERENCES public.user_entries(user_id, entry_id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.entry_summaries
     ADD CONSTRAINT entry_summaries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;

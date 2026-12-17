@@ -220,6 +220,7 @@ internal class LocalStore(val db: LionReaderDatabase) {
         db.bodyQueries.deleteForEntry(id)
         db.summaryQueries.deleteForEntry(id)
         db.outboxQueries.deleteStatesForEntry(id)
+        db.readingPositionQueries.deleteForEntry(id)
     }
 
     /**

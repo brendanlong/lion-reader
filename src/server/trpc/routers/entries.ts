@@ -30,6 +30,7 @@ import * as entriesService from "@/server/services/entries";
 import * as entryReadsService from "@/server/services/entry-reads";
 import * as entryScoresService from "@/server/services/entry-scores";
 import * as entryStateService from "@/server/services/entry-state";
+import * as readingPositionsService from "@/server/services/reading-positions";
 import { toServerTime } from "@/server/services/client-time";
 import { countsAsOfSchema, unreadCountsSchema } from "@/lib/events/schemas";
 import { ENTRY_TYPES } from "@/lib/entry-types";
@@ -474,6 +475,63 @@ export const entriesRouter = createTRPCRouter({
     .mutation(({ ctx, input }) =>
       entryScoresService.setEntryScores(ctx.db, ctx.session.user.id, input.scores)
     ),
+
+  /**
+   * Where the user stopped reading the entry (#2490), or null.
+   */
+  getReadingPosition: appProcedure
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/entries/{id}/reading-position",
+        tags: ["Entries"],
+        summary: "Get reading position",
+      },
+    })
+    .input(z.object({ id: uuidSchema }))
+    .output(z.object({ readingPosition: readingPositionsService.readingPositionSchema.nullable() }))
+    .query(async ({ ctx, input }) => ({
+      readingPosition: await readingPositionsService.getReadingPosition(
+        ctx.db,
+        ctx.session.user.id,
+        input.id
+      ),
+    })),
+
+  /**
+   * Records where the user is reading the entry: a numbered element and the
+   * start of its text (`src/lib/narration/reading-position.ts`). A write older
+   * than the stored position (by `changedAt`) changes nothing. Returns the
+   * stored position.
+   */
+  setReadingPosition: appProcedure
+    .meta({
+      openapi: {
+        method: "PUT",
+        path: "/entries/{id}/reading-position",
+        tags: ["Entries"],
+        summary: "Set reading position",
+      },
+    })
+    .input(
+      z.object({
+        id: uuidSchema,
+        ...readingPositionsService.readingPositionSchema.pick({ element: true, fingerprint: true })
+          .shape,
+        changedAt: z.coerce.date().optional(),
+        clientSentAt: clientSentAtSchema,
+      })
+    )
+    .output(z.object({ readingPosition: readingPositionsService.readingPositionSchema }))
+    .mutation(async ({ ctx, input }) => ({
+      readingPosition: await readingPositionsService.setReadingPosition(
+        ctx.db,
+        ctx.session.user.id,
+        input.id,
+        { element: input.element, fingerprint: input.fingerprint },
+        toServerTime(input.changedAt, input.clientSentAt)
+      ),
+    })),
 
   /**
    * Fetch the article from the entry's URL, unless it was fetched already

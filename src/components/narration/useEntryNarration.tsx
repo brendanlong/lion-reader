@@ -6,17 +6,8 @@
 
 "use client";
 
-import { ACTION_BAR_CLEARANCE_PX } from "@/components/entries/entry-action-bar";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useCurrentElement, useReaderView } from "@/components/entries/reader-paragraphs";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { NarrationControls, NarrationEngine } from "./index";
 import { NarrationHighlightStyles } from "./NarrationHighlightStyles";
 import {
@@ -26,11 +17,9 @@ import {
   type UseNarrationReturn,
 } from "./useNarrationTypes";
 import { useNarrationSettings } from "@/lib/narration/settings";
-import { firstVisibleElement, seekTargetElement } from "@/lib/narration/seek-target";
+import { seekTargetElement } from "@/lib/narration/seek-target";
 import { autoScrollBlock } from "@/lib/narration/auto-scroll";
-import { useScrollContainer } from "@/components/layout/ScrollContainerContext";
 import { NEXT_ARTICLE, NO_MORE_ARTICLES } from "@/lib/narration/paragraph-map";
-import { processHtmlForHighlighting } from "@/lib/narration/client-paragraph-ids";
 import {
   clearNarrationContinuation,
   continueNarrationTo,
@@ -63,12 +52,6 @@ interface UseEntryNarrationOptions {
 interface EntryNarration {
   /** Renders nothing visible; mount it anywhere. */
   engine: ReactNode;
-  /**
-   * The HTML to render: `content`, with paragraph ids while narration is
-   * enabled. It doesn't change as narration starts and stops, which would
-   * replace the article (restarting embeds, losing the text selection).
-   */
-  contentHtml: string | null;
   onContentClick: React.MouseEventHandler;
   /** For the action bar. */
   controls: ReactNode;
@@ -187,35 +170,12 @@ export function useEntryNarration({
     [isNarrationActive, isGenerating, isSupported, canMark, content, mark, playFromElement]
   );
 
-  // The part of the screen the article shows in, clear of the action bar.
-  const scrollContainerRef = useScrollContainer();
-  const readerView = useCallback(() => {
-    const box = scrollContainerRef?.current?.getBoundingClientRect();
-    return {
-      top: box?.top ?? 0,
-      bottom: (box?.bottom ?? window.innerHeight) - ACTION_BAR_CLEARANCE_PX,
-    };
-  }, [scrollContainerRef]);
-
-  // Listen starts from the marked paragraph or, with none, the first one on screen.
-  const startElement = useCallback(() => {
-    if (markedElement !== null) return markedElement;
-    if (!contentRef.current) return null;
-    const { top, bottom } = readerView();
-    return firstVisibleElement(contentRef.current, top, bottom);
-  }, [markedElement, contentRef, readerView]);
-
-  // Marked in the browser (DOMParser), so server rendering shows `content` as is.
-  const inBrowser = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
-  // Content is sanitized on the server (src/server/html/sanitize.ts), so this
-  // only adds the highlighting markup.
-  const contentHtml = useMemo(
-    () => (content && showNarration && inBrowser ? processHtmlForHighlighting(content) : content),
-    [content, showNarration, inBrowser]
+  const readerView = useReaderView();
+  // Listen starts from the marked paragraph or, with none, the reader's current one.
+  const currentElement = useCurrentElement(contentRef);
+  const startElement = useCallback(
+    () => (markedElement !== null ? markedElement : currentElement()),
+    [markedElement, currentElement]
   );
 
   // Auto-scroll to the highlighted paragraph while playing. The highlight
@@ -261,7 +221,6 @@ export function useEntryNarration({
         onChange={setNarrationEngine}
       />
     ),
-    contentHtml,
     onContentClick,
     controls: showNarration && (
       <NarrationControls narration={narration} startsAtMark={markedElement !== null} />

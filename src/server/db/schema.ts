@@ -1043,6 +1043,32 @@ export const tagEntries = pgTable(
 );
 
 /**
+ * Where each user stopped reading an entry (#2490), as the web and app readers
+ * restore it (`src/lib/narration/reading-position.ts`). Not a `user_entries`
+ * column: positions are written every few seconds of reading.
+ */
+export const entryReadingPositions = pgTable(
+  "entry_reading_positions",
+  {
+    userId: uuid("user_id").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    element: integer("element").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    // Last writer wins, by when the reader was there (offline writes replay late).
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.entryId] }),
+    foreignKey({
+      columns: [table.userId, table.entryId],
+      foreignColumns: [userEntries.userId, userEntries.entryId],
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ]
+);
+
+/**
  * Hard-deleted entries (saved articles), reported to delta-sync clients so they
  * drop local copies. No FK to entries: the entry row is gone by definition.
  * Pruned by the retention job (see services/entry-tombstones.ts).

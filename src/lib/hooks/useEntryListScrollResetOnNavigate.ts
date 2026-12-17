@@ -17,7 +17,7 @@
  * change (sidebar link, All ↔ Starred, subscription/tag swap) resets. Browser
  * back/forward *between two lists* also changes the pathname and so resets to
  * the top (the app has no popstate scroll restoration); that's consistent with
- * the refresh hook and fine until reading-position restore (#406) lands.
+ * the refresh hook.
  *
  * Runs in a layout effect so the reset happens before paint (no visible jump).
  *
@@ -25,9 +25,8 @@
  * navigation (AppRouter) so it observes every list change, and within the
  * ScrollContainerProvider so `useScrollContainer` resolves the `<main>` element.
  *
- * If/when per-article reading-position restore (#406) lands, that restores the
- * *reader's* scroll; this resets the *list's* scroll — separate containers,
- * separate behaviors.
+ * The reader's own scroll is the saved reading position's (`useReadingPosition`),
+ * in a separate container.
  */
 
 "use client";

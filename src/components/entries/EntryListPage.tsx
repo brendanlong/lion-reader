@@ -47,6 +47,7 @@ export async function EntryListPage({ pathname, searchParams }: EntryListPagePro
   const entryId = urlParams.get("entry");
   if (entryId != null) {
     void trpc.entries.get.prefetch({ id: entryId });
+    void trpc.entries.getReadingPosition.prefetch({ id: entryId });
   }
   if (input.subscriptionId != null) {
     void trpc.subscriptions.get.prefetch({ id: input.subscriptionId });

@@ -3,7 +3,7 @@ package com.lionreader.app.ui
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.lionreader.app.reader.ReadingPosition
+import com.lionreader.app.reader.ScrollPosition
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 class SummaryGoesToTopTest {
     @get:Rule val composeRule = createComposeRule()
 
-    private val position = ReadingPosition(0.5f)
+    private val position = ScrollPosition(0.5f)
     private val shown = mutableStateOf(false)
 
     private fun show(summaryShown: Boolean = false) {

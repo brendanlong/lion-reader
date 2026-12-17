@@ -5,6 +5,7 @@ import com.lionreader.shared.data.AppSchema
 import com.lionreader.shared.data.ListScope
 import com.lionreader.shared.data.ListSort
 import com.lionreader.shared.data.Reader
+import com.lionreader.shared.data.ReadingPosition
 import com.lionreader.shared.db.LionReaderDatabase
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.random.Random
@@ -24,12 +25,14 @@ private const val SEEDS = 300
 private const val STEPS = 60
 
 /**
- * Random sequences of local changes, changes from another device, server-side changes, flaky
- * requests (failed before or after being applied), overlapping syncs and restarts, checked against
- * invariants once everything settles:
+ * Random sequences of local changes (on a device whose clock is off), changes from another device,
+ * server-side changes, flaky requests (failed before or after being applied), overlapping syncs and
+ * restarts, checked against invariants once everything settles:
  * - the device agrees with the server on which entries exist and their read/starred state, on
  *   what's in Saved and the collection, on unread counts, and on the orders by score and position;
- * - the user's last change to every entry and field reached the server;
+ * - the user's last change to every entry and field reached the server, and so did their last
+ *   reading position in each unless another device's later one superseded it;
+ * - the device has the server's reading position in each entry once it asks (opening it);
  * - downloaded bodies are the server's current ones;
  * - nothing is left unsent.
  *
@@ -53,6 +56,10 @@ class SyncModelTest {
         val random = Random(seed)
         var clock = 1_800_000_000_000L
         val server = ModelServer({ clock }, random)
+        // The device's clock is off by up to 15 minutes either way; the server rebases its
+        // changes by the offset each send reports, back to [clock].
+        val skew = random.nextLong(-15 * 60_000L, 15 * 60_000L)
+        val deviceClock = { clock + skew }
         // Small pages make multi-page catch-ups (and their edge cases) common.
         server.syncPageSize = 1 + random.nextInt(8)
         repeat(8) { server.addEntry(read = random.nextBoolean(), starred = random.nextInt(4) == 0) }
@@ -65,13 +72,15 @@ class SyncModelTest {
         val api =
             server.api(currentCoroutineContext()[ContinuationInterceptor] as CoroutineDispatcher)
         val policy = RetentionPolicy(windowDays = 3650, maxReadEntries = 100_000)
-        fun newEngine() = SyncEngine(api, driver, { clock }, { policy })
-        fun newReader() = Reader(db, { clock }, Dispatchers.Unconfined) {}
+        fun newEngine() = SyncEngine(api, driver, deviceClock, { policy })
+        fun newReader() = Reader(db, deviceClock, Dispatchers.Unconfined) {}
         var engine = newEngine()
         var reader = newReader()
 
         // The user's changes, in order: (entry, field) -> (value, time).
         val lastLocal = mutableMapOf<Pair<String, String>, Pair<Boolean, Long>>()
+        // The user's last reading position in each entry, when they were there.
+        val lastPositions = mutableMapOf<String, ModelServer.StoredPosition>()
         val log = mutableListOf<String>()
 
         suspend fun localEntries() =
@@ -95,7 +104,17 @@ class SyncModelTest {
         }
         suspend fun localChange() {
             val entry = localEntries().randomOrNull(random) ?: return
-            if (random.nextBoolean()) {
+            if (random.nextInt(3) == 0) {
+                val element = random.nextInt(20)
+                reader.saveReadingPosition(
+                    entry.id,
+                    ReadingPosition(element, "Element $element"),
+                    deviceClock(),
+                )
+                lastPositions[entry.id] =
+                    ModelServer.StoredPosition(element, "Element $element", clock)
+                log += "local position ${entry.id}=$element"
+            } else if (random.nextBoolean()) {
                 reader.setRead(listOf(entry.id), !entry.read)
                 lastLocal[entry.id to "read"] = !entry.read to clock
                 log += "local read ${entry.id}=${!entry.read}"
@@ -126,12 +145,18 @@ class SyncModelTest {
                         db.outboxQueries
                             .selectStates()
                             .executeAsList()
-                            .filter { it.field_ == "read" && it.changed_at == clock }
+                            .filter { it.field_ == "read" && it.changed_at == deviceClock() }
                             .forEach { lastLocal[it.entry_id to "read"] = true to clock }
                         log += "local mark-all $scope"
                     }
                     in 35..49 -> {
                         val entry = server.visible.randomOrNull(random) ?: return@repeat
+                        if (random.nextInt(4) == 0) {
+                            val element = random.nextInt(20)
+                            server.remotePosition(entry, element)
+                            log += "remote position ${entry.id}=$element"
+                            return@repeat
+                        }
                         val field = if (random.nextBoolean()) "read" else "starred"
                         val value = !(if (field == "read") entry.read else entry.starred)
                         server.remoteWrite(entry, field, value)
@@ -193,7 +218,13 @@ class SyncModelTest {
                         quietly { engine.flushOutbox() }
                         log += "flush"
                     }
-                    in 90..94 -> {
+                    in 90..91 -> {
+                        // Opening an entry asks for its reading position.
+                        val entry = localEntries().randomOrNull(random) ?: return@repeat
+                        quietly { engine.refreshReadingPosition(entry.id) }
+                        log += "open ${entry.id}"
+                    }
+                    in 92..95 -> {
                         // Overlapping work, interleaved at suspension points.
                         coroutineScope {
                             launch { quietly { engine.sync() } }
@@ -221,7 +252,10 @@ class SyncModelTest {
             clock += 1
             repeat(3) { engine.sync() }
 
-            return checkInvariants(server, db, reader, lastLocal)?.let {
+            // Opening every entry brings its reading position.
+            for (entry in server.visible) engine.refreshReadingPosition(entry.id)
+
+            return checkInvariants(server, db, reader, lastLocal, lastPositions)?.let {
                 if (System.getenv("SYNC_MODEL_SEED") != null) server.requestLog.forEach(::println)
                 "$it\nhistory: ${log.joinToString(", ")}"
             }
@@ -235,6 +269,7 @@ class SyncModelTest {
         db: LionReaderDatabase,
         reader: Reader,
         lastLocal: Map<Pair<String, String>, Pair<Boolean, Long>>,
+        lastPositions: Map<String, ModelServer.StoredPosition>,
     ): String? {
         val local =
             reader
@@ -296,6 +331,25 @@ class SyncModelTest {
 
         val pending = db.outboxQueries.countStates().executeAsOne()
         if (pending != 0L) return "$pending changes still unsent"
+        val pendingPositions = db.readingPositionQueries.countUnsent().executeAsOne()
+        if (pendingPositions != 0L) return "$pendingPositions reading positions still unsent"
+
+        for ((id, position) in lastPositions) {
+            val stored = remote[id]?.readingPosition ?: if (id in remote) null else continue
+            // A later position from another device that the device learned of first supersedes it.
+            val superseded = stored != null && stored.updatedAt > position.updatedAt
+            if (
+                !superseded &&
+                    server.positionWrites.none { it.entryId == id && it.position == position }
+            ) {
+                return "the reading position $id=$position never reached the server"
+            }
+        }
+        for ((id, entry) in remote) {
+            val mine = reader.entry(id).first()?.readingPosition
+            val wanted = entry.readingPosition?.let { ReadingPosition(it.element, it.fingerprint) }
+            if (mine != wanted) return "$id: device reading position $mine, server $wanted"
+        }
 
         val recentlyRead =
             reader
