@@ -151,6 +151,13 @@ export interface CleanContentOptions {
   minCleanedLength?: number;
   /** Where inlined images in the cleaned content move to (`inlineImageUrlPrefix`) */
   imageUrlPrefix?: string;
+  /**
+   * Remove blocks whose text is mostly links (default true), which on a web
+   * page are navigation and related-link lists. Emails pass false: a
+   * newsletter is made of linked stories whose headline, and often blurb, is
+   * the link.
+   */
+  cleanLinkDense?: boolean;
 }
 
 /**
@@ -184,7 +191,7 @@ export function cleanContent(
     const stopTimer = startReadabilityTimer();
     let article: ExtractedArticle | null;
     try {
-      article = extractArticle(html, EXTRACT_OPTIONS);
+      article = extractArticle(html, extractOptions(options));
     } finally {
       stopTimer();
     }
@@ -206,10 +213,10 @@ export function cleanContent(
  * fixed cost of scheduling a thread-pool task isn't worth paying (mirroring
  * `sanitizeEntryHtmlAsync`).
  *
- * Intended for app-server request paths (saved articles, on-demand
- * full-content fetch). Background jobs (feed fetching, email ingest)
- * deliberately use the synchronous `cleanContent` — they already run off the
- * request path, so the async hop would be pure overhead.
+ * Intended for request paths (saved articles, on-demand full-content fetch,
+ * the email webhook). Background jobs deliberately use the synchronous
+ * `cleanContent` — they already run off the request path, so the async hop
+ * would be pure overhead.
  */
 export async function cleanContentAsync(
   html: string,
@@ -225,7 +232,7 @@ export async function cleanContentAsync(
     const stopTimer = startReadabilityTimer();
     let article: ExtractedArticle | null;
     try {
-      article = await extractArticleAsync(html, EXTRACT_OPTIONS);
+      article = await extractArticleAsync(html, extractOptions(options));
     } finally {
       stopTimer();
     }
@@ -239,12 +246,15 @@ export async function cleanContentAsync(
   }
 }
 
-const EXTRACT_OPTIONS: ExtractOptions = {
-  // Keep styling classes that might be important for code blocks etc.
-  keepClasses: true,
-  // Character threshold for content detection
-  charThreshold: 100,
-};
+function extractOptions({ cleanLinkDense }: CleanContentOptions): ExtractOptions {
+  return {
+    // Keep styling classes that might be important for code blocks etc.
+    keepClasses: true,
+    // Character threshold for content detection
+    charThreshold: 100,
+    cleanLinkDense,
+  };
+}
 
 /** Shared pre-gate: skip very short content. */
 function passesMinContentLength(html: string, options: CleanContentOptions): boolean {

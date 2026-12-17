@@ -315,8 +315,9 @@ export async function processInboundEmail(
   // 7. Process the content: its inlined images moved to storage, and
   // Readability's extraction, with lower thresholds than web articles since
   // emails are often shorter. It strips email boilerplate (headers, footers,
-  // unsubscribe links); null if it fails, and the UI only shows the toggle when
-  // both versions exist.
+  // unsubscribe links), but keeps link-dense blocks: a newsletter's stories are
+  // links. Null if it fails, and the UI only shows the toggle when both
+  // versions exist.
   const entryId = generateUuidv7();
   let html: string | null = null;
   let contentCleaned: string | null = null;
@@ -331,6 +332,7 @@ export async function processInboundEmail(
           objectsPrefix: entryObjectsPrefix(userId, entryId),
           minContentLength: 50,
           minCleanedLength: 20,
+          cleanLinkDense: false,
         }
       );
     } catch (error) {
