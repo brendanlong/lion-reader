@@ -9,6 +9,7 @@ import com.lionreader.shared.api.apiFailure
 import com.lionreader.shared.auth.AppAuth
 import com.lionreader.shared.auth.TokenStore
 import com.lionreader.shared.data.Reader
+import com.lionreader.shared.data.ReadingPositionSaver
 import com.lionreader.shared.db.LionReaderDatabase
 import com.lionreader.shared.narration.SpeechUnavailable
 import com.lionreader.shared.sync.RetentionPolicy
@@ -104,12 +105,31 @@ internal constructor(
     suspend fun ensureFullContent(entryId: String) =
         withContext(io) { sync.ensureFullContent(entryId) }
 
-    /** The user's changes not yet on the server. */
+    /** The user's changes not yet on the server, their reading positions included. */
     suspend fun unsentChanges(): Long =
-        withContext(io) { database.outboxQueries.countStates().executeAsOne() }
+        withContext(io) {
+            database.outboxQueries.countStates().executeAsOne() +
+                database.readingPositionQueries.countUnsent().executeAsOne()
+        }
+
+    /**
+     * Brings the server's position in [entryId] onto the device, if it's newer than the device's
+     * (it reaches the article through [Reader.entry]). Offline, the device's stays.
+     */
+    suspend fun refreshReadingPosition(entryId: String) {
+        try {
+            withContext(io) { sync.refreshReadingPosition(entryId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {}
+    }
 
     /** The account's work that outlives the screen that asked for it (cloud speech), not it. */
     val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The reader's positions in articles as they move through them, to save. */
+    val readingPositions =
+        ReadingPositionSaver(work, Dispatchers.Default, reader::saveReadingPosition)
 
     /**
      * The cloud voices the server offers this account: none when it has none, or can't be reached

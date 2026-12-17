@@ -75,7 +75,17 @@ data class EntryDetail(
     val summary: String?,
     /** Null when there's no full content to turn on: no [url], or no subscription (Saved). */
     val fullContent: FullContent?,
+    /** Where the user stopped reading it, here or on another device; null when they haven't. */
+    val readingPosition: ReadingPosition? = null,
 )
+
+/**
+ * A place in an article (#2490): the [element] first on screen, as narration numbers them
+ * (`data-para-id`), and the start of its text, which finds it again if the numbering shifts (the
+ * reader's `lionNarration.restorePosition`). Independent of the screen, so it's shared with the
+ * web.
+ */
+data class ReadingPosition(val element: Int, val fingerprint: String)
 
 /** An entry's full content: its subscription's setting, and the server's fetch of the article. */
 data class FullContent(
@@ -318,7 +328,13 @@ class Reader(
                     }
                 },
             db.bodyQueries.fullContent(id).asFlow().mapToOneOrNull(context),
-        ) { row, body, fullContent ->
+            db.readingPositionQueries
+                .selectForEntry(id) { element, fingerprint ->
+                    ReadingPosition(element.toInt(), fingerprint)
+                }
+                .asFlow()
+                .mapToOneOrNull(context),
+        ) { row, body, fullContent, position ->
             row?.let {
                 EntryDetail(
                     id = it.id,
@@ -343,6 +359,7 @@ class Reader(
                                     error = f.full_content_error,
                                 )
                             },
+                    readingPosition = position,
                 )
             }
         }
@@ -409,6 +426,20 @@ class Reader(
 
     suspend fun setStarred(id: String, starred: Boolean) {
         withContext(context) { db.outboxQueries.putState(id, "starred", starred.toLong(), now()) }
+        onLocalChange()
+    }
+
+    /** The user has moved to [position] in [entryId]: kept, and sent to the server. */
+    suspend fun saveReadingPosition(entryId: String, position: ReadingPosition) {
+        withContext(context) {
+            val queries = db.readingPositionQueries
+            val element = position.element.toLong()
+            val time = now()
+            db.transaction {
+                queries.insertIgnore(entryId, element, position.fingerprint, time, 1)
+                queries.updateLocal(element, position.fingerprint, time, entryId)
+            }
+        }
         onLocalChange()
     }
 

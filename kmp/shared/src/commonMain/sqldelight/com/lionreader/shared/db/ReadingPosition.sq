@@ -1,0 +1,60 @@
+-- Where the user stopped reading each entry (#2490): an element of the
+-- article as narration numbers them (data-para-id) and the start of its text,
+-- which readers use to find it again if the numbering shifts. Kept when the
+-- entry is read. `updated_at` is when the reader was there: on the server's
+-- clock once the server has answered, the device's while `unsent` (the
+-- server rebases it by the clock offset the send reports).
+CREATE TABLE reading_position (
+  entry_id TEXT NOT NULL PRIMARY KEY,
+  element INTEGER NOT NULL,
+  fingerprint TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  unsent INTEGER NOT NULL
+);
+
+selectForEntry:
+SELECT element, fingerprint FROM reading_position WHERE entry_id = ?;
+
+-- Followed by an update, as there's no UPSERT (kmp/CLAUDE.md).
+insertIgnore:
+INSERT OR IGNORE INTO reading_position(entry_id, element, fingerprint, updated_at, unsent)
+VALUES (?, ?, ?, ?, ?);
+
+-- The user's own move: the latest, whatever is stored.
+updateLocal:
+UPDATE reading_position SET element = :element, fingerprint = :fingerprint,
+  updated_at = :updatedAt, unsent = 1
+WHERE entry_id = :entryId;
+
+-- The server's position, where it's newer than the device's.
+updateIfNewer:
+UPDATE reading_position SET element = :element, fingerprint = :fingerprint,
+  updated_at = :updatedAt, unsent = 0
+WHERE entry_id = :entryId AND updated_at < :updatedAt;
+
+-- A sent position becomes the server's answer (what it now stores), unless the
+-- user moved again meanwhile.
+updateSent:
+UPDATE reading_position SET element = :element, fingerprint = :fingerprint,
+  updated_at = :updatedAt, unsent = 0
+WHERE entry_id = :entryId AND unsent = 1 AND element = :sentElement
+  AND fingerprint = :sentFingerprint AND updated_at = :sentAt;
+
+-- A position the server rejected is dropped from the queue, unless the user
+-- moved again meanwhile.
+markSentIfUnchanged:
+UPDATE reading_position SET unsent = 0
+WHERE entry_id = ? AND unsent = 1 AND element = ? AND fingerprint = ? AND updated_at = ?;
+
+selectUnsent:
+SELECT * FROM reading_position WHERE unsent = 1 ORDER BY updated_at;
+
+countUnsent:
+SELECT count(*) FROM reading_position WHERE unsent = 1;
+
+deleteForEntry:
+DELETE FROM reading_position WHERE entry_id = ?;
+
+-- Those of entries no longer on the device, once sent.
+pruneOrphans:
+DELETE FROM reading_position WHERE unsent = 0 AND entry_id NOT IN (SELECT id FROM entry);

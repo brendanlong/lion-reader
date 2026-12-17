@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.lionreader.shared.api.BulkStateResponse
 import com.lionreader.shared.api.EntryListItem
 import com.lionreader.shared.api.FullEntry
+import com.lionreader.shared.api.ServerReadingPosition
 import com.lionreader.shared.api.Subscription
 import com.lionreader.shared.api.SubscriptionPage
 import com.lionreader.shared.api.SyncCursors
@@ -17,6 +18,7 @@ import com.lionreader.shared.data.toLong
 import com.lionreader.shared.db.LionReaderDatabase
 import com.lionreader.shared.db.Outbox_state
 import com.lionreader.shared.db.Ranked
+import com.lionreader.shared.db.Reading_position
 import com.lionreader.shared.db.SelectMissingContent
 import okio.utf8Size
 
@@ -46,7 +48,9 @@ internal class PulledPage(
  * under the sync lock, and `entry` state here too, merged by change time, also by sends outside it
  * ([commitSent]); bodies only by [storeBodies] and summaries only by [storeSummary] and, when the
  * body they summarized is replaced, [storeBodies] (version-guarded, so safe outside the lock, and
- * deleted here with their entry); the outbox by `Reader` (and cleared here once sent).
+ * deleted here with their entry); the outbox by `Reader` (and cleared here once sent); reading
+ * positions by `Reader`, and here as the server answers ([commitSentPosition],
+ * [mergeServerPosition]: guarded by what's stored, so safe outside the lock).
  */
 internal class SyncWriter(private val driver: SqlDriver) {
     private val db = LionReaderDatabase(driver)
@@ -360,6 +364,41 @@ internal class SyncWriter(private val driver: SqlDriver) {
         }
     }
 
+    /**
+     * Records a sent reading position: the server's answer (the position it stores, which may be a
+     * later one from elsewhere) replaces it unless the user moved again meanwhile. A null [stored]
+     * means the server rejected it; it's dropped, as [commitSent] drops a rejected change.
+     */
+    fun commitSentPosition(sent: Reading_position, stored: ServerReadingPosition?) {
+        val queries = db.readingPositionQueries
+        if (stored == null) {
+            queries.markSentIfUnchanged(
+                sent.entry_id,
+                sent.element,
+                sent.fingerprint,
+                sent.updated_at,
+            )
+        } else {
+            queries.updateSent(
+                element = stored.element.toLong(),
+                fingerprint = stored.fingerprint,
+                updatedAt = parseMillis(stored.updatedAt),
+                entryId = sent.entry_id,
+                sentElement = sent.element,
+                sentFingerprint = sent.fingerprint,
+                sentAt = sent.updated_at,
+            )
+        }
+    }
+
+    /** The server's position in an entry, in place of the device's if it's newer. */
+    fun mergeServerPosition(entryId: String, position: ServerReadingPosition) = db.transaction {
+        val element = position.element.toLong()
+        val at = parseMillis(position.updatedAt)
+        db.readingPositionQueries.insertIgnore(entryId, element, position.fingerprint, at, 0)
+        db.readingPositionQueries.updateIfNewer(element, position.fingerprint, at, entryId)
+    }
+
     // ---- Bodies and retention -------------------------------------------
 
     /**
@@ -513,6 +552,7 @@ internal class SyncWriter(private val driver: SqlDriver) {
             db.subscriptionEntryQueries.pruneOrphans()
             db.bodyQueries.pruneOrphans()
             db.summaryQueries.pruneOrphans()
+            db.readingPositionQueries.pruneOrphans()
         }
         trimBodies(policy.contentBudgetBytes, now)
     }
