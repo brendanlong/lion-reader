@@ -601,7 +601,8 @@
     const text = element.textContent ?? "";
     const image = element.matches("img") ? element : element.querySelector("img");
     const said = text.trim() ? text : image?.getAttribute("alt") ?? "";
-    return said.replace(/\s+/g, " ").trim().slice(0, READING_POSITION_FINGERPRINT_LENGTH);
+    const start = said.replace(/\s+/g, " ").trim().slice(0, READING_POSITION_FINGERPRINT_LENGTH);
+    return start.replace(/[\uD800-\uDBFF]$/, "");
   }
   function findReadingPositionElement(root, position) {
     const elements = root.querySelectorAll("[data-para-id]");

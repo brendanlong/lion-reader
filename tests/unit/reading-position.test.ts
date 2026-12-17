@@ -33,6 +33,13 @@ describe("reading positions", () => {
     expect(long.startsWith(fingerprint)).toBe(true);
   });
 
+  it("doesn't end a fingerprint in half an emoji", () => {
+    const text = `${"a".repeat(READING_POSITION_FINGERPRINT_LENGTH - 1)}🦁 roars`;
+    expect(readingPositionAt(article(`<p>${text}</p>`), 0)?.fingerprint).toBe(
+      "a".repeat(READING_POSITION_FINGERPRINT_LENGTH - 1)
+    );
+  });
+
   it("names an image by its alt text", () => {
     expect(readingPositionAt(article(ARTICLE), 3)?.fingerprint).toBe("A chart of sales");
   });

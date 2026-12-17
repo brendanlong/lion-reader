@@ -17,7 +17,7 @@ import {
   scrollToReadingPosition,
   type ReadingPosition,
 } from "@/lib/narration/reading-position";
-import { useCurrentElement, useReaderView } from "./reader-paragraphs";
+import { useCurrentElement } from "./reader-paragraphs";
 
 /** How long the reader stays on a paragraph before it's saved. */
 const READING_POSITION_SAVE_DELAY_MS = 3000;
@@ -70,26 +70,37 @@ export function useReadingPosition({
     if (narrating) followingRef.current = true;
   }, [narrating]);
 
-  const scrollContainerRef = useScrollContainer();
-  const readerView = useReaderView();
+  // Where the reader last was, once they've moved.
+  const latestRef = useRef<ReadingPosition | null>(null);
+  const shownHtmlRef = useRef<string | null>(null);
   const savedElement = saved?.element;
   const savedFingerprint = saved?.fingerprint;
+  // Goes to the saved position until the reader moves; after that, keeps them at
+  // theirs when other content (full content, the feed's) replaces the article.
   // Layout, so the article never paints at the top first.
   useLayoutEffect(() => {
     const root = contentRef.current;
-    const scroller = scrollContainerRef?.current;
-    if (followingRef.current) return;
-    if (!root || !scroller || !contentHtml || savedElement === undefined) return;
-    const position = { element: savedElement, fingerprint: savedFingerprint ?? "" };
-    scrollToReadingPosition(root, position, scroller, readerView().top);
-  }, [contentRef, contentHtml, scrollContainerRef, readerView, savedElement, savedFingerprint]);
+    if (!root || !contentHtml) return;
+    const replaced = shownHtmlRef.current !== null && shownHtmlRef.current !== contentHtml;
+    shownHtmlRef.current = contentHtml;
+    const saved =
+      savedElement === undefined
+        ? null
+        : { element: savedElement, fingerprint: savedFingerprint ?? "" };
+    const position = !followingRef.current ? saved : replaced ? (latestRef.current ?? saved) : null;
+    // Not the scroll container's ref: on mount it's attached after this runs.
+    const scroller = scrollingAncestor(root);
+    if (!position || !scroller) return;
+    scrollToReadingPosition(root, position, scroller, scroller.getBoundingClientRect().top);
+  }, [contentRef, contentHtml, savedElement, savedFingerprint]);
 
   const storedElement = useEffectEvent(() => savedElement);
   const currentElement = useCurrentElement(contentRef);
+  const scrollContainerRef = useScrollContainer();
   useEffect(() => {
     const scroller = scrollContainerRef?.current;
     const root = contentRef.current;
-    if (!scroller || !root) return;
+    if (!scroller || !root || !contentHtml) return;
     let pending: { position: ReadingPosition; at: Date } | null = null;
     let sent: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,6 +118,7 @@ export function useReadingPosition({
       if (element === null || element === last) return;
       const position = readingPositionAt(root, element);
       if (!position) return;
+      latestRef.current = position;
       pending = { position, at: new Date() };
       clearTimeout(timer);
       timer = setTimeout(flush, READING_POSITION_SAVE_DELAY_MS);
@@ -123,5 +135,13 @@ export function useReadingPosition({
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [contentRef, scrollContainerRef, currentElement]);
+    // A new article body (full content replacing the feed's) is tracked anew.
+  }, [contentRef, contentHtml, scrollContainerRef, currentElement]);
+}
+
+function scrollingAncestor(element: Element): HTMLElement | null {
+  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(ancestor).overflowY)) return ancestor;
+  }
+  return null;
 }

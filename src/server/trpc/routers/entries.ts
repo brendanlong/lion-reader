@@ -34,7 +34,6 @@ import * as readingPositionsService from "@/server/services/reading-positions";
 import { toServerTime } from "@/server/services/client-time";
 import { countsAsOfSchema, unreadCountsSchema } from "@/lib/events/schemas";
 import { ENTRY_TYPES } from "@/lib/entry-types";
-import { READING_POSITION_FINGERPRINT_LENGTH } from "@/lib/narration/reading-position";
 
 // Endpoints exposed via the MCP tool surface, plus the ones the native app needs.
 const readerProcedure = scopedProtectedProcedure(READER_SCOPES);
@@ -517,8 +516,8 @@ export const entriesRouter = createTRPCRouter({
     .input(
       z.object({
         id: uuidSchema,
-        element: z.number().int().min(0),
-        fingerprint: z.string().max(READING_POSITION_FINGERPRINT_LENGTH),
+        ...readingPositionsService.readingPositionSchema.pick({ element: true, fingerprint: true })
+          .shape,
         changedAt: z.coerce.date().optional(),
         clientSentAt: clientSentAtSchema,
       })
