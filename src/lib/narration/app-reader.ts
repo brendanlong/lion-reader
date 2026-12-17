@@ -12,8 +12,8 @@
  * position as they move through the article (`{type: "position"}`, see
  * `./reading-position`). The app calls `lionNarration.highlight`,
  * `lionNarration.selectedParagraph` (for "Listen" on a selection),
- * `lionNarration.replaceArticle` (to show another article in the same page)
- * and `lionNarration.restorePosition`.
+ * `lionNarration.replaceArticle` (to show another article in the same page),
+ * `lionNarration.restorePosition` and `lionNarration.readerMoved`.
  *
  * @module narration/app-reader
  */
@@ -52,6 +52,11 @@ declare global {
        * moved through this article already. Whether it went there.
        */
       restorePosition(element: number, fingerprint: string): boolean;
+      /**
+       * The reader moved through the article in a way the page doesn't see (the app scrolled
+       * it for them, as a volume-button page turn does): their position is reported from now on.
+       */
+      readerMoved(): void;
     };
   }
 }
@@ -167,6 +172,12 @@ window.lionNarration = {
 
   restorePosition(element, fingerprint) {
     return !following && scrollToReadingPosition(document, { element, fingerprint }, window, 0);
+  },
+
+  readerMoved() {
+    following = true;
+    // The app's scroll may have reached the page first.
+    reportPosition();
   },
 };
 

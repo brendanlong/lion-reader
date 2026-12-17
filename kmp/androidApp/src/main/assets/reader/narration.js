@@ -722,6 +722,10 @@
     },
     restorePosition(element, fingerprint) {
       return !following && scrollToReadingPosition(document, { element, fingerprint }, window, 0);
+    },
+    readerMoved() {
+      following = true;
+      reportPosition();
     }
   };
   var hadSelectionAtPointerDown = false;

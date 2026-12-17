@@ -449,18 +449,21 @@ private class ReaderView(context: Context) : WebView(context) {
     private var restored: ReadingPosition? = null
 
     /**
-     * Where the page puts the reader: their [saved] position if it [followsSaved], else [position].
+     * Where the page puts the reader: their [saved] position if it [followsSaved] and the article
+     * has it, else [position].
      */
     private fun placeScript(): String {
         val saved = saved.takeIf { followsSaved }
         restored = saved
-        return if (saved != null) restoreScript(saved)
-        else
+        val toPosition =
             "window.scrollTo(0, ${position.fraction ?: 0f} * document.documentElement.scrollHeight);"
+        // An article the saved position isn't in (its text changed) starts where it would without
+        // one, not where the page's last article was.
+        return if (saved != null) "if (!${restoreScript(saved)}) $toPosition" else toPosition
     }
 
     private fun restoreScript(saved: ReadingPosition) =
-        "lionNarration.restorePosition(${saved.element}, ${JSONObject.quote(saved.fingerprint)});"
+        "lionNarration.restorePosition(${saved.element}, ${JSONObject.quote(saved.fingerprint)})"
 
     /**
      * The page has put the reader where [placeScript] said; [fraction] is where that is, for
@@ -478,7 +481,7 @@ private class ReaderView(context: Context) : WebView(context) {
         if (!followsSaved || restoring || rendererLost || saved == restored) return
         if (content.isNullOrEmpty()) return
         restored = saved
-        evaluateJavascript(restoreScript(saved), null)
+        evaluateJavascript("${restoreScript(saved)};", null)
     }
 
     /** The reader moved through the article themselves: their saved position is behind them. */
@@ -813,6 +816,8 @@ private class ReaderView(context: Context) : WebView(context) {
         val bottom = (computeVerticalScrollRange() - height).coerceAtLeast(0)
         val step = (height * PAGE_FRACTION).toInt()
         scrollTo(scrollX, (scrollY + direction * step).coerceIn(0, bottom))
+        // A native scroll: the page sees no input, so it's told the reader moved.
+        evaluateJavascript("window.lionNarration && lionNarration.readerMoved()", null)
         return true
     }
 
