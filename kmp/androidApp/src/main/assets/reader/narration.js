@@ -626,22 +626,11 @@
     READER_MOVES.forEach((type) => window.addEventListener(type, onMove, options));
     return () => READER_MOVES.forEach((type) => window.removeEventListener(type, onMove, options));
   }
-  function holdReadingPosition(root, position, scroller, viewTop) {
-    const align = () => {
-      const target = findReadingPositionElement(root, position);
-      if (!target) return;
-      const offset = target.getBoundingClientRect().top - viewTop();
-      if (Math.abs(offset) >= 1) scroller.scrollBy(0, offset);
-    };
-    align();
-    const resizes = new ResizeObserver(align);
-    resizes.observe(root);
-    const stop = () => {
-      resizes.disconnect();
-      stopListening();
-    };
-    const stopListening = onReaderMoves(stop);
-    return stop;
+  function scrollToReadingPosition(root, position, scroller, viewTop) {
+    const target = findReadingPositionElement(root, position);
+    if (!target) return false;
+    scroller.scrollBy(0, target.getBoundingClientRect().top - viewTop);
+    return true;
   }
 
   // src/lib/narration/app-reader.ts
@@ -677,8 +666,6 @@
     window.lionReader?.postMessage(JSON.stringify({ type: "visible", paragraph }));
   }
   var following = false;
-  var stopHolding = () => {
-  };
   var lastPosition;
   function reportPosition() {
     if (!following) return;
@@ -708,7 +695,6 @@
       target.classList.add(HIGHLIGHT_CLASS);
       if (!scroll) return;
       following = true;
-      stopHolding();
       const block = autoScrollBlock(target.getBoundingClientRect(), 0, window.innerHeight);
       if (block) target.scrollIntoView({ block, behavior: smooth ? "smooth" : "instant" });
     },
@@ -722,7 +708,6 @@
       ) : void 0;
       const id = anchor?.getAttribute("data-para-id");
       const top = anchor?.getBoundingClientRect().top ?? 0;
-      stopHolding();
       if (!keepPlace) {
         following = false;
         lastPosition = void 0;
@@ -735,10 +720,7 @@
       reportVisible();
     },
     restorePosition(element, fingerprint) {
-      stopHolding();
-      const position = { element, fingerprint };
-      stopHolding = holdReadingPosition(document.body, position, window, () => 0);
-      return findReadingPositionElement(document, position) !== null;
+      return !following && scrollToReadingPosition(document, { element, fingerprint }, window, 0);
     }
   };
   var hadSelectionAtPointerDown = false;

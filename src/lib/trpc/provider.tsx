@@ -41,6 +41,9 @@ function getBaseUrl() {
   return `http://localhost:${process.env.PORT ?? 3000}`;
 }
 
+/** A call's tRPC context for one that must outlive the page (see `createHttpLinks`). */
+export const KEEPALIVE_CONTEXT = { keepalive: true };
+
 function createHttpLinks(): TRPCLink<AppRouter>[] {
   const options = {
     url: `${getBaseUrl()}/api/trpc`,
@@ -58,13 +61,23 @@ function createHttpLinks(): TRPCLink<AppRouter>[] {
       condition: (op) => UPLOAD_PROCEDURES.has(op.path),
       true: httpLink(options),
       false: splitLink({
-        // A streamed batch answers each call as it finishes, so a slow one
-        // doesn't hold up the rest, but it sends its headers before any call
-        // runs: whatever sets a cookie (the auth router, account deletion)
-        // goes in a plain batch.
-        condition: (op) => op.type === "query" && !op.path.startsWith("auth."),
-        true: httpBatchStreamLink(options),
-        false: httpBatchLink(options),
+        // Sent as the page goes away (`KEEPALIVE_CONTEXT`), so the browser
+        // finishes it after the page has gone. Alone: the browser caps how
+        // much a page may send this way.
+        condition: (op) => op.context.keepalive === true,
+        true: httpLink({
+          ...options,
+          fetch: (url, init) => options.fetch(url, { ...init, keepalive: true }),
+        }),
+        false: splitLink({
+          // A streamed batch answers each call as it finishes, so a slow one
+          // doesn't hold up the rest, but it sends its headers before any call
+          // runs: whatever sets a cookie (the auth router, account deletion)
+          // goes in a plain batch.
+          condition: (op) => op.type === "query" && !op.path.startsWith("auth."),
+          true: httpBatchStreamLink(options),
+          false: httpBatchLink(options),
+        }),
       }),
     }),
   ];

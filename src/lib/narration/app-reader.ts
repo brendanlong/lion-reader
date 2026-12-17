@@ -28,12 +28,7 @@ import {
 } from "./paragraph-map";
 import { directNarration } from "./runs";
 import { firstVisibleElement, seekTargetElement, selectionStartElement } from "./seek-target";
-import {
-  findReadingPositionElement,
-  holdReadingPosition,
-  onReaderMoves,
-  readingPositionAt,
-} from "./reading-position";
+import { onReaderMoves, readingPositionAt, scrollToReadingPosition } from "./reading-position";
 
 interface AppChannel {
   postMessage(message: string): void;
@@ -53,8 +48,8 @@ declare global {
        */
       replaceArticle(html: string, keepPlace?: boolean): void;
       /**
-       * Goes to a saved reading position (`./reading-position`) and holds it there as
-       * the page loads, until the reader moves. Whether the article has its element.
+       * Goes to a saved reading position (`./reading-position`), unless the reader has
+       * moved through this article already. Whether it went there.
        */
       restorePosition(element: number, fingerprint: string): boolean;
     };
@@ -105,7 +100,6 @@ function reportVisible() {
 // The reader's position is reported once they move through the article (or
 // narration takes them through it), never for where the page puts them.
 let following = false;
-let stopHolding = () => {};
 let lastPosition: number | undefined;
 function reportPosition() {
   if (!following) return;
@@ -140,7 +134,6 @@ window.lionNarration = {
     target.classList.add(HIGHLIGHT_CLASS);
     if (!scroll) return;
     following = true;
-    stopHolding();
     const block = autoScrollBlock(target.getBoundingClientRect(), 0, window.innerHeight);
     if (block) target.scrollIntoView({ block, behavior: smooth ? "smooth" : "instant" });
   },
@@ -159,7 +152,6 @@ window.lionNarration = {
       : undefined;
     const id = anchor?.getAttribute("data-para-id");
     const top = anchor?.getBoundingClientRect().top ?? 0;
-    stopHolding();
     if (!keepPlace) {
       following = false;
       lastPosition = undefined;
@@ -174,10 +166,7 @@ window.lionNarration = {
   },
 
   restorePosition(element, fingerprint) {
-    stopHolding();
-    const position = { element, fingerprint };
-    stopHolding = holdReadingPosition(document.body, position, window, () => 0);
-    return findReadingPositionElement(document, position) !== null;
+    return !following && scrollToReadingPosition(document, { element, fingerprint }, window, 0);
   },
 };
 

@@ -59,6 +59,14 @@ export type DemoProcedures = {
     Inputs["entries"]["fetchFullContent"],
     Outputs["entries"]["fetchFullContent"]
   >;
+  "entries.getReadingPosition": Handler<
+    Inputs["entries"]["getReadingPosition"],
+    Outputs["entries"]["getReadingPosition"]
+  >;
+  "entries.setReadingPosition": Handler<
+    Inputs["entries"]["setReadingPosition"],
+    Outputs["entries"]["setReadingPosition"]
+  >;
   "tags.list": Handler<Inputs["tags"]["list"], Outputs["tags"]["list"]>;
   "subscriptions.list": Handler<Inputs["subscriptions"]["list"], Outputs["subscriptions"]["list"]>;
   "subscriptions.get": Handler<Inputs["subscriptions"]["get"], Outputs["subscriptions"]["get"]>;
@@ -223,6 +231,11 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
       },
     ])
   );
+
+  const readingPositions = new Map<
+    string,
+    Outputs["entries"]["setReadingPosition"]["readingPosition"]
+  >();
 
   const entries = new Map<string, EntryState>(
     fixtures.entries.map((entry) => [
@@ -668,6 +681,23 @@ export function createDemoStore(fixtures: DemoFixtures = DEMO_FIXTURES): DemoSto
       const state = requireEntry(input.id);
       state.fullContentFetchedAt = new Date();
       return { success: true, entry: withShownBody(toFullEntry(state)) };
+    },
+
+    "entries.getReadingPosition": (input) => {
+      const position = readingPositions.get(input.id);
+      return { readingPosition: position ? { ...position } : null };
+    },
+
+    "entries.setReadingPosition": (input) => {
+      requireEntry(input.id);
+      const at = toDate(input.changedAt, new Date());
+      const stored = readingPositions.get(input.id);
+      const kept =
+        stored && stored.updatedAt >= at
+          ? stored
+          : { element: input.element, fingerprint: input.fingerprint, updatedAt: at };
+      readingPositions.set(input.id, kept);
+      return { readingPosition: { ...kept } };
     },
 
     "tags.list": () => ({

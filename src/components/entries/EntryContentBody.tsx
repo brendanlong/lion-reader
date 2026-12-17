@@ -30,6 +30,8 @@ import { useKeyboardShortcutsContext } from "@/components/keyboard/KeyboardShort
 import { useShortcutHotkeys } from "@/components/keyboard/useShortcutHotkeys";
 import { SHORTCUTS } from "@/components/keyboard/shortcuts";
 import { EntryArticle } from "./EntryArticle";
+import { useNumberedHtml } from "./reader-paragraphs";
+import { useReadingPosition } from "./useReadingPosition";
 import {
   ENTRY_ACTION_LABEL_CLASSES,
   ENTRY_ACTION_ON_CLASSES,
@@ -253,13 +255,21 @@ export function EntryContentBody({
     next,
   });
 
+  const contentHtml = useNumberedHtml(contentToDisplay);
+  useReadingPosition({
+    entryId: articleId,
+    contentRef,
+    contentHtml,
+    narrating: narration.isPlaying,
+  });
+
   // Not the feed's excerpt while the full article is on its way, nor while
   // narration plays: its auto-scroll shows the end before it's been said.
   const contentEndRef = useRef<HTMLDivElement>(null);
   const contentEndOnScreen = useContentEndOnScreen(
     contentRef,
     contentEndRef,
-    narration.contentHtml,
+    contentHtml,
     Boolean(onFinished) && !isAwaitingFullContent && !narration.isPlaying
   );
   const finished = contentEndOnScreen || narration.narratedToEnd;
@@ -337,7 +347,7 @@ export function EntryContentBody({
         date={date}
         dateTimeZone={dateTimeZone}
         datePrefix={datePrefix}
-        contentHtml={narration.contentHtml}
+        contentHtml={contentHtml}
         fallbackContent={fallbackContent}
         textSizeClass={textSizeClass}
         textStyle={textStyle}

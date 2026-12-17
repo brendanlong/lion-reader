@@ -81,31 +81,18 @@ export function onReaderMoves(onMove: () => void): () => void {
 }
 
 /**
- * Scrolls the element `position` names in `root` to `viewTop()` (viewport
- * coordinates) and keeps it there as `root` changes size — images loading
- * above it, which would push it down — until the reader moves themselves.
- * Content swapped into `root` later is searched again. Returns a function
- * that stops holding.
+ * Scrolls the element `position` names in `root` to `viewTop` (viewport
+ * coordinates), and returns whether there is one. Images loading above it
+ * later don't move it: the browser anchors scrolling to what's on screen.
  */
-export function holdReadingPosition(
-  root: Element,
+export function scrollToReadingPosition(
+  root: ParentNode,
   position: ReadingPosition,
   scroller: { scrollBy(x: number, y: number): void },
-  viewTop: () => number
-): () => void {
-  const align = () => {
-    const target = findReadingPositionElement(root, position);
-    if (!target) return;
-    const offset = target.getBoundingClientRect().top - viewTop();
-    if (Math.abs(offset) >= 1) scroller.scrollBy(0, offset);
-  };
-  align();
-  const resizes = new ResizeObserver(align);
-  resizes.observe(root);
-  const stop = () => {
-    resizes.disconnect();
-    stopListening();
-  };
-  const stopListening = onReaderMoves(stop);
-  return stop;
+  viewTop: number
+): boolean {
+  const target = findReadingPositionElement(root, position);
+  if (!target) return false;
+  scroller.scrollBy(0, target.getBoundingClientRect().top - viewTop);
+  return true;
 }
