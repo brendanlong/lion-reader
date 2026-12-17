@@ -1029,9 +1029,6 @@ function convertFootnotes(ctx: ConversionContext): string {
  * `contentUri`s expire, so saving the article moves them to storage like any
  * other inlined image. An image that can't be fetched keeps its `contentUri`.
  *
- * A `contentUri` carries the requester's access itself, so it's fetched without
- * credentials: docs.google.com answers 403 to one sent with our bearer token.
- *
  * @throws `CONTENT_TOO_LARGE` if the images total more than
  *   {@link maxDocumentImageBytes}: one that doesn't fit fails the document rather than
  *   being left out, as storage refusing an image fails a save
@@ -1083,7 +1080,11 @@ async function fetchDocumentImages(
   return dataUris;
 }
 
-/** An image's bytes, or null (logged) if it can't be fetched. */
+/**
+ * An image's bytes, or null (logged) if it can't be fetched. A `contentUri`
+ * carries the requester's access itself, so it's fetched without credentials:
+ * docs.google.com can answer 403 to one sent with a bearer token.
+ */
 async function fetchImage(
   url: string,
   maxBytes: number,

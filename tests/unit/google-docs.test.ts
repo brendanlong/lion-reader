@@ -175,17 +175,13 @@ describe("Google Docs images", () => {
         },
       },
     };
-    // docs.google.com answers 403 to an image request carrying an OAuth token
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init: RequestInit) => {
-        if (url !== contentUri) return Response.json(doc);
-        if (new Headers(init.headers).has("Authorization")) {
-          return new Response(null, { status: 403 });
-        }
-        return new Response(png, { headers: { "Content-Type": "image/png" } });
-      })
-    );
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url !== contentUri) return Response.json(doc);
+      if (new Headers(init.headers).has("Authorization")) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(png, { headers: { "Content-Type": "image/png" } });
+    });
 
     const result = await fetchPrivateGoogleDoc("doc1", "user-token", null);
 
