@@ -25,7 +25,7 @@ export interface ReadingPosition {
  * The start of an element's text, whitespace collapsed; for an image with no
  * text, its alt text. Empty for an element with neither.
  */
-export function elementFingerprint(element: Element): string {
+function elementFingerprint(element: Element): string {
   const text = element.textContent ?? "";
   const image = element.matches("img") ? element : element.querySelector("img");
   const said = text.trim() ? text : (image?.getAttribute("alt") ?? "");

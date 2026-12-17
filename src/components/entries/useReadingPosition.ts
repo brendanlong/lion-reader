@@ -20,7 +20,7 @@ import {
 import { useCurrentElement, useReaderView } from "./reader-paragraphs";
 
 /** How long the reader stays on a paragraph before it's saved. */
-export const READING_POSITION_SAVE_DELAY_MS = 3000;
+const READING_POSITION_SAVE_DELAY_MS = 3000;
 
 interface UseReadingPositionOptions {
   entryId: string;
