@@ -25,9 +25,9 @@ private const val SEEDS = 300
 private const val STEPS = 60
 
 /**
- * Random sequences of local changes, changes from another device, server-side changes, flaky
- * requests (failed before or after being applied), overlapping syncs and restarts, checked against
- * invariants once everything settles:
+ * Random sequences of local changes (on a device whose clock is off), changes from another device,
+ * server-side changes, flaky requests (failed before or after being applied), overlapping syncs and
+ * restarts, checked against invariants once everything settles:
  * - the device agrees with the server on which entries exist and their read/starred state, on
  *   what's in Saved and the collection, on unread counts, and on the orders by score and position;
  * - the user's last change to every entry and field reached the server, and so did their last
@@ -56,6 +56,10 @@ class SyncModelTest {
         val random = Random(seed)
         var clock = 1_800_000_000_000L
         val server = ModelServer({ clock }, random)
+        // The device's clock is off by up to 15 minutes either way; the server rebases its
+        // changes by the offset each send reports, back to [clock].
+        val skew = random.nextLong(-15 * 60_000L, 15 * 60_000L)
+        val deviceClock = { clock + skew }
         // Small pages make multi-page catch-ups (and their edge cases) common.
         server.syncPageSize = 1 + random.nextInt(8)
         repeat(8) { server.addEntry(read = random.nextBoolean(), starred = random.nextInt(4) == 0) }
@@ -68,8 +72,8 @@ class SyncModelTest {
         val api =
             server.api(currentCoroutineContext()[ContinuationInterceptor] as CoroutineDispatcher)
         val policy = RetentionPolicy(windowDays = 3650, maxReadEntries = 100_000)
-        fun newEngine() = SyncEngine(api, driver, { clock }, { policy })
-        fun newReader() = Reader(db, { clock }, Dispatchers.Unconfined) {}
+        fun newEngine() = SyncEngine(api, driver, deviceClock, { policy })
+        fun newReader() = Reader(db, deviceClock, Dispatchers.Unconfined) {}
         var engine = newEngine()
         var reader = newReader()
 
@@ -102,7 +106,11 @@ class SyncModelTest {
             val entry = localEntries().randomOrNull(random) ?: return
             if (random.nextInt(3) == 0) {
                 val element = random.nextInt(20)
-                reader.saveReadingPosition(entry.id, ReadingPosition(element, "Element $element"))
+                reader.saveReadingPosition(
+                    entry.id,
+                    ReadingPosition(element, "Element $element"),
+                    deviceClock(),
+                )
                 lastPositions[entry.id] =
                     ModelServer.StoredPosition(element, "Element $element", clock)
                 log += "local position ${entry.id}=$element"
@@ -137,7 +145,7 @@ class SyncModelTest {
                         db.outboxQueries
                             .selectStates()
                             .executeAsList()
-                            .filter { it.field_ == "read" && it.changed_at == clock }
+                            .filter { it.field_ == "read" && it.changed_at == deviceClock() }
                             .forEach { lastLocal[it.entry_id to "read"] = true to clock }
                         log += "local mark-all $scope"
                     }

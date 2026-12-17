@@ -20,17 +20,20 @@ insertIgnore:
 INSERT OR IGNORE INTO reading_position(entry_id, element, fingerprint, updated_at, unsent)
 VALUES (?, ?, ?, ?, ?);
 
--- The user's own move: the latest, whatever is stored.
+-- The user's own move, at :updatedAt on the device's clock: the latest, whatever
+-- is stored.
 updateLocal:
 UPDATE reading_position SET element = :element, fingerprint = :fingerprint,
   updated_at = :updatedAt, unsent = 1
 WHERE entry_id = :entryId;
 
--- The server's position, where it's newer than the device's.
+-- The server's position, where it's newer than the device's. Never in place of
+-- an unsent one: its time is the device's clock, which can't be compared with
+-- the server's; sending it settles which is newer (updateSent).
 updateIfNewer:
 UPDATE reading_position SET element = :element, fingerprint = :fingerprint,
   updated_at = :updatedAt, unsent = 0
-WHERE entry_id = :entryId AND updated_at < :updatedAt;
+WHERE entry_id = :entryId AND unsent = 0 AND updated_at < :updatedAt;
 
 -- A sent position becomes the server's answer (what it now stores), unless the
 -- user moved again meanwhile.

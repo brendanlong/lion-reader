@@ -11,31 +11,32 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReadingPositionSaverTest {
-    private val saved = mutableListOf<Pair<String, ReadingPosition>>()
+    /** Each save: the entry, the position, and when the reader got there. */
+    private val saved = mutableListOf<Triple<String, ReadingPosition, Long>>()
 
     private fun TestScope.saver() =
         ReadingPositionSaver(
             backgroundScope,
             StandardTestDispatcher(testScheduler),
-            { id, p ->
-                saved += id to p
-            },
+            { testScheduler.currentTime },
+            { id, position, at -> saved += Triple(id, position, at) },
         )
 
     private fun at(element: Int) = ReadingPosition(element, "Element $element")
 
     @Test
-    fun aPositionIsSavedOnceTheReaderStaysThere() = runTest {
+    fun aPositionIsSavedOnceTheReaderStaysThereWithWhenTheyGotThere() = runTest {
         val saver = saver()
         saver.moved("a", at(1))
         advanceTimeBy(READING_POSITION_SAVE_DELAY_MILLIS - 1)
+        val arrived = testScheduler.currentTime
         saver.moved("a", at(2))
         advanceTimeBy(READING_POSITION_SAVE_DELAY_MILLIS - 1)
         runCurrent()
         assertEquals(emptyList(), saved)
 
         advanceTimeBy(2)
-        assertEquals(listOf("a" to at(2)), saved)
+        assertEquals(listOf(Triple("a", at(2), arrived)), saved)
     }
 
     @Test
@@ -45,10 +46,10 @@ class ReadingPositionSaverTest {
         saver.moved("b", at(5))
         saver.flush("a")
         runCurrent()
-        assertEquals(listOf("a" to at(1)), saved)
+        assertEquals(listOf("a" to at(1)), saved.map { it.first to it.second })
 
         advanceTimeBy(READING_POSITION_SAVE_DELAY_MILLIS * 2)
-        assertEquals(listOf("a" to at(1), "b" to at(5)), saved)
+        assertEquals(listOf("a" to at(1), "b" to at(5)), saved.map { it.first to it.second })
         // Nothing left to save.
         saver.flush("a")
         runCurrent()
@@ -63,7 +64,7 @@ class ReadingPositionSaverTest {
         saver.flushAll()
         runCurrent()
 
-        assertEquals(setOf("a" to at(1), "b" to at(5)), saved.toSet())
+        assertEquals(setOf("a" to at(1), "b" to at(5)), saved.map { it.first to it.second }.toSet())
         advanceTimeBy(READING_POSITION_SAVE_DELAY_MILLIS * 2)
         assertEquals(2, saved.size)
     }

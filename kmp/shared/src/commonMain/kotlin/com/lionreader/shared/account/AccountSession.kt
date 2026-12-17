@@ -129,7 +129,7 @@ internal constructor(
 
     /** The reader's positions in articles as they move through them, to save. */
     val readingPositions =
-        ReadingPositionSaver(work, Dispatchers.Default, reader::saveReadingPosition)
+        ReadingPositionSaver(work, Dispatchers.Default, now, reader::saveReadingPosition)
 
     /**
      * The cloud voices the server offers this account: none when it has none, or can't be reached

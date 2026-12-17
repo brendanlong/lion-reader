@@ -10,6 +10,7 @@ import com.lionreader.shared.data.Reader
 import com.lionreader.shared.data.ReadingPosition
 import com.lionreader.shared.db.LionReaderDatabase
 import io.ktor.http.HttpStatusCode
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +20,7 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 
 private val NOW = Instant.parse("2026-09-29T12:00:00Z").toEpochMilliseconds()
@@ -59,13 +61,18 @@ class ReadingPositionSyncTest {
 
     private fun at(millis: Long) = Instant.fromEpochMilliseconds(millis).toString()
 
+    /** The reader got to [position] in [id] now. */
+    private suspend fun save(id: String, position: ReadingPosition) =
+        reader.saveReadingPosition(id, position, clock)
+
     @Test
-    fun aPositionShowsAtOnceAndIsSentWithItsTime() = runTest {
+    fun aPositionShowsAtOnceAndIsSentWithWhenTheReaderGotThere() = runTest {
         serve("a")
         engine.sync()
 
-        clock = NOW + 5_000
-        reader.saveReadingPosition("a", ReadingPosition(3, "Third"))
+        // Saved after it was reported (ReadingPositionSaver), with the time it was.
+        clock = NOW + 8_000
+        reader.saveReadingPosition("a", ReadingPosition(3, "Third"), NOW + 5_000)
         assertEquals(ReadingPosition(3, "Third"), readingPosition("a"))
         assertEquals(1, unsent())
 
@@ -83,16 +90,16 @@ class ReadingPositionSyncTest {
     }
 
     @Test
-    fun theServersPositionReplacesTheDevicesOnlyWhenNewer() = runTest {
+    fun theServersPositionReplacesASentOneOnlyWhenNewer() = runTest {
         serve("a")
         engine.sync()
-        server.readingPositions["a"] = ServerReadingPosition(1, "Older", at(NOW))
         clock = NOW + 5_000
-        reader.saveReadingPosition("a", ReadingPosition(2, "Mine"))
+        save("a", ReadingPosition(2, "Mine"))
+        engine.flushOutbox()
 
+        server.readingPositions["a"] = ServerReadingPosition(1, "Older", at(NOW))
         engine.refreshReadingPosition("a")
         assertEquals(ReadingPosition(2, "Mine"), readingPosition("a"))
-        assertEquals(1, unsent())
 
         // Read on another device since.
         server.readingPositions["a"] = ServerReadingPosition(7, "Elsewhere", at(NOW + 10_000))
@@ -102,11 +109,45 @@ class ReadingPositionSyncTest {
     }
 
     @Test
+    fun anUnsentPositionOnASlowClockOutlastsAnOlderOneFromTheServer() = runTest {
+        // The device's clock runs ten minutes slow; the server rebases what it sends.
+        val model = ModelServer({ clock }, Random(0))
+        val entry = model.addEntry()
+        val slow = 10 * 60_000L
+        val device = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { AppSchema.create(it) }
+        val deviceDb = LionReaderDatabase(device)
+        val deviceEngine =
+            SyncEngine(model.api(StandardTestDispatcher(testScheduler)), device, { clock - slow }) {
+                policy
+            }
+        val deviceReader = Reader(deviceDb, { clock - slow }, Dispatchers.Unconfined) {}
+        try {
+            deviceEngine.sync()
+            // Another device saves a position; five minutes later this one reads further, offline.
+            model.remotePosition(entry, 10)
+            clock += 5 * 60_000L
+            deviceReader.saveReadingPosition(entry.id, ReadingPosition(20, "Twenty"), clock - slow)
+
+            // Opening the entry: the server's position looks newer by the device's clock.
+            deviceEngine.refreshReadingPosition(entry.id)
+            val mine = ReadingPosition(20, "Twenty")
+            assertEquals(mine, deviceReader.entry(entry.id).first()?.readingPosition)
+
+            deviceEngine.flushOutbox()
+            assertEquals(20, entry.readingPosition?.element)
+            assertEquals(mine, deviceReader.entry(entry.id).first()?.readingPosition)
+            assertEquals(0, deviceDb.readingPositionQueries.countUnsent().executeAsOne())
+        } finally {
+            device.close()
+        }
+    }
+
+    @Test
     fun aPositionTheServerHasANewerOneThanGivesWayToIt() = runTest {
         serve("a")
         engine.sync()
         // Read offline, then on another device before this one sends.
-        reader.saveReadingPosition("a", ReadingPosition(2, "Offline"))
+        save("a", ReadingPosition(2, "Offline"))
         server.readingPositions["a"] = ServerReadingPosition(7, "Elsewhere", at(NOW + 10_000))
 
         engine.flushOutbox()
@@ -119,11 +160,11 @@ class ReadingPositionSyncTest {
     fun aPositionMovedWhileItsSendIsInFlightIsKept() = runTest {
         serve("a")
         engine.sync()
-        reader.saveReadingPosition("a", ReadingPosition(2, "Two"))
+        save("a", ReadingPosition(2, "Two"))
         server.duringPositionWrite = {
             server.duringPositionWrite = null
             clock += 1_000
-            reader.saveReadingPosition("a", ReadingPosition(5, "Five"))
+            save("a", ReadingPosition(5, "Five"))
         }
 
         engine.flushOutbox()
@@ -141,7 +182,7 @@ class ReadingPositionSyncTest {
     fun aTransientFailureKeepsThePositionAndARejectionDropsIt() = runTest {
         serve("a")
         engine.sync()
-        reader.saveReadingPosition("a", ReadingPosition(2, "Two"))
+        save("a", ReadingPosition(2, "Two"))
 
         server.positionWriteFailure = HttpStatusCode.ServiceUnavailable
         assertFailsWith<Exception> { engine.flushOutbox() }
@@ -161,9 +202,9 @@ class ReadingPositionSyncTest {
         server.subscriptions +=
             Subscription("sub-1", type = "web", title = "Feed", tags = emptyList())
         engine.sync()
-        reader.saveReadingPosition("a", ReadingPosition(1, "Sent"))
+        save("a", ReadingPosition(1, "Sent"))
         engine.flushOutbox()
-        reader.saveReadingPosition("b", ReadingPosition(1, "Unsent"))
+        save("b", ReadingPosition(1, "Unsent"))
 
         policy = RetentionPolicy(windowDays = 3)
         server.positionWriteFailure = HttpStatusCode.ServiceUnavailable

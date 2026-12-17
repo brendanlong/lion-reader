@@ -429,15 +429,17 @@ class Reader(
         onLocalChange()
     }
 
-    /** The user has moved to [position] in [entryId]: kept, and sent to the server. */
-    suspend fun saveReadingPosition(entryId: String, position: ReadingPosition) {
+    /**
+     * The user moved to [position] in [entryId] [at] (the device's clock): kept, and sent to the
+     * server.
+     */
+    suspend fun saveReadingPosition(entryId: String, position: ReadingPosition, at: Long) {
         withContext(context) {
             val queries = db.readingPositionQueries
             val element = position.element.toLong()
-            val time = now()
             db.transaction {
-                queries.insertIgnore(entryId, element, position.fingerprint, time, 1)
-                queries.updateLocal(element, position.fingerprint, time, entryId)
+                queries.insertIgnore(entryId, element, position.fingerprint, at, 1)
+                queries.updateLocal(element, position.fingerprint, at, entryId)
             }
         }
         onLocalChange()
