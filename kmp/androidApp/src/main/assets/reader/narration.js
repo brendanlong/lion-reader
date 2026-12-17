@@ -102,10 +102,10 @@
     return /[\p{L}\p{N}]/u.test(text);
   }
   var END_OF_ARTICLE = "End of article.";
-  function withEndOfArticle(narration, following) {
+  function withEndOfArticle(narration, following2) {
     const paragraphs = splitNarrationParagraphs(narration.narrationText);
     if (!paragraphs.some(isSpeakable)) return narration;
-    const closing = following ? [END_OF_ARTICLE, following] : [END_OF_ARTICLE];
+    const closing = following2 ? [END_OF_ARTICLE, following2] : [END_OF_ARTICLE];
     return {
       narrationText: [...paragraphs, ...closing].join("\n\n"),
       paragraphMap: [
@@ -595,6 +595,55 @@
     return across && across.getBoundingClientRect().bottom > top ? narrationElementIndex(across) : null;
   }
 
+  // src/lib/narration/reading-position.ts
+  var READING_POSITION_FINGERPRINT_LENGTH = 40;
+  function elementFingerprint(element) {
+    const text = element.textContent ?? "";
+    const image = element.matches("img") ? element : element.querySelector("img");
+    const said = text.trim() ? text : image?.getAttribute("alt") ?? "";
+    return said.replace(/\s+/g, " ").trim().slice(0, READING_POSITION_FINGERPRINT_LENGTH);
+  }
+  function findReadingPositionElement(root, position) {
+    const elements = root.querySelectorAll("[data-para-id]");
+    const at = elements[position.element];
+    if (at && elementFingerprint(at) === position.fingerprint) return at;
+    if (!position.fingerprint) return null;
+    for (let distance = 1; position.element - distance >= 0 || position.element + distance < elements.length; distance++) {
+      for (const index of [position.element - distance, position.element + distance]) {
+        const element = elements[index];
+        if (element && elementFingerprint(element) === position.fingerprint) return element;
+      }
+    }
+    return null;
+  }
+  function readingPositionAt(root, element) {
+    const target = root.querySelector(`[data-para-id="para-${element}"]`);
+    return target ? { element, fingerprint: elementFingerprint(target) } : null;
+  }
+  var READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"];
+  function onReaderMoves(onMove) {
+    const options = { capture: true, passive: true };
+    READER_MOVES.forEach((type) => window.addEventListener(type, onMove, options));
+    return () => READER_MOVES.forEach((type) => window.removeEventListener(type, onMove, options));
+  }
+  function holdReadingPosition(root, position, scroller, viewTop) {
+    const align = () => {
+      const target = findReadingPositionElement(root, position);
+      if (!target) return;
+      const offset = target.getBoundingClientRect().top - viewTop();
+      if (Math.abs(offset) >= 1) scroller.scrollBy(0, offset);
+    };
+    align();
+    const resizes = new ResizeObserver(align);
+    resizes.observe(root);
+    const stop = () => {
+      resizes.disconnect();
+      stopListening();
+    };
+    const stopListening = onReaderMoves(stop);
+    return stop;
+  }
+
   // src/lib/narration/app-reader.ts
   var HIGHLIGHT_CLASS = "lr-narrating";
   function prepare() {
@@ -627,9 +676,28 @@
     lastVisible = paragraph;
     window.lionReader?.postMessage(JSON.stringify({ type: "visible", paragraph }));
   }
+  var following = false;
+  var stopHolding = () => {
+  };
+  var lastPosition;
+  function reportPosition() {
+    if (!following) return;
+    const element = firstVisibleElement(document, 0, window.innerHeight);
+    const position = element === null ? null : readingPositionAt(document, element);
+    if (!position || position.element === lastPosition) return;
+    lastPosition = position.element;
+    window.lionReader?.postMessage(JSON.stringify({ type: "position", ...position }));
+  }
+  onReaderMoves(() => {
+    following = true;
+  });
   reportVisible();
-  document.addEventListener("scroll", reportVisible, { passive: true });
-  window.addEventListener("resize", reportVisible);
+  function onScroll() {
+    reportVisible();
+    reportPosition();
+  }
+  document.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll);
   window.lionNarration = {
     highlight(paragraph, scroll, smooth = true) {
       document.querySelectorAll(`.${HIGHLIGHT_CLASS}`).forEach((el) => el.classList.remove(HIGHLIGHT_CLASS));
@@ -639,6 +707,8 @@
       if (!target) return;
       target.classList.add(HIGHLIGHT_CLASS);
       if (!scroll) return;
+      following = true;
+      stopHolding();
       const block = autoScrollBlock(target.getBoundingClientRect(), 0, window.innerHeight);
       if (block) target.scrollIntoView({ block, behavior: smooth ? "smooth" : "instant" });
     },
@@ -652,12 +722,23 @@
       ) : void 0;
       const id = anchor?.getAttribute("data-para-id");
       const top = anchor?.getBoundingClientRect().top ?? 0;
+      stopHolding();
+      if (!keepPlace) {
+        following = false;
+        lastPosition = void 0;
+      }
       document.body.innerHTML = html;
       paragraphMap = prepare();
       const again = id ? document.querySelector(`[data-para-id="${id}"]`) : null;
       if (again) window.scrollBy(0, again.getBoundingClientRect().top - top);
       lastVisible = void 0;
       reportVisible();
+    },
+    restorePosition(element, fingerprint) {
+      stopHolding();
+      const position = { element, fingerprint };
+      stopHolding = holdReadingPosition(document.body, position, window, () => 0);
+      return findReadingPositionElement(document, position) !== null;
     }
   };
   var hadSelectionAtPointerDown = false;

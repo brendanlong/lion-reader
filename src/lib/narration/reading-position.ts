@@ -65,3 +65,47 @@ export function readingPositionAt(root: ParentNode, element: number): ReadingPos
   const target = root.querySelector(`[data-para-id="para-${element}"]`);
   return target ? { element, fingerprint: elementFingerprint(target) } : null;
 }
+
+/** What the reader does to move through an article themselves. */
+const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/**
+ * Calls `onMove` whenever the reader moves through the page themselves
+ * (scrolling, touching, a key), as opposed to the page moving under them.
+ * Returns a function that stops listening.
+ */
+export function onReaderMoves(onMove: () => void): () => void {
+  const options = { capture: true, passive: true };
+  READER_MOVES.forEach((type) => window.addEventListener(type, onMove, options));
+  return () => READER_MOVES.forEach((type) => window.removeEventListener(type, onMove, options));
+}
+
+/**
+ * Scrolls the element `position` names in `root` to `viewTop()` (viewport
+ * coordinates) and keeps it there as `root` changes size — images loading
+ * above it, which would push it down — until the reader moves themselves.
+ * Content swapped into `root` later is searched again. Returns a function
+ * that stops holding.
+ */
+export function holdReadingPosition(
+  root: Element,
+  position: ReadingPosition,
+  scroller: { scrollBy(x: number, y: number): void },
+  viewTop: () => number
+): () => void {
+  const align = () => {
+    const target = findReadingPositionElement(root, position);
+    if (!target) return;
+    const offset = target.getBoundingClientRect().top - viewTop();
+    if (Math.abs(offset) >= 1) scroller.scrollBy(0, offset);
+  };
+  align();
+  const resizes = new ResizeObserver(align);
+  resizes.observe(root);
+  const stop = () => {
+    resizes.disconnect();
+    stopListening();
+  };
+  const stopListening = onReaderMoves(stop);
+  return stop;
+}

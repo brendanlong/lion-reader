@@ -8,10 +8,12 @@
  * Talks to the app over its `lionReader` message channel: it sends each
  * article's narration (`{type: "narration"}`), the paragraph the user tapped
  * (`{type: "tap"}`) and, as it changes, the first one on screen, where Listen
- * starts with none marked (`{type: "visible"}`). The app calls
- * `lionNarration.highlight`, `lionNarration.selectedParagraph` (for "Listen" on
- * a selection) and `lionNarration.replaceArticle` (to show another article in
- * the same page).
+ * starts with none marked (`{type: "visible"}`), and the reader's saved
+ * position as they move through the article (`{type: "position"}`, see
+ * `./reading-position`). The app calls `lionNarration.highlight`,
+ * `lionNarration.selectedParagraph` (for "Listen" on a selection),
+ * `lionNarration.replaceArticle` (to show another article in the same page)
+ * and `lionNarration.restorePosition`.
  *
  * @module narration/app-reader
  */
@@ -26,6 +28,12 @@ import {
 } from "./paragraph-map";
 import { directNarration } from "./runs";
 import { firstVisibleElement, seekTargetElement, selectionStartElement } from "./seek-target";
+import {
+  findReadingPositionElement,
+  holdReadingPosition,
+  onReaderMoves,
+  readingPositionAt,
+} from "./reading-position";
 
 interface AppChannel {
   postMessage(message: string): void;
@@ -44,6 +52,11 @@ declare global {
        * it is on screen.
        */
       replaceArticle(html: string, keepPlace?: boolean): void;
+      /**
+       * Goes to a saved reading position (`./reading-position`) and holds it there as
+       * the page loads, until the reader moves. Whether the article has its element.
+       */
+      restorePosition(element: number, fingerprint: string): boolean;
     };
   }
 }
@@ -89,10 +102,31 @@ function reportVisible() {
   lastVisible = paragraph;
   window.lionReader?.postMessage(JSON.stringify({ type: "visible", paragraph }));
 }
+// The reader's position is reported once they move through the article (or
+// narration takes them through it), never for where the page puts them.
+let following = false;
+let stopHolding = () => {};
+let lastPosition: number | undefined;
+function reportPosition() {
+  if (!following) return;
+  const element = firstVisibleElement(document, 0, window.innerHeight);
+  const position = element === null ? null : readingPositionAt(document, element);
+  if (!position || position.element === lastPosition) return;
+  lastPosition = position.element;
+  window.lionReader?.postMessage(JSON.stringify({ type: "position", ...position }));
+}
+onReaderMoves(() => {
+  following = true;
+});
+
 reportVisible();
 // Content loading above the screen doesn't move what's on it (scroll anchoring).
-document.addEventListener("scroll", reportVisible, { passive: true });
-window.addEventListener("resize", reportVisible);
+function onScroll() {
+  reportVisible();
+  reportPosition();
+}
+document.addEventListener("scroll", onScroll, { passive: true });
+window.addEventListener("resize", onScroll);
 
 window.lionNarration = {
   highlight(paragraph, scroll, smooth = true) {
@@ -105,6 +139,8 @@ window.lionNarration = {
     if (!target) return;
     target.classList.add(HIGHLIGHT_CLASS);
     if (!scroll) return;
+    following = true;
+    stopHolding();
     const block = autoScrollBlock(target.getBoundingClientRect(), 0, window.innerHeight);
     if (block) target.scrollIntoView({ block, behavior: smooth ? "smooth" : "instant" });
   },
@@ -123,6 +159,11 @@ window.lionNarration = {
       : undefined;
     const id = anchor?.getAttribute("data-para-id");
     const top = anchor?.getBoundingClientRect().top ?? 0;
+    stopHolding();
+    if (!keepPlace) {
+      following = false;
+      lastPosition = undefined;
+    }
     document.body.innerHTML = html;
     paragraphMap = prepare();
     const again = id ? document.querySelector(`[data-para-id="${id}"]`) : null;
@@ -130,6 +171,13 @@ window.lionNarration = {
     // Its paragraphs are another article's, whichever is on screen.
     lastVisible = undefined;
     reportVisible();
+  },
+
+  restorePosition(element, fingerprint) {
+    stopHolding();
+    const position = { element, fingerprint };
+    stopHolding = holdReadingPosition(document.body, position, window, () => 0);
+    return findReadingPositionElement(document, position) !== null;
   },
 };
 
