@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
@@ -75,7 +76,7 @@ import com.lionreader.app.reader.ASSET_ORIGIN
 import com.lionreader.app.reader.ReaderNarration
 import com.lionreader.app.reader.ReaderPaging
 import com.lionreader.app.reader.ReaderWebView
-import com.lionreader.app.reader.ReadingPosition
+import com.lionreader.app.reader.ScrollPosition
 import com.lionreader.app.reader.appearanceTokens
 import com.lionreader.app.reader.pagerViewConfiguration
 import com.lionreader.app.shareWebPage
@@ -158,6 +159,8 @@ internal fun EntryScreen(
             }
         }
     }
+    // Going to the background may be the last the app hears before it's stopped.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { account.readingPositions.flushAll() }
     val started =
         LocalLifecycleOwner.current.lifecycle
             .currentStateAsState()
@@ -676,12 +679,18 @@ private fun EntryPage(
         }
     val entry = rememberShownArticle(visit, (article as? ArticleState.Shown)?.entry, wantedBody)
     // Up here, so it outlasts the page showing no article for a while (e.g. a fresh sync).
-    val position = rememberSaveable(visit, saver = ReadingPosition.Saver) { ReadingPosition() }
+    val position = rememberSaveable(visit, saver = ScrollPosition.Saver) { ScrollPosition() }
     if (entryId != null) {
         // Null once it's gone (e.g. deleted) or can't be read, and when the page
         // leaves: the top bar shows only what's on a page now.
         LaunchedEffect(entry, onEntry) { onEntry(entryId, entry) }
         DisposableEffect(entryId, onEntry) { onDispose { onEntry(entryId, null) } }
+        // The reader's position from their other devices, if newer: it comes through `entry`.
+        LaunchedEffect(visit, load) { if (load) account.refreshReadingPosition(entryId) }
+        // Leaving the article saves where the reader left it.
+        DisposableEffect(entryId, active) {
+            onDispose { if (active) account.readingPositions.flush(entryId) }
+        }
     }
     val settings by graph.currentSettings.collectAsStateWithLifecycle()
     val download = entryId?.let { id ->
@@ -708,6 +717,8 @@ private fun EntryPage(
             content,
             visit,
             position,
+            entry?.readingPosition,
+            { place -> entryId?.let { account.readingPositions.moved(it, place) } },
             narration,
             ReaderPaging(
                 swipes = settings.pageScrolling,
@@ -882,6 +893,7 @@ internal fun rememberShownArticle(
                     first.showsFullContent
                         ?: latest.showsFullContent.takeIf { latest.content == first.content },
                 fullContent = latest.fullContent,
+                readingPosition = latest.readingPosition,
             )
         }
     shown[0] = current
@@ -893,7 +905,7 @@ internal fun rememberShownArticle(
  * [position]. Saved like [position], so a restored page stays put.
  */
 @Composable
-internal fun OtherBodyGoesToTop(visit: Any?, showsFullContent: Boolean, position: ReadingPosition) {
+internal fun OtherBodyGoesToTop(visit: Any?, showsFullContent: Boolean, position: ScrollPosition) {
     // As in SummaryGoesToTop.
     val wasShown = rememberSaveable(visit) { booleanArrayOf(showsFullContent) }
     if (showsFullContent != wasShown[0]) position.fraction = 0f
@@ -906,7 +918,7 @@ internal fun OtherBodyGoesToTop(visit: Any?, showsFullContent: Boolean, position
  * so a restored page stays put.
  */
 @Composable
-internal fun SummaryGoesToTop(visit: Any?, summaryShown: Boolean, position: ReadingPosition) {
+internal fun SummaryGoesToTop(visit: Any?, summaryShown: Boolean, position: ScrollPosition) {
     // Not state: it only says what the page last showed. Set in composition, not an effect: the
     // WebView's update reads the position before effects run.
     val wasShown = rememberSaveable(visit) { booleanArrayOf(summaryShown) }

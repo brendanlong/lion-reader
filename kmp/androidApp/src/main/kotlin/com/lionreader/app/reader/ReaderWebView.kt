@@ -58,6 +58,7 @@ import com.lionreader.app.ui.PAGE_FRACTION
 import com.lionreader.app.ui.PageLayer
 import com.lionreader.app.ui.PageTurns
 import com.lionreader.app.ui.scrollbar
+import com.lionreader.shared.data.ReadingPosition
 import com.lionreader.shared.reader.AppearanceTokens
 import com.lionreader.shared.reader.linkTarget
 import com.lionreader.shared.reader.readerDocument
@@ -76,18 +77,24 @@ import org.json.JSONObject
  * It shows [content] ([readerContent]) in a page with [shell] ([readerShell]), swapping each new
  * article into the page it has rather than loading another, which is what makes an article appear
  * at once; a new shell (another font, theme or text size) loads a new page. A new [visit] shows it
- * afresh even when it's unchanged (unzoomed, from [position], not where the last visit left it).
- * [onDrawn] is called once the page's next frame draws [content] (and on recomposing while it does,
- * so a new [onDrawn] hears too), so a screen can wait for the article rather than show the last
- * one. [hidden]: it's behind something else, so it's kept from accessibility services and focus.
- * [onEndShown] is told whether the bottom of the article is on screen, as that changes.
+ * afresh even when it's unchanged (unzoomed, from [position], not where the last visit left it). A
+ * visit with no [position] yet starts at [saved], the reader's saved position in the article
+ * (#2490), going to it again if it changes before the reader moves (one from the server arriving
+ * late). [onPosition] is told the reader's position as they move through the article, or narration
+ * takes them through it. [onDrawn] is called once the page's next frame draws [content] (and on
+ * recomposing while it does, so a new [onDrawn] hears too), so a screen can wait for the article
+ * rather than show the last one. [hidden]: it's behind something else, so it's kept from
+ * accessibility services and focus. [onEndShown] is told whether the bottom of the article is on
+ * screen, as that changes.
  */
 @Composable
 fun ReaderWebView(
     shell: String,
     content: String,
     visit: Any?,
-    position: ReadingPosition,
+    position: ScrollPosition,
+    saved: ReadingPosition?,
+    onPosition: (ReadingPosition) -> Unit,
     narration: ReaderNarration,
     paging: ReaderPaging,
     hidden: Boolean,
@@ -178,7 +185,8 @@ fun ReaderWebView(
                     view.position = position
                     view.onDrawn = onDrawn
                     view.onEndShown = onEndShown
-                    view.show(shell, content, visit)
+                    view.onPosition = onPosition
+                    view.show(shell, content, visit, saved)
                     view.importantForAccessibility =
                         if (hidden) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -199,15 +207,16 @@ fun ReaderWebView(
 }
 
 /**
- * How far down the article the reader is ([fraction] of its height), kept outside the WebView,
- * which can be replaced (the system reclaims renderers of apps in the background) or reload (text
- * size, the summary), so the page comes back there rather than to the top. Null until the reader
- * has a place on this visit, when paused narration's paragraph is scrolled to instead.
+ * How far down the article the reader is ([fraction] of its height) on this visit, kept outside the
+ * WebView, which can be replaced (the system reclaims renderers of apps in the background) or
+ * reload (text size, the summary), so the page comes back exactly there rather than to the top.
+ * Null until the reader has a place on this visit, when their saved position, or else paused
+ * narration's paragraph, is gone to instead.
  */
-class ReadingPosition(var fraction: Float? = null) {
+class ScrollPosition(var fraction: Float? = null) {
     companion object {
-        val Saver: Saver<ReadingPosition, Float> =
-            Saver(save = { it.fraction }, restore = { ReadingPosition(it) })
+        val Saver: Saver<ScrollPosition, Float> =
+            Saver(save = { it.fraction }, restore = { ScrollPosition(it) })
     }
 }
 
@@ -354,11 +363,21 @@ private class ReaderView(context: Context) : WebView(context) {
     var onDrawn: () -> Unit = {}
     private var drawRequests = 0L
 
-    /** Shows [content] in a page with [shell], on [visit]: see [ReaderWebView]. */
-    fun show(shell: String, content: String, visit: Any?) {
+    /**
+     * Shows [content] in a page with [shell], on [visit], [saved] its position: see
+     * [ReaderWebView].
+     */
+    fun show(shell: String, content: String, visit: Any?, saved: ReadingPosition?) {
+        this.saved = saved
         // Nothing is shown afresh: a new visit to an empty page is the same empty page.
         val sameVisit = visit == this.visit || content.isEmpty()
-        if (shell == this.shell && content == this.content && sameVisit) return
+        if (shell == this.shell && content == this.content && sameVisit) return goToSaved()
+        if (visit != this.visit || this.content.isNullOrEmpty()) {
+            followsSaved = position.fraction == null
+        } else if (content != this.content) {
+            // The reader changed what's shown (the summary, the other body): it's placed for that.
+            followsSaved = false
+        }
         // The article it shows, with its summary on or off: the reader stays where they are,
         // unless their place is the top (where a summary coming on shows).
         val keepPlace =
@@ -379,17 +398,14 @@ private class ReaderView(context: Context) : WebView(context) {
         if (shell == this.shell && shellLoaded) {
             // Its scripts (narration.js) and the reader's place go with it, so the page is as a
             // load of it would leave it.
-            val place =
-                if (keepPlace) ""
-                else
-                    "window.scrollTo(0, ${position.fraction ?: 0f} * document.documentElement.scrollHeight);"
+            val place = if (keepPlace) "" else placeScript()
+            val toSaved = restored != null
             evaluateJavascript(
                 "lionNarration.replaceArticle(${JSONObject.quote(content)}, $keepPlace); $place" +
                     " window.scrollY / document.documentElement.scrollHeight"
             ) { fraction ->
                 // Kept in place, the page has moved under the reader's old fraction.
-                if (keepPlace) fraction.toFloatOrNull()?.let { position.fraction = it }
-                restoring = false
+                placed(fraction, keepPlace || toSaved)
             }
             reportWhenDrawn(content)
             return
@@ -416,11 +432,59 @@ private class ReaderView(context: Context) : WebView(context) {
         if (url != load || rendererLost) return
         shellLoaded = true
         if (!restoring) return
-        evaluateJavascript(
-            "window.scrollTo(0, ${position.fraction ?: 0f} * document.documentElement.scrollHeight)"
-        ) {
-            restoring = false
+        val place = placeScript()
+        val toSaved = restored != null
+        evaluateJavascript("$place window.scrollY / document.documentElement.scrollHeight") {
+            placed(it, toSaved)
         }
+    }
+
+    /**
+     * The saved position the page goes to while the reader hasn't moved on this visit (or changed
+     * what it shows): see [ReaderWebView].
+     */
+    private var saved: ReadingPosition? = null
+    private var followsSaved = false
+    /** The saved position last gone to on this visit. */
+    private var restored: ReadingPosition? = null
+
+    /**
+     * Where the page puts the reader: their [saved] position if it [followsSaved], else [position].
+     */
+    private fun placeScript(): String {
+        val saved = saved.takeIf { followsSaved }
+        restored = saved
+        return if (saved != null) restoreScript(saved)
+        else
+            "window.scrollTo(0, ${position.fraction ?: 0f} * document.documentElement.scrollHeight);"
+    }
+
+    private fun restoreScript(saved: ReadingPosition) =
+        "lionNarration.restorePosition(${saved.element}, ${JSONObject.quote(saved.fingerprint)});"
+
+    /**
+     * The page has put the reader where [placeScript] said; [fraction] is where that is, for
+     * [position] when [keep] (any place but [position]'s own).
+     */
+    private fun placed(fraction: String?, keep: Boolean) {
+        if (keep) fraction?.toFloatOrNull()?.let { position.fraction = it }
+        restoring = false
+        goToSaved()
+    }
+
+    /** Goes to a [saved] position that changed after the page placed the reader. */
+    private fun goToSaved() {
+        val saved = saved ?: return
+        if (!followsSaved || restoring || rendererLost || saved == restored) return
+        if (content.isNullOrEmpty()) return
+        restored = saved
+        evaluateJavascript(restoreScript(saved), null)
+    }
+
+    /** The reader moved through the article themselves: their saved position is behind them. */
+    private fun moved() {
+        restoring = false
+        followsSaved = false
     }
 
     /**
@@ -445,7 +509,7 @@ private class ReaderView(context: Context) : WebView(context) {
     var pageReady = false
     /** Its renderer is gone, so it can only be destroyed. */
     var rendererLost = false
-    var position = ReadingPosition()
+    var position = ScrollPosition()
 
     /**
      * Until the page has loaded and gone back to [position], or the reader takes over (a touch, a
@@ -567,13 +631,20 @@ private class ReaderView(context: Context) : WebView(context) {
                 shown = null
                 // The reader's place wins over paused narration's; playing, the next paragraph
                 // scrolls to it.
-                highlight(wanted, scroll && position.fraction == null)
+                highlight(wanted, scroll && position.fraction == null && saved == null)
             }
             "tap" -> narration.onTap(message.optInt("paragraph"))
             "visible" ->
                 narration.onVisible(
                     if (message.isNull("paragraph")) null else message.optInt("paragraph")
                 )
+            "position" -> {
+                if (!message.has("element")) return
+                followsSaved = false
+                onPosition(
+                    ReadingPosition(message.getInt("element"), message.optString("fingerprint"))
+                )
+            }
             "end" -> {
                 pageEndShown = message.optBoolean("shown")
                 updateEndShown()
@@ -582,6 +653,7 @@ private class ReaderView(context: Context) : WebView(context) {
     }
 
     var onListenFrom: ((Int) -> Unit)? = null
+    var onPosition: (ReadingPosition) -> Unit = {}
 
     /** The text selection's menu, with "Listen" (from here) once the page can narrate. */
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
@@ -642,6 +714,8 @@ private class ReaderView(context: Context) : WebView(context) {
         this.playing = playing
         if (!pageReady || rendererLost || (shown == paragraph && !started)) return
         shown = paragraph
+        // Narration takes the reader to its paragraph.
+        if (autoScroll && paragraph != null) followsSaved = false
         evaluateJavascript(
             "window.lionNarration && " +
                 "lionNarration.highlight(${paragraph ?: "null"}, $autoScroll, $smoothScroll)",
@@ -677,7 +751,7 @@ private class ReaderView(context: Context) : WebView(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                restoring = false
+                moved()
                 pointerId = event.getPointerId(0)
                 downX = event.x
                 downY = event.y
@@ -735,7 +809,7 @@ private class ReaderView(context: Context) : WebView(context) {
      */
     fun turnPage(direction: Int): Boolean {
         if (height == 0 || rendererLost) return false
-        restoring = false
+        moved()
         val bottom = (computeVerticalScrollRange() - height).coerceAtLeast(0)
         val step = (height * PAGE_FRACTION).toInt()
         scrollTo(scrollX, (scrollY + direction * step).coerceIn(0, bottom))
