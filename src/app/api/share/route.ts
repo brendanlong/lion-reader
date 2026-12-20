@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readSharedUrl, saveUrlForShare, SHARE_TARGET_FIELDS } from "@/lib/share-target";
 
 /**
  * Share Target API Route
@@ -7,10 +8,8 @@ import { NextRequest, NextResponse } from "next/server";
  * POST request. It redirects a shared URL to /save as the service worker
  * would; a shared file can't follow a redirect, so it gets an error instead.
  *
- * The manifest.json specifies this endpoint as the share_target action:
- * - method: POST
- * - enctype: multipart/form-data
- * - params: title, text, url, files
+ * The manifest (src/app/manifest.ts) names this endpoint as the share_target
+ * action.
  */
 
 /**
@@ -40,48 +39,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const formData = await request.formData();
 
-    // Check if a file was shared
-    const sharedFile = formData.get("file") as File | null;
-
-    if (sharedFile) {
+    if (formData.get(SHARE_TARGET_FIELDS.file)) {
       // Only the service worker can hand a file to /save (through IndexedDB);
       // reaching here means it didn't, and the file can't follow a redirect.
-      return NextResponse.redirect(new URL("/save?error=file_missing", baseUrl), 303);
+      return NextResponse.redirect(saveUrlForShare(baseUrl, { error: "file_missing" }), 303);
     }
 
-    // No file - check for URL sharing
-    const sharedUrl = formData.get("url")?.toString();
-    const sharedText = formData.get("text")?.toString();
-
-    // Try to find a URL in the shared data
-    let urlToSave = sharedUrl;
-
-    if (!urlToSave && sharedText) {
-      // Try to extract URL from text (common when sharing from browsers)
-      const urlMatch = sharedText.match(/https?:\/\/[^\s]+/);
-      if (urlMatch) {
-        urlToSave = urlMatch[0];
-      } else if (sharedText.startsWith("http")) {
-        urlToSave = sharedText;
-      }
-    }
-
-    if (!urlToSave) {
-      // No URL or file found, redirect to save page with error
-      return NextResponse.redirect(new URL("/save?error=no_url_or_file", baseUrl), 303);
-    }
-
-    // Redirect to /save with the URL
-    // The service worker normally handles this and stores in IndexedDB,
-    // but if that fails, we fall back to query params
-    const saveUrl = new URL("/save", baseUrl);
-    saveUrl.searchParams.set("url", urlToSave);
-    saveUrl.searchParams.set("shared", "true");
-
-    return NextResponse.redirect(saveUrl, 303);
+    return NextResponse.redirect(saveUrlForShare(baseUrl, readSharedUrl(formData)), 303);
   } catch (error) {
-    // Redirect to save page with error
     console.error("Share target error:", error);
-    return NextResponse.redirect(new URL("/save?error=share_failed", baseUrl), 303);
+    return NextResponse.redirect(saveUrlForShare(baseUrl, { error: "share_failed" }), 303);
   }
 }
