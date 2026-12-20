@@ -29,7 +29,7 @@ export async function register() {
     const { getDemoNarrationVoice } = await import("./server/services/demo-narration");
     getDemoNarrationVoice();
 
-    // Start the internal Prometheus metrics server (port 9091) HERE, in the
+    // Start the internal Prometheus metrics server HERE, in the
     // Next.js runtime module graph — NOT in the custom server (scripts/server.ts).
     // The HTTP request metrics (http_requests_total / http_request_duration_seconds)
     // are observed by the tRPC and REST route handlers, which run in THIS module
@@ -41,8 +41,8 @@ export async function register() {
     // Colocating the server with the route handlers means one registry holds
     // everything the app process emits. The worker/discord processes are single
     // bundles and start theirs in runProcess (src/server/process.ts).
-    const { startMetricsServer } = await import("./server/metrics/server");
-    startMetricsServer(9091);
+    const { METRICS_PORTS, startMetricsServer } = await import("./server/metrics/server");
+    startMetricsServer(METRICS_PORTS.app);
 
     // Register resource cleanup for graceful shutdown. The custom server
     // (scripts/server.ts) owns the signal handlers and the HTTP server; it

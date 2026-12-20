@@ -65,7 +65,7 @@ export default defineConfig({
       // the whole registration path is skipped and such a regression sails
       // through CI. Only in the production build: the dev server shares one
       // module graph (so the crash can't occur) and would just contend for the
-      // metrics server's port 9091.
+      // metrics server's port.
       ...(useProductionBuild ? { METRICS_ENABLED: "true" } : {}),
     },
   },

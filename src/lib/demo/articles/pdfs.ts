@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "pdfs",
   subscriptionId: "feed-types",
   type: "saved",
-  url: "https://github.com/brendanlong/lion-reader/pull/2063",
+  url: `${LION_READER_REPO_URL}/pull/2063`,
   title: "Read PDFs Comfortably",
   author: null,
   summary:

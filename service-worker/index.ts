@@ -18,6 +18,12 @@
  */
 
 import { putSharedFile } from "../src/lib/share-store";
+import {
+  readSharedUrl,
+  saveUrlForShare,
+  SHARE_TARGET_ACTION,
+  SHARE_TARGET_FIELDS,
+} from "../src/lib/share-target";
 
 // 'self' is the service worker global scope here.
 const sw = self as unknown as ServiceWorkerGlobalScope & typeof globalThis;
@@ -55,68 +61,29 @@ sw.addEventListener("fetch", ((event: SWFetchEvent) => {
   const url = new URL(event.request.url);
 
   // Intercept share target POST requests
-  if (url.pathname === "/api/share" && event.request.method === "POST") {
+  if (url.pathname === SHARE_TARGET_ACTION && event.request.method === "POST") {
     event.respondWith(
       (async () => {
         try {
           const formData = await event.request.formData();
-          const sharedFile = formData.get("file") as File | null;
-          const sharedUrl = formData.get("url")?.toString();
-          const sharedText = formData.get("text")?.toString();
-          const sharedTitle = formData.get("title")?.toString();
+          const sharedFile = formData.get(SHARE_TARGET_FIELDS.file) as File | null;
 
           if (sharedFile) {
             // File was shared - store in IndexedDB for the /save page to process
-            const base64Content = await fileToBase64(sharedFile);
-
             await putSharedFile({
-              content: base64Content,
+              content: await fileToBase64(sharedFile),
               filename: sharedFile.name,
               type: sharedFile.type,
-              title: sharedTitle || undefined,
+              title: formData.get(SHARE_TARGET_FIELDS.title)?.toString() || undefined,
             });
-
-            // Redirect to save page with file indicator
-            const redirectUrl = new URL("/save", url.origin);
-            redirectUrl.searchParams.set("type", "file");
-            redirectUrl.searchParams.set("shared", "true");
-
-            return Response.redirect(redirectUrl.toString(), 303);
-          } else if (sharedUrl || sharedText) {
-            // URL was shared - redirect to /save page which handles saving and auto-closes
-            let urlToSave = sharedUrl;
-
-            if (!urlToSave && sharedText) {
-              // Try to extract URL from text
-              const urlMatch = sharedText.match(/https?:\/\/[^\s]+/);
-              if (urlMatch) {
-                urlToSave = urlMatch[0];
-              } else if (sharedText.startsWith("http")) {
-                urlToSave = sharedText;
-              }
-            }
-
-            if (!urlToSave) {
-              const errorUrl = new URL("/save", url.origin);
-              errorUrl.searchParams.set("error", "no_url");
-              return Response.redirect(errorUrl.toString(), 303);
-            }
-
-            const saveUrl = new URL("/save", url.origin);
-            saveUrl.searchParams.set("url", urlToSave);
-            saveUrl.searchParams.set("shared", "true");
-            return Response.redirect(saveUrl.toString(), 303);
-          } else {
-            // No file or URL found
-            const errorUrl = new URL("/save", url.origin);
-            errorUrl.searchParams.set("error", "no_url_or_file");
-            return Response.redirect(errorUrl.toString(), 303);
+            return Response.redirect(saveUrlForShare(url.origin, { file: true }), 303);
           }
+
+          // URL was shared - /save handles saving and auto-closes
+          return Response.redirect(saveUrlForShare(url.origin, readSharedUrl(formData)), 303);
         } catch (error) {
           console.error("Share target error:", error);
-          const errorUrl = new URL("/save", url.origin);
-          errorUrl.searchParams.set("error", "share_failed");
-          return Response.redirect(errorUrl.toString(), 303);
+          return Response.redirect(saveUrlForShare(url.origin, { error: "share_failed" }), 303);
         }
       })()
     );

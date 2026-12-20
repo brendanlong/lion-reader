@@ -118,7 +118,7 @@ export function FileFeedIssueDialog({ isOpen, feed, onClose }: FileFeedIssueDial
             <span className="ui-text-sm text-body">
               I understand that issues are filed publicly at{" "}
               <TextLink href={LION_READER_ISSUES_URL} external>
-                github.com/brendanlong/lion-reader/issues
+                {LION_READER_ISSUES_URL.replace(/^https:\/\//, "")}
               </TextLink>
               .
             </span>

@@ -22,6 +22,7 @@ import {
   type Worker,
 } from "../src/server/jobs/worker";
 import type { WorkerStats } from "../src/server/jobs/worker-core";
+import { METRICS_PORTS } from "../src/server/metrics/server";
 import { runProcess } from "../src/server/process";
 import { logger } from "../src/lib/logger";
 
@@ -38,7 +39,10 @@ const concurrency = parseInt(process.env.WORKER_CONCURRENCY ?? String(DEFAULT_CO
  */
 const LIVENESS_THRESHOLD_MS = 10 * 60 * 1000;
 
-/** How often to ping the worker liveness healthchecks.io check. */
+/**
+ * How often to ping the worker liveness healthchecks.io check: its `timeout` in
+ * terraform/healthchecks.tf. Change them together.
+ */
 const WORKER_HEARTBEAT_INTERVAL_MS = 60 * 1000;
 
 /**
@@ -57,7 +61,7 @@ function checkLoopLiveness(worker: Worker): {
 
 runProcess({
   name: "standalone worker",
-  metricsPort: 9092,
+  metricsPort: METRICS_PORTS.worker,
   includeDatabaseMetrics: true,
   details: { pollIntervalMs, concurrency },
   // Separate from the feed-health check so "worker process is alive and its

@@ -11,6 +11,12 @@ plugins {
 
 kotlin { jvmToolchain(libs.versions.jdk.get().toInt()) }
 
+/**
+ * The server's `AppSignIn.CALLBACK_PATH` (generated `ServerConstants.kt`, which the build can't
+ * read); `SignInBuildConfigTest` checks the debug build's against the server's.
+ */
+val SIGN_IN_CALLBACK_PATH = "/oauth/app-callback"
+
 android {
     namespace = "com.lionreader.app"
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
@@ -27,7 +33,7 @@ android {
         // Point a debug build at a dev server with -PappLinkHost=<host>.
         manifestPlaceholders["appLinkHost"] =
             (project.findProperty("appLinkHost") as String?) ?: "lionreader.com"
-        signInCallbackPath("/oauth/app-callback")
+        signInCallbackPath(SIGN_IN_CALLBACK_PATH)
     }
 
     // A private dev keystore, so debug builds from every machine share a key
@@ -46,7 +52,12 @@ android {
             applicationIdSuffix = ".debug"
             // Its own, so the release app installed alongside doesn't also
             // claim its sign-in redirects.
-            signInCallbackPath("/oauth/app-callback/debug")
+            signInCallbackPath("$SIGN_IN_CALLBACK_PATH/debug")
+            // The server's `AppSignIn.DEBUG_SIGN_IN_ACTION`, which a dev server's
+            // sign-in page sends the redirect to (src/debug/AndroidManifest.xml).
+            val debugSignInAction = "com.lionreader.app.DEBUG_SIGN_IN_CALLBACK"
+            manifestPlaceholders["debugSignInAction"] = debugSignInAction
+            buildConfigField("String", "DEBUG_SIGN_IN_ACTION", "\"$debugSignInAction\"")
             devSigning?.let { signingConfig = it }
         }
         release {

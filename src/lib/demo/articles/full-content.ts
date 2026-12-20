@@ -1,4 +1,5 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 // The feed's version is a teaser, so choosing the full content has something to load.
 const feedTeaser = `
@@ -9,7 +10,7 @@ const article: DemoArticle = {
   id: "full-content",
   subscriptionId: "reading-experience",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/287",
+  url: `${LION_READER_REPO_URL}/pull/287`,
   title: "Full Articles, Not Teasers",
   author: null,
   summary:

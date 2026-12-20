@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "keyboard-shortcuts",
   subscriptionId: "reading-experience",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/68",
+  url: `${LION_READER_REPO_URL}/pull/68`,
   title: "Keyboard Shortcuts",
   author: null,
   summary:
