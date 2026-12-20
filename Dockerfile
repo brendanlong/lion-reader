@@ -169,6 +169,10 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
     NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL \
     NEXT_PUBLIC_FEEDBACK_FORM_URL=$NEXT_PUBLIC_FEEDBACK_FORM_URL \
     NEXT_PUBLIC_DISCORD_SERVER_URL=$NEXT_PUBLIC_DISCORD_SERVER_URL
+# Without it the build would inline "" and every link and OAuth redirect would
+# point at localhost, so refuse to build rather than deploy that.
+RUN test -n "$NEXT_PUBLIC_APP_URL" || \
+    { echo "Set NEXT_PUBLIC_APP_URL as a build arg (fly.toml [build.args])" >&2; exit 1; }
 
 # Client-side Sentry DSN. NEXT_PUBLIC_* vars are inlined into the client
 # bundle at build time, so a runtime secret is not enough — the DSN must be

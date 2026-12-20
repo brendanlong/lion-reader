@@ -31,14 +31,17 @@ kill_timeout = 30
     # src/lib/analytics/goatcounter.ts.
     NEXT_PUBLIC_GOATCOUNTER_URL = "https://lionreader.goatcounter.com/count"
 
-    # Your instance's public URL. See src/server/config/env.ts.
-  
+    # lionreader.com only: your instance's public URL. See
+    # src/server/config/env.ts.
+    NEXT_PUBLIC_APP_URL = "https://lionreader.com"
+
     # lionreader.com only. Where users and the sites we fetch can reach you
     # (shown in the app and sent in every outgoing User-Agent), and our
     # anonymous feedback form. Unset hides them. See src/lib/contact.ts.
     NEXT_PUBLIC_CONTACT_EMAIL = "contact@lionreader.com"
     NEXT_PUBLIC_FEEDBACK_FORM_URL = "https://forms.gle/bWzyQFSkULpUe14D6"
-    # NEXT_PUBLIC_DISCORD_SERVER_URL defaults to Lion Reader's own server.
+    # NEXT_PUBLIC_DISCORD_SERVER_URL defaults to Lion Reader's own server,
+    # which the bot is in.
 
 [deploy]
   # Run migrations before starting the new app version
@@ -75,8 +78,6 @@ kill_timeout = 30
   # certification at signup and show the "not available in the EU" notice. Unset
   # (the default) on self-hosted instances, which take on no EU obligation.
   EU_RESTRICTED = "true"
-  # lionreader.com only: set your own URL.
-  NEXT_PUBLIC_APP_URL = "https://lionreader.com"
   NODE_ENV = "production"
   PORT = "3000"
 
@@ -124,9 +125,6 @@ kill_timeout = 30
   DISCORD_SAVE_EMOJI='savetolionreader'
   DISCORD_SUCCESS_EMOJI='salutinglionreader'
   DISCORD_ERROR_EMOJI='cryinglionreader'
-
-  # Server users can join to DM the bot
-  DISCORD_SERVER_INVITE_URL='https://discord.gg/5w4BYRVWXR'
 
   # Object storage
   STORAGE_BUCKET = "lion-reader-prod"

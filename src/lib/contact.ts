@@ -18,7 +18,10 @@ export const FEEDBACK_FORM_URL: string | undefined =
 
 /**
  * The community Discord server. Defaults to Lion Reader's own, which suits a
- * self-hosted instance too: it's where the project's users talk.
+ * self-hosted instance too: it's where the project's users talk. It must have
+ * this instance's Discord bot in it, because Discord only lets users DM a bot
+ * they share a server with, so it's how people without a server of their own
+ * reach the bot (#1795).
  */
 export const DISCORD_SERVER_URL: string =
   process.env.NEXT_PUBLIC_DISCORD_SERVER_URL || "https://discord.gg/5w4BYRVWXR";

@@ -29,7 +29,7 @@ This creates the app on Fly.io and updates your `fly.toml` with the app name.
 
 ### 2. Replace lionreader.com's Settings
 
-`fly.toml` is lionreader.com's own deploy config. Change or delete every value commented "lionreader.com only" before your first deploy, and set `NEXT_PUBLIC_APP_URL` to your own URL. Left as they are, your instance:
+`fly.toml` is lionreader.com's own deploy config. Change or delete every value commented "lionreader.com only" before your first deploy, and set `NEXT_PUBLIC_APP_URL` to your own URL (a build arg: the build refuses to run without it). Left as they are, your instance:
 
 - reports page counts to lionreader.com's GoatCounter (`NEXT_PUBLIC_GOATCOUNTER_URL`; delete it to send none);
 - loads its scripts from lionreader.com's CDN (`ASSET_PREFIX`; delete it to serve them yourself);

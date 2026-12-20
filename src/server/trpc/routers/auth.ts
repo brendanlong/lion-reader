@@ -48,10 +48,10 @@ import {
   verifyEmail,
 } from "@/server/services/account-email";
 import { getGoogleDocsGrant } from "@/server/google/tokens";
+import { DISCORD_SERVER_URL } from "@/lib/contact";
 import {
   DISCORD_BOT_ENABLED,
   DISCORD_BOT_INVITE_URL,
-  DISCORD_SERVER_INVITE_URL,
   DISCORD_SAVE_EMOJI,
   DISCORD_SUCCESS_EMOJI,
   DISCORD_ERROR_EMOJI,
@@ -337,7 +337,7 @@ export const authRouter = createTRPCRouter({
       return {
         enabled: DISCORD_BOT_ENABLED,
         inviteUrl: DISCORD_BOT_INVITE_URL,
-        serverInviteUrl: DISCORD_BOT_ENABLED ? DISCORD_SERVER_INVITE_URL : null,
+        serverInviteUrl: DISCORD_BOT_ENABLED ? DISCORD_SERVER_URL : null,
         saveEmoji: DISCORD_BOT_ENABLED ? DISCORD_SAVE_EMOJI : null,
         successEmoji: DISCORD_BOT_ENABLED ? DISCORD_SUCCESS_EMOJI : null,
         errorEmoji: DISCORD_BOT_ENABLED ? DISCORD_ERROR_EMOJI : null,

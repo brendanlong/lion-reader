@@ -30,20 +30,23 @@ export async function sendEmail(email: OutgoingEmail): Promise<void> {
     return;
   }
 
-  const response = await fetch(`${outboundEmailConfig.mailgunApiBaseUrl}/v3/${domain}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${Buffer.from(`api:${key}`).toString("base64")}`,
-      "User-Agent": USER_AGENT,
-    },
-    body: new URLSearchParams({
-      from: `Lion Reader <noreply@${domain}>`,
-      to: email.to,
-      subject: email.subject,
-      text: email.text,
-    }),
-    signal: AbortSignal.timeout(MAILGUN_TIMEOUT_MS),
-  });
+  const response = await fetch(
+    `${outboundEmailConfig.mailgunApiBaseUrl.replace(/\/$/, "")}/v3/${domain}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${Buffer.from(`api:${key}`).toString("base64")}`,
+        "User-Agent": USER_AGENT,
+      },
+      body: new URLSearchParams({
+        from: `Lion Reader <noreply@${domain}>`,
+        to: email.to,
+        subject: email.subject,
+        text: email.text,
+      }),
+      signal: AbortSignal.timeout(MAILGUN_TIMEOUT_MS),
+    }
+  );
   if (!response.ok) {
     logger.error("Mailgun rejected an email", {
       status: response.status,
