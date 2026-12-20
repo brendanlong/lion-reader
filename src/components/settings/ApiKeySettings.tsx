@@ -28,6 +28,8 @@ import {
 import {
   DEFAULT_SUMMARIZATION_MODEL,
   DEFAULT_SUMMARIZATION_MAX_WORDS,
+  MAX_SUMMARIZATION_MAX_WORDS,
+  MAX_SUMMARIZATION_PROMPT_LENGTH,
   SUGGESTED_SUMMARIZATION_MODELS,
 } from "@/lib/summarization/constants";
 import type { PickerModel } from "@/lib/ai/model-picker";
@@ -285,7 +287,7 @@ export function SummarizationSettings() {
               {...input}
               type="number"
               min={1}
-              max={10000}
+              max={MAX_SUMMARIZATION_MAX_WORDS}
               placeholder={String(DEFAULT_SUMMARIZATION_MAX_WORDS)}
               onChange={(e) => onChange(e.target.value)}
             />
@@ -327,6 +329,7 @@ export function SummarizationSettings() {
               <textarea
                 id={id}
                 rows={10}
+                maxLength={MAX_SUMMARIZATION_PROMPT_LENGTH}
                 placeholder={defaultPrompt}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
