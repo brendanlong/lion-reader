@@ -7,6 +7,7 @@ import { and, asc, count, desc, eq, gt, ilike, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/server/db";
 import { entries, feeds, subscriptions } from "@/server/db/schema";
 import { containsPattern } from "@/server/db/like";
+import { entriesPerWeekSql } from "@/server/services/entries-per-week";
 import { createCursorCodec, cursorUuid } from "@/server/services/cursor";
 
 /** Keyset cursor matching the feed list's ORDER BY failures DESC, COALESCE(title, '') ASC, id ASC. */
@@ -70,15 +71,10 @@ export async function listAdminFeeds(
     .from(entries)
     .where(eq(entries.ownerFeedId, feeds.id));
 
-  // Entries per week: count / weeks since oldest entry
-  const entriesPerWeekExpr = sql<number | null>`
-    CASE
-      WHEN (${totalEntryCountSq}) = 0 THEN NULL
-      WHEN (${oldestEntryAtSq}) IS NULL THEN NULL
-      WHEN EXTRACT(EPOCH FROM (NOW() - (${oldestEntryAtSq}))) < 604800 THEN NULL
-      ELSE (${totalEntryCountSq})::float / (EXTRACT(EPOCH FROM (NOW() - (${oldestEntryAtSq}))) / 604800.0)
-    END
-  `;
+  const entriesPerWeekExpr = entriesPerWeekSql(
+    sql`(${totalEntryCountSq})`,
+    sql`(${oldestEntryAtSq})`
+  );
 
   const conditions = [];
 
