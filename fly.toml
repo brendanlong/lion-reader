@@ -74,9 +74,6 @@ kill_timeout = 30
   # lionreader.com only. The plan new accounts get (src/lib/plans.ts).
   DEFAULT_PLAN = "free"
 
-  # lionreader.com only.
-  FETCHER_CONTACT_EMAIL = "contact@lionreader.com"
-
   # Models the server's AI keys may run (see .env.example): gpt-oss-120b on
   # Cerebras, or on OpenRouter within these per-million-token prices (Cerebras
   # lists it at $0.35/$0.75), and our own speech server. Paid speech hosts are

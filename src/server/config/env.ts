@@ -141,8 +141,6 @@ export const securityConfig = {
  * These values are included in the User-Agent header for feed requests.
  */
 export const fetcherConfig = {
-  /** Optional contact email to include in User-Agent header. */
-  contactEmail: process.env.FETCHER_CONTACT_EMAIL,
   /**
    * Git commit SHA, baked into the image at deploy time. CI passes it as a
    * Docker build arg (flyctl deploy --build-arg GIT_COMMIT_SHA=...) and the

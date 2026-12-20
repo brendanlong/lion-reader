@@ -29,13 +29,12 @@ This creates the app on Fly.io and updates your `fly.toml` with the app name.
 
 ### 2. Replace lionreader.com's Settings
 
-`fly.toml` is lionreader.com's own deploy config. Change or delete every value commented "lionreader.com only" before your first deploy (set `NEXT_PUBLIC_APP_URL` to your own URL). Left as they are, your instance:
+`fly.toml` is lionreader.com's own deploy config. Change or delete every value commented "lionreader.com only" before your first deploy (set `NEXT_PUBLIC_APP_URL` to your own URL), and put your own address in `CONTACT_EMAIL` (`src/lib/contact.ts`), which users see in the app and site operators see in every outgoing request's User-Agent. Left as they are, your instance:
 
 - reports page counts to lionreader.com's GoatCounter (`NEXT_PUBLIC_GOATCOUNTER_URL`; delete it to send none);
 - loads its scripts from lionreader.com's CDN (`ASSET_PREFIX`; delete it to serve them yourself);
 - hands out newsletter addresses on lionreader.com's mail domain, so newsletters never reach you (`INGEST_EMAIL_DOMAIN`; delete it to turn newsletters off, or set up your own domain as in the README's "Email Newsletter Subscriptions");
 - asks every new user to certify they're outside the EU (`EU_RESTRICTED`; delete it);
-- names lionreader.com's operator as the contact in every outgoing request's User-Agent (`FETCHER_CONTACT_EMAIL`; set your own or delete it);
 - records the demo's narration on lionreader.com's own speech server, so the demo can't play it (`DEMO_NARRATION_*`; delete them for the browser's voices, or point them at your own);
 - points Sign in with Apple and Discord, the Discord bot's emoji and invite, and object storage at lionreader.com's accounts and buckets (the `APPLE_*`, `DISCORD_*` and `STORAGE_*` values; set your own or delete them).
 
