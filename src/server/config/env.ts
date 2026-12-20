@@ -318,7 +318,9 @@ function parseFingerprints(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
-export const DEBUG_APP_PACKAGE = "com.lionreader.app.debug";
+/** The release Android app's package. The debug app's adds a suffix. */
+export const APP_PACKAGE = "com.lionreader.app";
+export const DEBUG_APP_PACKAGE = `${APP_PACKAGE}.debug`;
 
 /**
  * Native Android app builds, keyed by package: the release app and a separate
@@ -336,7 +338,7 @@ export const androidAppConfig = {
   get packages(): Array<{ packageName: string; certSha256Fingerprints: string[] }> {
     return [
       {
-        packageName: "com.lionreader.app",
+        packageName: APP_PACKAGE,
         certSha256Fingerprints: parseFingerprints(process.env.ANDROID_APP_CERT_SHA256),
       },
       {

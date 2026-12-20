@@ -35,6 +35,7 @@ import {
   APP_CALLBACK_PATH,
   APP_CLIENT_ID,
   DEBUG_APP_CALLBACK_PATH,
+  DEBUG_APP_SIGN_IN_ACTION,
 } from "../src/server/oauth/app-client";
 import { OAUTH_SCOPES } from "../src/server/oauth/utils";
 import { MAX_ENTRIES_PAGE_SIZE } from "../src/server/services/entries";
@@ -119,6 +120,9 @@ object AppSignIn {
 
     /** The debug app's package, whose signing keys the server publishes for its redirect. */
     const val DEBUG_PACKAGE = ${string(DEBUG_APP_PACKAGE)}
+
+    /** The intent action the debug app claims, for a dev server's sign-in redirect page. */
+    const val DEBUG_SIGN_IN_ACTION = ${string(DEBUG_APP_SIGN_IN_ACTION)}
 }
 
 /** File extensions \`/saved/upload\` converts; it picks the converter by the filename's. */

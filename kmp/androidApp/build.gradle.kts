@@ -53,6 +53,11 @@ android {
             // Its own, so the release app installed alongside doesn't also
             // claim its sign-in redirects.
             signInCallbackPath("$SIGN_IN_CALLBACK_PATH/debug")
+            // The server's `AppSignIn.DEBUG_SIGN_IN_ACTION`, which a dev server's
+            // sign-in page sends the redirect to (src/debug/AndroidManifest.xml).
+            val debugSignInAction = "com.lionreader.app.DEBUG_SIGN_IN_CALLBACK"
+            manifestPlaceholders["debugSignInAction"] = debugSignInAction
+            buildConfigField("String", "DEBUG_SIGN_IN_ACTION", "\"$debugSignInAction\"")
             devSigning?.let { signingConfig = it }
         }
         release {

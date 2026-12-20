@@ -51,6 +51,9 @@ object AppSignIn {
 
     /** The debug app's package, whose signing keys the server publishes for its redirect. */
     const val DEBUG_PACKAGE = "com.lionreader.app.debug"
+
+    /** The intent action the debug app claims, for a dev server's sign-in redirect page. */
+    const val DEBUG_SIGN_IN_ACTION = "com.lionreader.app.DEBUG_SIGN_IN_CALLBACK"
 }
 
 /** File extensions `/saved/upload` converts; it picks the converter by the filename's. */

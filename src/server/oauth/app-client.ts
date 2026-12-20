@@ -18,7 +18,7 @@
  * one fails the sign-in).
  */
 
-import { androidAppConfig, DEBUG_APP_PACKAGE } from "@/server/config/env";
+import { androidAppConfig, APP_PACKAGE, DEBUG_APP_PACKAGE } from "@/server/config/env";
 import { getAcceptedResourceIdentifiers, getIssuer, getResourceIdentifier } from "./config";
 import { isLoopbackUrl } from "./utils";
 import { OAUTH_SCOPES } from "./utils";
@@ -30,6 +30,12 @@ export const APP_CALLBACK_PATH = "/oauth/app-callback";
 
 /** The debug app's ({@link DEBUG_APP_PACKAGE}) sign-in redirect path. */
 export const DEBUG_APP_CALLBACK_PATH = `${APP_CALLBACK_PATH}/debug`;
+
+/**
+ * The intent action the debug app's manifest claims, so a dev server's plain
+ * http redirect page can hand the sign-in to it (it can't be an App Link).
+ */
+export const DEBUG_APP_SIGN_IN_ACTION = `${APP_PACKAGE}.DEBUG_SIGN_IN_CALLBACK`;
 
 export function getAppRedirectUri(): string {
   return `${getIssuer()}${APP_CALLBACK_PATH}`;
