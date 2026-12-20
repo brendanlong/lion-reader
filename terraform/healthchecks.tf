@@ -39,7 +39,7 @@ locals {
     backup_health = {
       name    = "Lion Reader Postgres Base Backups"
       env_var = null
-      timeout = 3600
+      timeout = 3600 # the hourly cron in backup-health.tf
       grace   = 7200
     }
   }

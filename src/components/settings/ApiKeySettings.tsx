@@ -261,7 +261,9 @@ export function SummarizationSettings() {
           initialDraft={currentMaxWords?.toString() ?? ""}
           validate={(draft) => {
             const parsed = parseInt(draft, 10);
-            return isNaN(parsed) || parsed < 1 ? "Max words must be a positive number" : null;
+            return isNaN(parsed) || parsed < 1 || parsed > MAX_SUMMARIZATION_MAX_WORDS
+              ? `Max words must be between 1 and ${MAX_SUMMARIZATION_MAX_WORDS}`
+              : null;
           }}
           onSave={(draft) =>
             update(
