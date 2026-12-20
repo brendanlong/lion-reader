@@ -5,6 +5,7 @@
  */
 
 import { PageLink } from "@/components/ui/page-link";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 export function AuthFooter() {
   return (
@@ -43,7 +44,7 @@ export function AuthFooter() {
         </a>{" "}
         •{" "}
         <a
-          href="https://github.com/brendanlong/lion-reader"
+          href={LION_READER_REPO_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="hover:text-body hover:underline"

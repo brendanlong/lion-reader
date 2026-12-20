@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { PageLink } from "@/components/ui/page-link";
 import { TextLink } from "@/components/ui/text-link";
 import { CONTACT_EMAIL } from "@/lib/contact";
-import { LION_READER_ISSUES_URL } from "@/lib/github-issue";
+import { LION_READER_ISSUES_URL, LION_READER_REPO_URL } from "@/lib/github-issue";
 
 export const metadata: Metadata = {
   title: "Terms of Service - Lion Reader",
@@ -185,7 +185,7 @@ export default function TermsOfServicePage() {
       <LegalSection id="intellectual-property" title="Intellectual Property">
         <LegalParagraph>
           Lion Reader is open-source software. The source code is available on{" "}
-          <TextLink href="https://github.com/brendanlong/lion-reader" external>
+          <TextLink href={LION_READER_REPO_URL} external>
             GitHub
           </TextLink>
           . Content you subscribe to or save through the service remains the property of its

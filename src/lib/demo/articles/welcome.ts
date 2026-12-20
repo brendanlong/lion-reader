@@ -1,4 +1,5 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: Omit<DemoArticle, "publishedAt"> = {
   id: "welcome",
@@ -29,7 +30,7 @@ const article: Omit<DemoArticle, "publishedAt"> = {
       <li><strong>All the essentials, done well</strong> &mdash; <a href="/demo/all?entry=full-content">Full articles even when a site only sends a teaser</a>, <a href="/demo/all?entry=search">search</a>, <a href="/demo/all?entry=tags">tags</a>, <a href="/demo/all?entry=keyboard-shortcuts">keyboard shortcuts</a>, <a href="/demo/all?entry=pwa">install it like an app</a>, and <a href="/demo/all?entry=appearance">themes</a> for day, night, and e-ink.</li>
     </ul>
 
-    <p>Lion Reader is designed and built by <a href="https://www.brendanlong.com/pages/about-me.html" target="_blank" rel="noopener noreferrer">Brendan Long</a>. Sign up to start using it, or <a href="https://github.com/brendanlong/lion-reader" target="_blank" rel="noopener noreferrer">get the source code on GitHub</a>.</p>
+    <p>Lion Reader is designed and built by <a href="https://www.brendanlong.com/pages/about-me.html" target="_blank" rel="noopener noreferrer">Brendan Long</a>. Sign up to start using it, or <a href="${LION_READER_REPO_URL}" target="_blank" rel="noopener noreferrer">get the source code on GitHub</a>.</p>
   `,
 };
 

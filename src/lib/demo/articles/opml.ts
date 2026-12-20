@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "opml",
   subscriptionId: "organization",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/74",
+  url: `${LION_READER_REPO_URL}/pull/74`,
   title: "Import & Export Your Subscriptions",
   author: null,
   summary:

@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_ISSUES_URL, LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "open-source",
   subscriptionId: "lion-reader",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader",
+  url: LION_READER_REPO_URL,
   title: "Open Source & Self-Hostable",
   author: null,
   summary:
@@ -16,7 +17,7 @@ const article: DemoArticle = {
   summaryModelId: "claude-sonnet-5",
   summaryGeneratedAt: new Date("2026-12-06"),
   contentHtml: `
-    <p>Lion Reader is <a href="https://github.com/brendanlong/lion-reader" target="_blank" rel="noopener noreferrer">open source</a> under the MIT license. Use the hosted version at lionreader.com (free, with a <a href="/pricing">paid plan</a> if you want higher limits), or run your own copy and keep every feed, article, and setting on hardware you control. Because the code is open, your reader never depends on one company deciding to keep it running.</p>
+    <p>Lion Reader is <a href="${LION_READER_REPO_URL}" target="_blank" rel="noopener noreferrer">open source</a> under the MIT license. Use the hosted version at lionreader.com (free, with a <a href="/pricing">paid plan</a> if you want higher limits), or run your own copy and keep every feed, article, and setting on hardware you control. Because the code is open, your reader never depends on one company deciding to keep it running.</p>
 
     <h3>Take Your Library Anywhere</h3>
 
@@ -28,10 +29,10 @@ const article: DemoArticle = {
 
     <details>
       <summary>What self-hosting needs</summary>
-      <p>Lion Reader comes with a Dockerfile and needs a PostgreSQL database and a Redis cache alongside it. The <a href="https://github.com/brendanlong/lion-reader/blob/master/docs/DEPLOYMENT.md" target="_blank" rel="noopener noreferrer">deployment guide</a> walks through a full setup on Fly.io.</p>
+      <p>Lion Reader comes with a Dockerfile and needs a PostgreSQL database and a Redis cache alongside it. The <a href="${LION_READER_REPO_URL}/blob/master/docs/DEPLOYMENT.md" target="_blank" rel="noopener noreferrer">deployment guide</a> walks through a full setup on Fly.io.</p>
     </details>
 
-    <p>Bug reports, feature ideas, and pull requests are welcome on <a href="https://github.com/brendanlong/lion-reader/issues" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
+    <p>Bug reports, feature ideas, and pull requests are welcome on <a href="${LION_READER_ISSUES_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
   `,
 };
 

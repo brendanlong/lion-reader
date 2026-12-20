@@ -1,11 +1,12 @@
 import { DISCORD_SERVER_URL } from "@/lib/contact";
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "discord-bot",
   subscriptionId: "integrations",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/326",
+  url: `${LION_READER_REPO_URL}/pull/326`,
   title: "Discord Bot",
   author: null,
   summary:
