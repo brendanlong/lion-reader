@@ -20,7 +20,12 @@ import type { WebSubLinkHeaders } from "../../feed/link-header";
 import { parseFeed } from "../../feed/parser";
 import { decodeBody } from "../../http/charset";
 import { processEntries } from "../../feed/entry-processor";
-import { calculateNextFetch, type FeedHints } from "../../feed/scheduling";
+import {
+  calculateNextFetch,
+  DEFAULT_FETCH_INTERVAL_SECONDS,
+  MAX_FETCH_INTERVAL_SECONDS,
+  type FeedHints,
+} from "../../feed/scheduling";
 import {
   canUseWebSub,
   subscribeToHub,
@@ -96,10 +101,10 @@ export async function handleFetchFeed(
   if (!feed) {
     logger.warn("Feed not found for fetch job", { feedId });
     endFeedFetchTimer("error");
-    // Schedule retry in 1 hour - feed might be deleted
+    // Feed might be deleted
     return {
       success: false,
-      nextRunAt: new Date(Date.now() + 60 * 60 * 1000),
+      nextRunAt: new Date(Date.now() + DEFAULT_FETCH_INTERVAL_SECONDS * 1000),
       error: `Feed not found: ${feedId}`,
     };
   }
@@ -110,7 +115,7 @@ export async function handleFetchFeed(
     // Email feeds don't have URLs - schedule far future retry
     return {
       success: false,
-      nextRunAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+      nextRunAt: new Date(Date.now() + MAX_FETCH_INTERVAL_SECONDS * 1000),
       error: `Feed has no URL: ${feedId}`,
     };
   }
@@ -613,7 +618,7 @@ async function processFetchResult(
 
     case "content_too_large": {
       // Feed is too large - this is a persistent error, schedule far in future
-      const nextFetch = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 days
+      const nextFetch = new Date(now.getTime() + MAX_FETCH_INTERVAL_SECONDS * 1000);
       await updateFeedOnError(feed.id, result.message, now, nextFetch);
       return {
         success: false,
