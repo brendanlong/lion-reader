@@ -63,6 +63,12 @@ function firstJob(result: { rows: RawJobRow[] }): Job | null {
 
 const emptyPayload = z.object({});
 
+/**
+ * How often `monitor_feed_health` pings its healthchecks.io check: the check's
+ * `timeout` in terraform/healthchecks.tf. Change them together.
+ */
+const MONITOR_FEED_HEALTH_INTERVAL_MS = 15 * 60 * 1000;
+
 /** A user's or an entry's objects prefix (`services/stored-objects.ts`). */
 const storedObjectsPrefix = z.string().regex(/^uploads\/[0-9a-f-]{36}\/([0-9a-f-]{36}\/)?$/);
 
@@ -129,7 +135,11 @@ const JOB_DEFINITIONS = {
   // Periodic feed fetch health check. Alert cadence and de-duplication are
   // owned by the external healthchecks.io monitor, so no state is carried
   // across runs.
-  monitor_feed_health: { payload: emptyPayload, lane: "singleton", intervalMs: 15 * 60 * 1000 },
+  monitor_feed_health: {
+    payload: emptyPayload,
+    lane: "singleton",
+    intervalMs: MONITOR_FEED_HEALTH_INTERVAL_MS,
+  },
   // Daily retention cleanup of expired/revoked credentials and dead feed
   // jobs. See src/server/services/retention.ts.
   cleanup: { payload: emptyPayload, lane: "singleton", intervalMs: 24 * 60 * 60 * 1000 },

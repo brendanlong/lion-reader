@@ -184,7 +184,8 @@ kill_timeout = 30
   processes = ["discord"]
 
 # Prometheus metrics scraping
-# Each process serves metrics on its own internal port (not exposed via http_service)
+# Each process serves metrics on its own internal port (not exposed via http_service):
+# METRICS_PORTS in src/server/metrics/server.ts, which must match these and [checks]
 
 [[metrics]]
   port = 9091
@@ -212,7 +213,8 @@ kill_timeout = 30
   processes = ["discord"]
 
 # Health checks for non-HTTP processes
-# These use the internal metrics server health endpoint
+# These use the internal metrics server health endpoint (METRICS_PORTS in
+# src/server/metrics/server.ts)
 [checks]
   [checks.worker_health]
     type = "http"
