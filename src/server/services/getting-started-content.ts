@@ -45,7 +45,9 @@ export interface GettingStartedArticle {
   markdown: string;
 }
 
-const NATIVE_APP_BETA = `email [${CONTACT_EMAIL}](mailto:${CONTACT_EMAIL}) or ask in our [Discord server](${DISCORD_SERVER_URL})`;
+const EMAIL_US = CONTACT_EMAIL ? `[${CONTACT_EMAIL}](mailto:${CONTACT_EMAIL})` : undefined;
+
+const NATIVE_APP_BETA = `${EMAIL_US ? `email ${EMAIL_US} or ` : ""}ask in our [Discord server](${DISCORD_SERVER_URL})`;
 
 export const GETTING_STARTED_ARTICLES: readonly GettingStartedArticle[] = [
   {
@@ -216,11 +218,10 @@ Its access is limited to your reader, and you can revoke it at any time under [S
 Lion Reader is built in the open, and what people ask for shapes what we work on next.
 
 - **Join our [Discord server](${DISCORD_SERVER_URL})** to ask questions, suggest features, and hear about new ones first.
-- **Report a bug or request a feature** on [GitHub](${LION_READER_ISSUES_URL}), or tell us anonymously with [this feedback form](${FEEDBACK_FORM_URL}).
+- **Report a bug or request a feature** on [GitHub](${LION_READER_ISSUES_URL})${FEEDBACK_FORM_URL ? `, or tell us anonymously with [this feedback form](${FEEDBACK_FORM_URL})` : ""}.
 - **Try the native Android app** before it's public: ${NATIVE_APP_BETA} to join the beta.
 - **Read the code or run your own server.** Lion Reader is [open source](${LION_READER_REPO_URL}).
-
-You can always reach us at [${CONTACT_EMAIL}](mailto:${CONTACT_EMAIL}).
+${EMAIL_US ? `\nYou can always reach us at ${EMAIL_US}.` : ""}
 `.trim(),
   },
   {

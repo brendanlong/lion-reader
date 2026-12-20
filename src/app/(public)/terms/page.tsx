@@ -217,9 +217,13 @@ export default function TermsOfServicePage() {
 
       <LegalSection id="contact" title="Contact">
         <LegalParagraph>
-          If you have any questions about these Terms of Service, email us at{" "}
-          <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>. For bug reports and
-          feature requests, please open an issue on our{" "}
+          {CONTACT_EMAIL && (
+            <>
+              If you have any questions about these Terms of Service, email us at{" "}
+              <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>.{" "}
+            </>
+          )}
+          For bug reports and feature requests, please open an issue on our{" "}
           <TextLink href={LION_READER_ISSUES_URL} external>
             GitHub repository
           </TextLink>

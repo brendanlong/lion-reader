@@ -43,7 +43,7 @@ const ENV_READ = [
   /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
   /process\.env\["([A-Za-z_][A-Za-z0-9_]*)"\]/g,
   // Helpers named `*FromEnv`, like `positiveIntegerFromEnv("NAME", ...)`.
-  /FromEnv\("([A-Za-z_][A-Za-z0-9_]*)"/g,
+  /FromEnv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/g,
 ];
 
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs|mts)$/;

@@ -29,10 +29,11 @@ This creates the app on Fly.io and updates your `fly.toml` with the app name.
 
 ### 2. Replace lionreader.com's Settings
 
-`fly.toml` is lionreader.com's own deploy config. Change or delete every value commented "lionreader.com only" before your first deploy (set `NEXT_PUBLIC_APP_URL` to your own URL), and put your own address in `CONTACT_EMAIL` (`src/lib/contact.ts`), which users see in the app and site operators see in every outgoing request's User-Agent. Left as they are, your instance:
+`fly.toml` is lionreader.com's own deploy config. Change or delete every value commented "lionreader.com only" before your first deploy, and set `NEXT_PUBLIC_APP_URL` to your own URL. Left as they are, your instance:
 
 - reports page counts to lionreader.com's GoatCounter (`NEXT_PUBLIC_GOATCOUNTER_URL`; delete it to send none);
 - loads its scripts from lionreader.com's CDN (`ASSET_PREFIX`; delete it to serve them yourself);
+- tells users and the sites it fetches to contact lionreader.com, and links lionreader.com's feedback form (`NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_FEEDBACK_FORM_URL`; set your own or delete them). The Discord link points at Lion Reader's community server unless you set `NEXT_PUBLIC_DISCORD_SERVER_URL`;
 - hands out newsletter addresses on lionreader.com's mail domain, so newsletters never reach you (`INGEST_EMAIL_DOMAIN`; delete it to turn newsletters off, or set up your own domain as in the README's "Email Newsletter Subscriptions");
 - asks every new user to certify they're outside the EU (`EU_RESTRICTED`; delete it);
 - records the demo's narration on lionreader.com's own speech server, so the demo can't play it (`DEMO_NARRATION_*`; delete them for the browser's voices, or point them at your own);

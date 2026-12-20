@@ -31,6 +31,15 @@ kill_timeout = 30
     # src/lib/analytics/goatcounter.ts.
     NEXT_PUBLIC_GOATCOUNTER_URL = "https://lionreader.goatcounter.com/count"
 
+    # Your instance's public URL. See src/server/config/env.ts.
+  
+    # lionreader.com only. Where users and the sites we fetch can reach you
+    # (shown in the app and sent in every outgoing User-Agent), and our
+    # anonymous feedback form. Unset hides them. See src/lib/contact.ts.
+    NEXT_PUBLIC_CONTACT_EMAIL = "contact@lionreader.com"
+    NEXT_PUBLIC_FEEDBACK_FORM_URL = "https://forms.gle/bWzyQFSkULpUe14D6"
+    # NEXT_PUBLIC_DISCORD_SERVER_URL defaults to Lion Reader's own server.
+
 [deploy]
   # Run migrations before starting the new app version
   release_command = "node dist/migrate.js"

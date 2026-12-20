@@ -8,7 +8,7 @@
  * - Optional context (e.g., feed ID)
  * - App URL (primary contact)
  * - GitHub repository URL
- * - Contact email
+ * - Contact email (if configured)
  * - Subscriber count (if provided, for feed fetching)
  *
  * Format: LionReader/1.0[-COMMIT] [context] (+APP_URL; GITHUB_URL; EMAIL; SUBSCRIBERS)
@@ -64,7 +64,7 @@ export interface UserAgentOptions {
  * - context: Optional context string (e.g., "feed:abc123")
  * - APP_URL: NEXT_PUBLIC_APP_URL with + prefix (primary contact)
  * - GITHUB_URL: Always included for reference
- * - EMAIL: CONTACT_EMAIL
+ * - EMAIL: CONTACT_EMAIL, if configured
  * - SUBSCRIBERS: Subscriber count if provided (e.g., "42 subscribers")
  *
  * @param options - Optional configuration for the User-Agent
@@ -101,7 +101,9 @@ export function buildUserAgent(options?: UserAgentOptions): string {
   // Always include GitHub URL
   parts.push(GITHUB_URL);
 
-  parts.push(CONTACT_EMAIL);
+  if (CONTACT_EMAIL) {
+    parts.push(CONTACT_EMAIL);
+  }
 
   // Include subscriber count if provided (useful for publishers)
   if (options?.subscriberCount !== undefined && options.subscriberCount >= 0) {

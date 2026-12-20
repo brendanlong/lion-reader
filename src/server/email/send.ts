@@ -30,7 +30,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<void> {
     return;
   }
 
-  const response = await fetch(`https://api.mailgun.net/v3/${domain}/messages`, {
+  const response = await fetch(`${outboundEmailConfig.mailgunApiBaseUrl}/v3/${domain}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Basic ${Buffer.from(`api:${key}`).toString("base64")}`,
