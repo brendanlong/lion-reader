@@ -25,12 +25,18 @@ import { OAUTH_SCOPES } from "./utils";
 
 export const APP_CLIENT_ID = "lion-reader-app";
 
+/** The release app's sign-in redirect path, which it claims as an App Link. */
+export const APP_CALLBACK_PATH = "/oauth/app-callback";
+
+/** The debug app's ({@link DEBUG_APP_PACKAGE}) sign-in redirect path. */
+export const DEBUG_APP_CALLBACK_PATH = `${APP_CALLBACK_PATH}/debug`;
+
 export function getAppRedirectUri(): string {
-  return `${getIssuer()}/oauth/app-callback`;
+  return `${getIssuer()}${APP_CALLBACK_PATH}`;
 }
 
 export function getDebugAppRedirectUri(): string {
-  return `${getAppRedirectUri()}/debug`;
+  return `${getIssuer()}${DEBUG_APP_CALLBACK_PATH}`;
 }
 
 /**

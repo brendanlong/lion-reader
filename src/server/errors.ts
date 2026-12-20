@@ -4,6 +4,7 @@
  * the compat APIs convert client errors to their own (`withClientErrors`).
  */
 
+import { URL_IS_FEED } from "@/lib/app-error-codes";
 import { formatWait } from "@/lib/format";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
@@ -25,7 +26,7 @@ const errorCodeToTRPCCode = {
   BLOCKED_SENDER_NOT_FOUND: "NOT_FOUND",
   TOKEN_NOT_FOUND: "NOT_FOUND",
   VALIDATION_ERROR: "BAD_REQUEST",
-  URL_IS_FEED: "BAD_REQUEST",
+  [URL_IS_FEED]: "BAD_REQUEST",
   EMAIL_ALREADY_EXISTS: "BAD_REQUEST",
   OAUTH_PROVIDER_NOT_CONFIGURED: "BAD_REQUEST",
   OAUTH_CALLBACK_FAILED: "BAD_REQUEST",
@@ -150,12 +151,12 @@ export const errors = {
 
   /**
    * The URL a caller tried to save is actually a feed, not an article. The
-   * message is the machine-readable token `URL_IS_FEED` (tRPC does not ship the
-   * `cause` to clients, so the web share/save UI matches on the message — same
-   * pattern as the NEEDS_GOOGLE_* codes) so the PWA can route the user to the
-   * Subscribe page instead of failing the save.
+   * message is the code itself (tRPC does not ship the `cause` to clients, so
+   * the web share/save UI matches on the message — same pattern as the
+   * NEEDS_GOOGLE_* codes) so the PWA can route the user to the Subscribe page
+   * instead of failing the save.
    */
-  urlIsFeed: (url: string) => createError("URL_IS_FEED", "URL_IS_FEED", { url }),
+  urlIsFeed: (url: string) => createError(URL_IS_FEED, URL_IS_FEED, { url }),
 
   emailExists: () =>
     createError("EMAIL_ALREADY_EXISTS", "An account with this email already exists"),

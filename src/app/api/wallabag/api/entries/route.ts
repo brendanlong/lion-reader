@@ -40,6 +40,7 @@ import {
   parseTagLabels,
 } from "@/server/wallabag/parse";
 import { getAppErrorCode } from "@/server/errors";
+import { URL_IS_FEED } from "@/lib/app-error-codes";
 import { createPaginatedResponse } from "@/server/wallabag/format";
 import { formatEntryResponse } from "@/server/wallabag/entry-response";
 import { listWallabagEntries } from "@/server/wallabag/entries";
@@ -159,7 +160,7 @@ async function savedArticleResponse(
  * bare machine code, so translate it into advice.
  */
 function describeSaveFailure(error: unknown): string {
-  if (getAppErrorCode(error) === "URL_IS_FEED") {
+  if (getAppErrorCode(error) === URL_IS_FEED) {
     return "This looks like a feed URL. Subscribe to it in Lion Reader instead of saving it.";
   }
   if (error instanceof TRPCError) return error.message;

@@ -30,6 +30,29 @@ object ServerLimits {
     const val EBOOK_UPLOAD_BYTES = 20971520
 }
 
+/** Error codes (`appErrorCode`) the app acts on. */
+object AppErrorCodes {
+    /** A link to save is a feed: subscribe to it instead. */
+    const val URL_IS_FEED = "URL_IS_FEED"
+}
+
+/** The server's OAuth client for the app, and the redirects it accepts. */
+object AppSignIn {
+    const val CLIENT_ID = "lion-reader-app"
+
+    /** The scope the app asks for. */
+    const val SCOPE = "reader:full-access"
+
+    /** The release app's redirect path. */
+    const val CALLBACK_PATH = "/oauth/app-callback"
+
+    /** The debug app's redirect path. */
+    const val DEBUG_CALLBACK_PATH = "/oauth/app-callback/debug"
+
+    /** The debug app's package, whose signing keys the server publishes for its redirect. */
+    const val DEBUG_PACKAGE = "com.lionreader.app.debug"
+}
+
 /** File extensions `/saved/upload` converts; it picks the converter by the filename's. */
 val UPLOAD_EXTENSIONS: List<String> =
     listOf(".docx", ".pdf", ".html", ".htm", ".md", ".markdown", ".txt")
