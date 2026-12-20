@@ -7,6 +7,15 @@
 # agree on the value. See next.config.ts for what it does.
 ARG ASSET_PREFIX
 
+# The instance's public URL and contact details. Global for the same reason:
+# Next inlines them into the client and the pages it prerenders (sitemap,
+# legal pages) at build time, while the esbuild-bundled worker, bot and server
+# read them at runtime, so both stages must see one value (src/lib/contact.ts).
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_FEEDBACK_FORM_URL
+ARG NEXT_PUBLIC_DISCORD_SERVER_URL
+
 # =============================================================================
 # Stage 1: Base image with pnpm (for building)
 # =============================================================================
@@ -151,6 +160,20 @@ ENV REDIS_URL="redis://localhost:6379"
 ARG ASSET_PREFIX
 ENV ASSET_PREFIX=$ASSET_PREFIX
 
+# See the global ARGs at the top of this file.
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_FEEDBACK_FORM_URL
+ARG NEXT_PUBLIC_DISCORD_SERVER_URL
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL \
+    NEXT_PUBLIC_FEEDBACK_FORM_URL=$NEXT_PUBLIC_FEEDBACK_FORM_URL \
+    NEXT_PUBLIC_DISCORD_SERVER_URL=$NEXT_PUBLIC_DISCORD_SERVER_URL
+# Without it the build would inline "" and every link and OAuth redirect would
+# point at localhost, so refuse to build rather than deploy that.
+RUN test -n "$NEXT_PUBLIC_APP_URL" || \
+    { echo "Set NEXT_PUBLIC_APP_URL as a build arg (fly.toml [build.args])" >&2; exit 1; }
+
 # Client-side Sentry DSN. NEXT_PUBLIC_* vars are inlined into the client
 # bundle at build time, so a runtime secret is not enough — the DSN must be
 # provided to the build (fly.toml [build.args]). DSNs are not secret (they
@@ -223,6 +246,16 @@ ENV HOSTNAME="0.0.0.0"
 # allow the CDN origin in the CSP (src/server/http/csp.ts).
 ARG ASSET_PREFIX
 ENV ASSET_PREFIX=$ASSET_PREFIX
+
+# See the global ARGs at the top of this file.
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_FEEDBACK_FORM_URL
+ARG NEXT_PUBLIC_DISCORD_SERVER_URL
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL \
+    NEXT_PUBLIC_FEEDBACK_FORM_URL=$NEXT_PUBLIC_FEEDBACK_FORM_URL \
+    NEXT_PUBLIC_DISCORD_SERVER_URL=$NEXT_PUBLIC_DISCORD_SERVER_URL
 
 # Copy necessary files for running the app
 COPY --from=builder /app/public ./public

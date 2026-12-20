@@ -103,19 +103,14 @@ export const signupConfig = {
 };
 
 /**
- * The public-facing app URL, `NEXT_PUBLIC_APP_URL` when set. Otherwise, in a
- * production build it's lionreader.com: production sets the variable at
- * runtime (fly.toml) but not as a build arg, so the pages `next build`
- * prerenders (sitemap, robots.txt, metadata) rely on this. Elsewhere it's the
+ * The public-facing app URL: `NEXT_PUBLIC_APP_URL` (a build arg, since the
+ * build prerenders the sitemap, robots.txt and metadata with it), else the
  * local dev server, so dev OAuth callbacks and invite links stay local.
  *
  * Read at call time (not cached) so tests can override it per case.
  */
 export function readAppUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_APP_URL ??
-    (process.env.NODE_ENV === "production" ? "https://lionreader.com" : "http://localhost:3000")
-  );
+  return process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 }
 
 /** {@link readAppUrl} at startup. */
@@ -141,8 +136,6 @@ export const securityConfig = {
  * These values are included in the User-Agent header for feed requests.
  */
 export const fetcherConfig = {
-  /** Optional contact email to include in User-Agent header. */
-  contactEmail: process.env.FETCHER_CONTACT_EMAIL,
   /**
    * Git commit SHA, baked into the image at deploy time. CI passes it as a
    * Docker build arg (flyctl deploy --build-arg GIT_COMMIT_SHA=...) and the
@@ -169,7 +162,7 @@ export const buildConfig = {
 
 /**
  * Outbound email (account verification and password reset), sent through
- * Mailgun's US-region API. Off unless both are set; outside production an
+ * Mailgun. Off unless the domain and key are set; outside production an
  * unsent email is logged instead (`src/server/email/send.ts`).
  */
 export const outboundEmailConfig = {
@@ -181,6 +174,11 @@ export const outboundEmailConfig = {
   /** A Mailgun sending key for that domain. */
   get mailgunSendingKey(): string | undefined {
     return process.env.MAILGUN_SENDING_KEY || undefined;
+  },
+
+  /** Mailgun's API for the domain's region (`https://api.eu.mailgun.net` for EU domains). */
+  get mailgunApiBaseUrl(): string {
+    return process.env.MAILGUN_API_BASE_URL || "https://api.mailgun.net";
   },
 };
 
@@ -425,25 +423,25 @@ export const planConfig = {
  */
 export const usageLimitsConfig = {
   /** Maximum feed response size in bytes (default: 10MB). Checked during streaming to avoid OOM. */
-  maxFeedSizeBytes: parseInt(process.env.MAX_FEED_SIZE_BYTES || String(10 * 1024 * 1024), 10),
+  maxFeedSizeBytes: positiveIntegerFromEnv("MAX_FEED_SIZE_BYTES", 10 * 1024 * 1024),
 
   /**
    * Maximum number of entries kept from a single feed (default: 100). The
    * parsers keep the first ones, since feeds list their newest entries first.
    */
-  maxFeedEntries: parseInt(process.env.MAX_FEED_ENTRIES || "100", 10),
+  maxFeedEntries: positiveIntegerFromEnv("MAX_FEED_ENTRIES", 100),
 
   /**
    * Maximum saved article page size in bytes, which also caps uploads (default:
    * {@link DEFAULT_MAX_SAVED_ARTICLE_SIZE_BYTES}).
    */
-  maxSavedArticleSizeBytes: parseInt(
-    process.env.MAX_SAVED_ARTICLE_SIZE_BYTES || String(DEFAULT_MAX_SAVED_ARTICLE_SIZE_BYTES),
-    10
+  maxSavedArticleSizeBytes: positiveIntegerFromEnv(
+    "MAX_SAVED_ARTICLE_SIZE_BYTES",
+    DEFAULT_MAX_SAVED_ARTICLE_SIZE_BYTES
   ),
 
   /** Maximum email content size in bytes (default: 2MB). Emails larger than this are rejected. */
-  maxEmailSizeBytes: parseInt(process.env.MAX_EMAIL_SIZE_BYTES || String(2 * 1024 * 1024), 10),
+  maxEmailSizeBytes: positiveIntegerFromEnv("MAX_EMAIL_SIZE_BYTES", 2 * 1024 * 1024),
 
   /**
    * Heap cap, in MB, for the worker thread that converts `.docx` files. A

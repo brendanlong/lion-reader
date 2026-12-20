@@ -21,16 +21,18 @@ export function FeedbackDialog({ isOpen, onClose }: FeedbackDialogProps) {
           We&apos;d love to hear what you think of Lion Reader — what works, what doesn&apos;t, and
           what you wish it did.
         </p>
-        <div>
-          <p className="ui-text-sm text-body font-medium">Share your thoughts</p>
-          <p className="ui-text-sm text-muted">
-            Fill out our{" "}
-            <TextLink href={FEEDBACK_FORM_URL} external>
-              feedback form
-            </TextLink>
-            .
-          </p>
-        </div>
+        {FEEDBACK_FORM_URL && (
+          <div>
+            <p className="ui-text-sm text-body font-medium">Share your thoughts</p>
+            <p className="ui-text-sm text-muted">
+              Fill out our{" "}
+              <TextLink href={FEEDBACK_FORM_URL} external>
+                feedback form
+              </TextLink>
+              .
+            </p>
+          </div>
+        )}
         <div>
           <p className="ui-text-sm text-body font-medium">Report a bug or request a feature</p>
           <p className="ui-text-sm text-muted">
@@ -41,12 +43,14 @@ export function FeedbackDialog({ isOpen, onClose }: FeedbackDialogProps) {
             . Issues are public.
           </p>
         </div>
-        <div>
-          <p className="ui-text-sm text-body font-medium">Anything else</p>
-          <p className="ui-text-sm text-muted">
-            Email <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>.
-          </p>
-        </div>
+        {CONTACT_EMAIL && (
+          <div>
+            <p className="ui-text-sm text-body font-medium">Anything else</p>
+            <p className="ui-text-sm text-muted">
+              Email <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>.
+            </p>
+          </div>
+        )}
       </DialogBody>
 
       <DialogFooter>

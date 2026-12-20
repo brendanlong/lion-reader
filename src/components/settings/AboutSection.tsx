@@ -43,13 +43,15 @@ export function AboutSection() {
         </a>
         .
       </p>
-      <p className="ui-text-sm text-muted mt-2">
-        Questions or feedback? Email{" "}
-        <a href={`mailto:${CONTACT_EMAIL}`} className="text-body hover:underline">
-          {CONTACT_EMAIL}
-        </a>
-        .
-      </p>
+      {CONTACT_EMAIL && (
+        <p className="ui-text-sm text-muted mt-2">
+          Questions or feedback? Email{" "}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="text-body hover:underline">
+            {CONTACT_EMAIL}
+          </a>
+          .
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap gap-x-6">
         <PageLink
           href="/pricing"
