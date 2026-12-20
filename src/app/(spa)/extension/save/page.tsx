@@ -20,6 +20,7 @@ import { createGoogleAuthUrl } from "@/server/auth/oauth/google";
 import { getGoogleDocsGrant } from "@/server/google/tokens";
 import { db } from "@/server/db";
 import { createCaller } from "@/server/trpc/root";
+import { NEEDS_GOOGLE_REAUTH, NEEDS_GOOGLE_SIGNIN } from "@/lib/app-error-codes";
 import { ExtensionSaveClient } from "./client";
 
 interface PageProps {
@@ -92,9 +93,9 @@ export default async function ExtensionSavePage({ searchParams }: PageProps) {
     const errorMessage = err instanceof Error ? err.message : "Failed to save article";
 
     // Check for Google reauth needed - handle outside try/catch since redirect throws
-    if (errorMessage === "NEEDS_GOOGLE_REAUTH") {
+    if (errorMessage === NEEDS_GOOGLE_REAUTH) {
       needsGoogleReauth = true;
-    } else if (errorMessage === "NEEDS_GOOGLE_SIGNIN") {
+    } else if (errorMessage === NEEDS_GOOGLE_SIGNIN) {
       return (
         <ExtensionSaveClient
           error="This is a private Google Doc. To save it, link your Google account in Lion Reader's account settings, then try again."

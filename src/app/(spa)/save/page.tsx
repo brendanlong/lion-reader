@@ -21,7 +21,12 @@ import { Alert } from "@/components/ui/alert";
 import { PageLink } from "@/components/ui/page-link";
 import { SpinnerIcon, CheckIcon, LockIcon, CloseIcon } from "@/components/ui/icons";
 import { isEbookFile } from "@/lib/upload-file-types";
-import { URL_IS_FEED } from "@/lib/app-error-codes";
+import {
+  NEEDS_DOCS_PERMISSION,
+  NEEDS_GOOGLE_REAUTH,
+  NEEDS_GOOGLE_SIGNIN,
+  URL_IS_FEED,
+} from "@/lib/app-error-codes";
 import { SHARE_ERROR_MESSAGES, type ShareError } from "@/lib/share-target";
 import { deleteSharedFile, getSharedFile, type SharedFileRecord } from "@/lib/share-store";
 
@@ -233,9 +238,9 @@ function SaveContent() {
 
   // Check if error is a Google Docs permission error
   const errorMessage = activeMutation.error?.message || "";
-  const needsDocsPermission = errorMessage === "NEEDS_DOCS_PERMISSION";
-  const needsGoogleSignin = errorMessage === "NEEDS_GOOGLE_SIGNIN";
-  const needsGoogleReauth = errorMessage === "NEEDS_GOOGLE_REAUTH";
+  const needsDocsPermission = errorMessage === NEEDS_DOCS_PERMISSION;
+  const needsGoogleSignin = errorMessage === NEEDS_GOOGLE_SIGNIN;
+  const needsGoogleReauth = errorMessage === NEEDS_GOOGLE_REAUTH;
 
   // Check if error is an auth error (session expired, revoked, etc.). The
   // Google sign-in and reauth errors are UNAUTHORIZED too, but are about the
