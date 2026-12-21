@@ -15818,7 +15818,7 @@
           "message": {
             "type": "string",
             "description": "The error message",
-            "example": "Invalid input data"
+            "example": "Bad request"
           },
           "code": {
             "type": "string",
@@ -15848,11 +15848,11 @@
           "code"
         ],
         "additionalProperties": false,
-        "title": "Invalid input data error (400)",
+        "title": "Bad request error (400)",
         "description": "The error information",
         "example": {
           "code": "BAD_REQUEST",
-          "message": "Invalid input data",
+          "message": "Bad request",
           "issues": []
         }
       },
@@ -15862,7 +15862,7 @@
           "message": {
             "type": "string",
             "description": "The error message",
-            "example": "Authorization not provided"
+            "example": "Unauthorized"
           },
           "code": {
             "type": "string",
@@ -15892,11 +15892,11 @@
           "code"
         ],
         "additionalProperties": false,
-        "title": "Authorization not provided error (401)",
+        "title": "Unauthorized error (401)",
         "description": "The error information",
         "example": {
           "code": "UNAUTHORIZED",
-          "message": "Authorization not provided",
+          "message": "Unauthorized",
           "issues": []
         }
       },
@@ -15906,7 +15906,7 @@
           "message": {
             "type": "string",
             "description": "The error message",
-            "example": "Insufficient access"
+            "example": "Forbidden"
           },
           "code": {
             "type": "string",
@@ -15936,11 +15936,11 @@
           "code"
         ],
         "additionalProperties": false,
-        "title": "Insufficient access error (403)",
+        "title": "Forbidden error (403)",
         "description": "The error information",
         "example": {
           "code": "FORBIDDEN",
-          "message": "Insufficient access",
+          "message": "Forbidden",
           "issues": []
         }
       },
