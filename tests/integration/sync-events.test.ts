@@ -8,7 +8,10 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db, pool } from "../../src/server/db";
-import { createUserEntriesForFeed } from "../../src/server/feed/entry-processor";
+import {
+  createUserEntriesForFeed,
+  updateEntryContent,
+} from "../../src/server/feed/entry-processor";
 import {
   users,
   feeds,
@@ -70,12 +73,12 @@ async function databaseClock(): Promise<string> {
 }
 
 /** A content refetch of an entry; returns the stamp the database gave it. */
-async function refetch(entryId: string, title?: string): Promise<Temporal.Instant> {
+async function refetch(entryId: string, title = "Refetched"): Promise<Temporal.Instant> {
+  await updateEntryContent(db, entryId, { title }, `hash-${title}`);
   const [row] = await db
-    .update(entries)
-    .set({ updatedAt: sql`clock_timestamp()`, ...(title ? { title } : {}) })
-    .where(eq(entries.id, entryId))
-    .returning({ at: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) });
+    .select({ at: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) })
+    .from(entries)
+    .where(eq(entries.id, entryId));
   return row.at;
 }
 
@@ -1332,13 +1335,18 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/refetch-race.xml" });
       await createTestSubscription(userId, feedId);
       const entryId = await createTestEntry(feedId);
+      // Later than the row's own updated_at, so only the entry's can produce it.
+      const refetchedAt = "2099-01-01T00:00:00Z";
 
       const held = await pool.connect();
       try {
         // A content change holds the entry, uncommitted, while the fan-out
         // inserts the user's row: the change's trigger can't see that row.
         await held.query("BEGIN");
-        await held.query("UPDATE entries SET updated_at = now() WHERE id = $1", [entryId]);
+        await held.query("UPDATE entries SET updated_at = $1 WHERE id = $2", [
+          refetchedAt,
+          entryId,
+        ]);
         const fanOut = createUserEntriesForFeed(db, feedId, [entryId], null);
         await waitUntilBlockedBy(held);
         await held.query("COMMIT");
@@ -1348,14 +1356,10 @@ describe("sync.events", () => {
         held.release();
       }
 
-      const [{ refetchedAt }] = await db
-        .select({ refetchedAt: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) })
-        .from(entries)
-        .where(eq(entries.id, entryId));
       const cursor = await createCaller(await createAuthContext(userId)).sync.cursors();
-      expect(
-        Temporal.Instant.compare(parseTimestamptz(cursor.entries!), refetchedAt)
-      ).toBeGreaterThanOrEqual(0);
+      expect(cursor.entries && parseTimestamptz(cursor.entries).toString()).toBe(
+        parseTimestamptz(refetchedAt).toString()
+      );
     });
 
     it("does NOT deliver a content refetch for a non-starred entry on an unsubscribed feed", async () => {

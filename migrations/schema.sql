@@ -9,10 +9,6 @@
 
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
-CREATE EXTENSION IF NOT EXISTS pg_buffercache WITH SCHEMA public;
-
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;
-
 CREATE TYPE public.feed_type AS ENUM (
     'web',
     'email',
@@ -485,8 +481,8 @@ BEGIN
     NEW.updated_at := clock_timestamp();
     NEW.changed_at := GREATEST(NEW.updated_at, NEW.changed_at);
   ELSIF NEW.updated_at IS DISTINCT FROM OLD.updated_at THEN
-    NEW.updated_at := GREATEST(clock_timestamp(), OLD.updated_at + interval '1 microsecond');
-    NEW.changed_at := GREATEST(NEW.updated_at, OLD.changed_at + interval '1 microsecond');
+    NEW.updated_at := GREATEST(clock_timestamp(), OLD.changed_at + interval '1 microsecond');
+    NEW.changed_at := NEW.updated_at;
   ELSE
     NEW.changed_at := GREATEST(NEW.changed_at, NEW.updated_at);
   END IF;

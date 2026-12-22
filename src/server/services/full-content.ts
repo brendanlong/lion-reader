@@ -11,6 +11,7 @@ import { createHash } from "crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { db as dbType } from "@/server/db";
 import { entries, subscriptions } from "@/server/db/schema";
+import { nextEntryUpdatedAt } from "@/server/db/entry-updated-at";
 import { HttpFetchError } from "@/server/http/fetch";
 import { getAppErrorCode } from "@/server/errors";
 import { sanitizeEntryHtmlAsync } from "@/server/html/sanitize";
@@ -140,7 +141,7 @@ export async function persistFullContentResult(
       .set({
         fullContentError: result.error ?? "Unknown error",
         fullContentFetchedAt: now,
-        updatedAt: sql`CASE WHEN ${entries.fullContentError} IS NULL AND ${entries.fullContentHash} IS NOT NULL THEN clock_timestamp() ELSE ${entries.updatedAt} END`,
+        updatedAt: sql`CASE WHEN ${entries.fullContentError} IS NULL AND ${entries.fullContentHash} IS NOT NULL THEN ${nextEntryUpdatedAt} ELSE ${entries.updatedAt} END`,
       })
       .where(eq(entries.id, entryId));
     return null;
@@ -174,7 +175,7 @@ export async function persistFullContentResult(
     .update(entries)
     .set({
       ...fullContentUpdate,
-      updatedAt: sql`CASE WHEN ${entries.fullContentError} IS NULL AND ${entries.fullContentHash} IS NOT DISTINCT FROM ${fullContentHash} THEN ${entries.updatedAt} ELSE clock_timestamp() END`,
+      updatedAt: sql`CASE WHEN ${entries.fullContentError} IS NULL AND ${entries.fullContentHash} IS NOT DISTINCT FROM ${fullContentHash} THEN ${entries.updatedAt} ELSE ${nextEntryUpdatedAt} END`,
     })
     .where(eq(entries.id, entryId))
     .returning({ id: entries.id });

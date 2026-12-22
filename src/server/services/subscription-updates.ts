@@ -122,7 +122,7 @@ export async function updateSubscription(
     .update(subscriptions)
     .set({
       ...updateData,
-      updatedAt: sql`CASE WHEN ${meaningfulChange} THEN ${now} ELSE ${prev.updatedAt} END`,
+      updatedAt: sql`CASE WHEN ${meaningfulChange} THEN ${now} ELSE ${subscriptions.updatedAt} END`,
     })
     .from(prev)
     .where(

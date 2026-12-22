@@ -4,13 +4,15 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { Temporal } from "temporal-polyfill";
 import { db } from "../../src/server/db";
 import { entries, feeds } from "../../src/server/db/schema";
 import {
   persistFullContentResult,
   type FetchFullContentResult,
 } from "../../src/server/services/full-content";
+import { parseTimestamptz } from "../../src/server/db/temporal";
 import { createTestEntry, createTestFeed } from "./helpers";
 
 const created = new Date("2026-01-01T00:00:00Z");
@@ -22,9 +24,9 @@ async function cleanup(): Promise<void> {
   await db.delete(feeds);
 }
 
-async function updatedAt(entryId: string): Promise<Date> {
+async function updatedAt(entryId: string): Promise<Temporal.Instant> {
   const [row] = await db
-    .select({ updatedAt: entries.updatedAt })
+    .select({ updatedAt: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) })
     .from(entries)
     .where(eq(entries.id, entryId));
   return row.updatedAt;
@@ -35,8 +37,9 @@ async function bumps(entryId: string, write: () => Promise<unknown>): Promise<bo
   const before = await updatedAt(entryId);
   await write();
   const after = await updatedAt(entryId);
-  expect(after.getTime()).toBeGreaterThanOrEqual(before.getTime());
-  return after.getTime() !== before.getTime();
+  const order = Temporal.Instant.compare(after, before);
+  expect(order).toBeGreaterThanOrEqual(0);
+  return order > 0;
 }
 
 describe("persistFullContentResult updated_at (#1850)", () => {

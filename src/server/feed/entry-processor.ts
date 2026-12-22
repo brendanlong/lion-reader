@@ -25,6 +25,7 @@ import {
 } from "@/server/services/subscription-entries";
 import { logger } from "@/lib/logger";
 import { retryDeadlocks } from "../db/errors";
+import { nextEntryUpdatedAt } from "@/server/db/entry-updated-at";
 
 /**
  * Result of processing a single entry.
@@ -382,7 +383,7 @@ export async function updateEntryContent(
     .update(entries)
     .set({
       ...entryContentColumns(parsedEntry, contentHash, feedUrl),
-      updatedAt: sql`clock_timestamp()`,
+      updatedAt: nextEntryUpdatedAt,
     })
     .where(eq(entries.id, entryId))
     .returning();

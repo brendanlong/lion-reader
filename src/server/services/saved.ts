@@ -13,6 +13,7 @@ import { eq, and, inArray, isNull, ne, notExists, sql, type SQL } from "drizzle-
 import { alias } from "drizzle-orm/pg-core";
 import { TRPCError } from "@trpc/server";
 import type { db as dbType } from "@/server/db";
+import { nextEntryUpdatedAt } from "@/server/db/entry-updated-at";
 import {
   entries,
   subscriptionEntries,
@@ -672,7 +673,7 @@ async function saveArticleContent(
       siteName: finalSiteName,
       imageUrl,
       contentHash,
-      updatedAt: sql`clock_timestamp()`,
+      updatedAt: nextEntryUpdatedAt,
       // A successful real save clears the placeholder mark (no-op when the
       // entry was already a real article). See #1256.
       isPlaceholder: false,

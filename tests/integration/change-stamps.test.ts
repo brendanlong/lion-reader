@@ -18,7 +18,9 @@ import {
 } from "../../src/server/db/schema";
 import { parseTimestamptz } from "../../src/server/db/temporal";
 import { markEntriesRead } from "../../src/server/services/entry-state";
+import { createCaller } from "../../src/server/trpc/root";
 import {
+  createAuthContext,
   createTestEntry,
   createTestFeed,
   createTestSubscription,
@@ -128,20 +130,23 @@ describe("database-clock change stamps (#2215)", () => {
     expect(await userEntryStamps(userId, entryId)).toEqual(before);
   });
 
-  it("moves a row's stamps forward even when its changed_at is ahead of the clock", async () => {
+  it("delivers a state change on a row whose changed_at is ahead of the clock", async () => {
     const { userId, entryId } = await setUp();
     // A content stamp from a clock that ran ahead, carried to the row.
     const ahead = "2099-01-01T00:00:00Z";
     await db.execute(
       sql`UPDATE user_entries SET changed_at = ${ahead}::timestamptz WHERE entry_id = ${entryId}::uuid`
     );
-    const before = await userEntryStamps(userId, entryId);
+    // A client's cursor sits on that stamp.
+    const caller = createCaller(await createAuthContext(userId));
+    const cursor = (await caller.sync.cursors()).entries!;
 
     await markEntriesRead(db, userId, [{ id: entryId }], true);
 
-    const after = await userEntryStamps(userId, entryId);
-    expect(isAfter(after.updatedAt, before.updatedAt)).toBe(true);
-    expect(isAfter(after.changedAt, before.changedAt)).toBe(true);
+    const { events } = await caller.sync.events({ cursors: { entries: cursor } });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "entry_state_changed", entryId, read: true })
+    );
   });
 
   it("advances updated_at on every change within one transaction", async () => {
