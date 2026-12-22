@@ -380,7 +380,10 @@ export async function updateEntryContent(
 ): Promise<Entry> {
   const [entry] = await db
     .update(entries)
-    .set({ ...entryContentColumns(parsedEntry, contentHash, feedUrl), updatedAt: new Date() })
+    .set({
+      ...entryContentColumns(parsedEntry, contentHash, feedUrl),
+      updatedAt: sql`clock_timestamp()`,
+    })
     .where(eq(entries.id, entryId))
     .returning();
 

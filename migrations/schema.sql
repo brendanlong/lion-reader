@@ -9,6 +9,10 @@
 
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
+CREATE EXTENSION IF NOT EXISTS pg_buffercache WITH SCHEMA public;
+
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;
+
 CREATE TYPE public.feed_type AS ENUM (
     'web',
     'email',
@@ -291,6 +295,19 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.stamp_updated_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.updated_at := clock_timestamp();
+  ELSIF NEW.updated_at IS DISTINCT FROM OLD.updated_at THEN
+    NEW.updated_at := GREATEST(clock_timestamp(), OLD.updated_at + interval '1 microsecond');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 CREATE FUNCTION public.subscription_entries_copy_state() RETURNS trigger
     LANGUAGE plpgsql
     AS $_$
@@ -461,10 +478,15 @@ CREATE FUNCTION public.user_entries_changed_at() RETURNS trigger
     AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    SELECT GREATEST(NEW.updated_at, e.updated_at) INTO NEW.changed_at
+    SELECT e.updated_at INTO NEW.changed_at
       FROM entries e
       WHERE e.id = NEW.entry_id
       FOR SHARE;
+    NEW.updated_at := clock_timestamp();
+    NEW.changed_at := GREATEST(NEW.updated_at, NEW.changed_at);
+  ELSIF NEW.updated_at IS DISTINCT FROM OLD.updated_at THEN
+    NEW.updated_at := GREATEST(clock_timestamp(), OLD.updated_at + interval '1 microsecond');
+    NEW.changed_at := GREATEST(NEW.updated_at, OLD.changed_at + interval '1 microsecond');
   ELSE
     NEW.changed_at := GREATEST(NEW.changed_at, NEW.updated_at);
   END IF;
@@ -1434,7 +1456,11 @@ CREATE CONSTRAINT TRIGGER subscriptions_recompute_lists_delete_trigger AFTER DEL
 
 CREATE TRIGGER subscriptions_recompute_lists_update_trigger AFTER UPDATE ON public.subscriptions REFERENCING OLD TABLE AS old_rows NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.subscriptions_recompute_lists();
 
+CREATE TRIGGER subscriptions_stamp_updated_at_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.subscriptions FOR EACH ROW EXECUTE FUNCTION public.stamp_updated_at();
+
 CREATE TRIGGER tags_drop_lists_trigger AFTER UPDATE OF deleted_at ON public.tags FOR EACH ROW WHEN (((old.deleted_at IS NULL) AND (new.deleted_at IS NOT NULL))) EXECUTE FUNCTION public.tags_drop_lists();
+
+CREATE TRIGGER tags_stamp_updated_at_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.tags FOR EACH ROW EXECUTE FUNCTION public.stamp_updated_at();
 
 CREATE TRIGGER user_entries_changed_at_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.user_entries FOR EACH ROW EXECUTE FUNCTION public.user_entries_changed_at();
 

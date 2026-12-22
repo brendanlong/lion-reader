@@ -190,7 +190,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
       const userUnreadSurvivor = await createTestUser({ emailPrefix: "unreadsurvivor" });
       const subUnreadSurvivor = await createTestSubscription(userUnreadSurvivor, feedId);
 
-      const stale = new Date("2026-08-01T00:00:00Z");
       await createTestUserEntries([
         {
           userId: userBoth,
@@ -212,7 +211,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
           read: true,
           starred: false,
           readChangedAt: t1,
-          updatedAt: stale,
         },
         {
           userId: userBothRead,
@@ -220,7 +218,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
           read: true,
           starred: false,
           readChangedAt: t4,
-          updatedAt: stale,
         },
         {
           userId: userUnreadSurvivor,
@@ -240,6 +237,7 @@ describe("migration 0109: merge scheme-twin entries", () => {
         },
       ]);
 
+      const bothReadBefore = (await stateOf(userBothRead, survivor))!.updatedAt;
       await runMerge();
 
       const remaining = await db.select().from(entries).where(eq(entries.ownerFeedId, feedId));
@@ -281,7 +279,7 @@ describe("migration 0109: merge scheme-twin entries", () => {
       const bothRead = (await stateOf(userBothRead, survivor))!;
       expect(bothRead.read).toBe(true);
       expect(bothRead.readChangedAt).toEqual(t4);
-      expect(bothRead.updatedAt).toEqual(stale);
+      expect(bothRead.updatedAt).toEqual(bothReadBefore);
 
       const unreadSurvivor = (await stateOf(userUnreadSurvivor, survivor))!;
       expect(unreadSurvivor.read).toBe(false);

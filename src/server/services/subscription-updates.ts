@@ -135,7 +135,7 @@ export async function updateSubscription(
         isUserManagedSubscription()
       )
     )
-    .returning({ changed: sql<boolean>`${meaningfulChange}` })
+    .returning({ changed: sql<boolean>`${meaningfulChange}`, updatedAt: subscriptions.updatedAt })
     .catch((err: unknown) => {
       // Only custom_title can collide: with another active collection's name.
       throw isUniqueViolation(err) ? errors.collectionNameTaken() : err;
@@ -147,7 +147,11 @@ export async function updateSubscription(
 
   const subscription = await getSubscription(db, userId, subscriptionId);
   if (updated.changed) {
-    publishUserEvent({ ...subscriptionUpdatedEvent(subscription), userId, updatedAt: now });
+    publishUserEvent({
+      ...subscriptionUpdatedEvent(subscription),
+      userId,
+      updatedAt: updated.updatedAt,
+    });
   }
   return subscription;
 }
@@ -269,18 +273,26 @@ async function changeSubscriptionTags(
       changed = deleted.length > 0 || inserted.length > 0;
     }
 
-    if (changed) {
-      // updated_at drives the subscription delta-sync cursor.
-      await tx
-        .update(subscriptions)
-        .set({ updatedAt: now })
-        .where(eq(subscriptions.id, subscriptionId));
-    }
-    return { changed, subscription: await getSubscription(tx, userId, subscriptionId) };
+    // updated_at drives the subscription delta-sync cursor.
+    const [stamped] = changed
+      ? await tx
+          .update(subscriptions)
+          .set({ updatedAt: now })
+          .where(eq(subscriptions.id, subscriptionId))
+          .returning({ updatedAt: subscriptions.updatedAt })
+      : [];
+    return {
+      updatedAt: stamped?.updatedAt,
+      subscription: await getSubscription(tx, userId, subscriptionId),
+    };
   });
 
-  if (after.changed) {
-    publishUserEvent({ ...subscriptionUpdatedEvent(after.subscription), userId, updatedAt: now });
+  if (after.updatedAt) {
+    publishUserEvent({
+      ...subscriptionUpdatedEvent(after.subscription),
+      userId,
+      updatedAt: after.updatedAt,
+    });
   }
   return after.subscription;
 }
@@ -368,7 +380,7 @@ export async function unsubscribe(
 
   // One transaction so a crash can't half-apply the unsubscribe (e.g. tags
   // removed but the subscription still active) (issue #952).
-  const formerTagIds = await db.transaction(async (tx) => {
+  const unsubscribed = await db.transaction(async (tx) => {
     await lockSubscriptionRow(tx, userId, subscriptionId, { members: true });
 
     // Re-checked under the lock: a concurrent unsubscribe may have finished
@@ -383,7 +395,11 @@ export async function unsubscribe(
           isNull(subscriptions.unsubscribedAt)
         )
       )
-      .returning({ id: subscriptions.id, type: subscriptions.type });
+      .returning({
+        id: subscriptions.id,
+        type: subscriptions.type,
+        updatedAt: subscriptions.updatedAt,
+      });
     if (softDeleted.length === 0) {
       return null;
     }
@@ -432,12 +448,16 @@ export async function unsubscribe(
       )
       .returning({ tagId: subscriptionTags.tagId });
 
-    return formerTagRows.map((r) => r.tagId);
+    return {
+      formerTagIds: formerTagRows.map((r) => r.tagId),
+      updatedAt: softDeleted[0].updatedAt,
+    };
   });
 
-  if (!formerTagIds) {
+  if (!unsubscribed) {
     return null;
   }
+  const { formerTagIds } = unsubscribed;
 
   // Computed after the soft-delete so they reflect the removal. The client sets
   // these directly (the sync.events catch-up path can't recompute the former
@@ -451,7 +471,7 @@ export async function unsubscribe(
     userId,
     feedId: existing.feedId,
     subscriptionId,
-    updatedAt: now,
+    updatedAt: unsubscribed.updatedAt,
     counts,
   });
 

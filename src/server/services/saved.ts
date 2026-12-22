@@ -672,7 +672,7 @@ async function saveArticleContent(
       siteName: finalSiteName,
       imageUrl,
       contentHash,
-      updatedAt: now,
+      updatedAt: sql`clock_timestamp()`,
       // A successful real save clears the placeholder mark (no-op when the
       // entry was already a real article). See #1256.
       isPlaceholder: false,
