@@ -172,3 +172,7 @@ playwright-report/
 
 # Database benchmark runs (the baseline is committed separately)
 /scripts/bench/results/
+
+# Tantivy search service (prototype)
+services/search/target/
+services/search/data/
