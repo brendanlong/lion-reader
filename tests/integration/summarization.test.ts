@@ -22,6 +22,7 @@ import { createCaller } from "../../src/server/trpc/root";
 import { getAppErrorCode } from "../../src/server/errors";
 import { DEFAULT_SUMMARIZATION_MODELS } from "../../src/lib/summarization/constants";
 import { PLAN_LIMITS } from "../../src/lib/plans";
+import { CURRENT_PROMPT_VERSION } from "../../src/server/services/summarization";
 import {
   createAuthContext,
   createTestEntry,
@@ -47,6 +48,8 @@ async function createVisibleEntry(
     unsubscribed?: boolean;
     saved?: boolean;
     fullContentHash?: string;
+    /** The subscription shows the fetched full content (needs `fullContentHash`). */
+    showsFullContent?: boolean;
     contentCleaned?: string;
   } = {}
 ): Promise<string> {
@@ -64,6 +67,7 @@ async function createVisibleEntry(
     });
     await createTestSubscription(userId, owner, {
       unsubscribedAt: options.unsubscribed ? now : null,
+      fetchFullContent: options.showsFullContent ?? false,
     });
   }
   const entryId = await createTestEntry(owner, {
@@ -76,6 +80,7 @@ async function createVisibleEntry(
       ? {
           fullContentHash: options.fullContentHash,
           fullContentCleaned: "<p>The full article body, fetched from the site.</p>",
+          fullContentFetchedAt: now,
         }
       : {}),
     fetchedAt: now,
@@ -268,48 +273,20 @@ describe("summarization.generate entry visibility", () => {
 });
 
 /**
- * `regenerate: true` is documented as "skip the cache and regenerate", and the
- * REST/OpenAPI and MCP surfaces can send it without `useFullContent` (the web
- * client always sends the flag). These lock in that the `useFullContent`-omitted
- * branch honours it too.
- *
- * Once the router gets past the cache, the stand-in provider refuses the
- * request, and reaching that error is itself the proof that the cached summary
- * was not served.
+ * `regenerate: true` skips the cache. Once the router gets past the cache, the
+ * stand-in provider refuses the request, and reaching that error is itself the
+ * proof that the cached summary was not served.
  */
 describe("summarization.generate regenerate bypasses the cache", () => {
-  async function createUser(): Promise<string> {
+  it("skips the cached summary when regenerate is true", async () => {
     const userId = await createTestUser({ emailPrefix: "summ" });
     createdUserIds.push(userId);
-    return userId;
-  }
-
-  it("skips the cached feed summary when regenerate is true", async () => {
-    const userId = await createUser();
-    const contentHash = `hash-${generateUuidv7()}`;
-    const entryId = await createVisibleEntry(userId, contentHash);
-    await createTestEntrySummary(userId, contentHash, "<p>Cached feed summary</p>", {
-      modelId: DEFAULT_SUMMARIZATION_MODELS.anthropic,
-    });
-
-    const caller = createCaller(await createAuthContext(userId));
-
-    await expectProviderFailure(caller.summarization.generate({ entryId, regenerate: true }));
-
-    // The failed regeneration leaves the stored summary for the next read.
-    const [row] = await db
-      .select()
-      .from(entrySummaries)
-      .where(eq(entrySummaries.userId, userId))
-      .limit(1);
-    expect(row.summaryText).toContain("Cached feed summary");
-  });
-
-  it("skips the cached full-content summary when regenerate is true", async () => {
-    const userId = await createUser();
     const contentHash = `hash-${generateUuidv7()}`;
     const fullContentHash = `full-hash-${generateUuidv7()}`;
-    const entryId = await createVisibleEntry(userId, contentHash, { fullContentHash });
+    const entryId = await createVisibleEntry(userId, contentHash, {
+      fullContentHash,
+      showsFullContent: true,
+    });
     await createTestEntrySummary(userId, fullContentHash, "<p>Cached full-content summary</p>", {
       modelId: DEFAULT_SUMMARIZATION_MODELS.anthropic,
     });
@@ -322,7 +299,66 @@ describe("summarization.generate regenerate bypasses the cache", () => {
     expect(cached.summary).toContain("Cached full-content summary");
 
     await expectProviderFailure(caller.summarization.generate({ entryId, regenerate: true }));
+
+    // The failed regeneration leaves the stored summary for the next read.
+    const [row] = await db
+      .select()
+      .from(entrySummaries)
+      .where(eq(entrySummaries.userId, userId))
+      .limit(1);
+    expect(row.summaryText).toContain("Cached full-content summary");
   });
+});
+
+/**
+ * One rule for every caller (#2514): pick the content (the caller's choice, or
+ * without one whichever the entry view shows), and serve its stored summary
+ * unless an older built-in prompt made it. The web always sends
+ * `useFullContent`; the native app never does.
+ */
+describe("summarization.generate replaces a summary from an older prompt version", () => {
+  afterEach(() => {
+    providerAnswer = PROVIDER_REFUSAL;
+  });
+
+  it.each([
+    { useFullContent: undefined, fullContent: "none", summarizes: "feed" },
+    // Fetched for another subscriber: the columns are on the shared entry row.
+    { useFullContent: undefined, fullContent: "fetched", summarizes: "feed" },
+    { useFullContent: undefined, fullContent: "shown", summarizes: "full" },
+    { useFullContent: false, fullContent: "shown", summarizes: "feed" },
+    { useFullContent: true, fullContent: "fetched", summarizes: "full" },
+  ] as const)(
+    "useFullContent $useFullContent, full content $fullContent",
+    async ({ useFullContent, fullContent, summarizes }) => {
+      providerAnswer = { status: 200, type: "", message: "Fresh summary" };
+      const userId = await createTestUser({ emailPrefix: "summ" });
+      createdUserIds.push(userId);
+      const contentHash = `hash-${generateUuidv7()}`;
+      const fullContentHash = `full-hash-${generateUuidv7()}`;
+      const entryId = await createVisibleEntry(userId, contentHash, {
+        ...(fullContent === "none" ? {} : { fullContentHash }),
+        showsFullContent: fullContent === "shown",
+      });
+      const summarizedHash = summarizes === "full" ? fullContentHash : contentHash;
+      await createTestEntrySummary(userId, summarizedHash, "<p>Old summary</p>", {
+        modelId: DEFAULT_SUMMARIZATION_MODELS.anthropic,
+        promptVersion: CURRENT_PROMPT_VERSION - 1,
+      });
+
+      const caller = createCaller(await createAuthContext(userId));
+      const result = await caller.summarization.generate({ entryId, useFullContent });
+
+      expect(result.cached).toBe(false);
+      expect(result.summary).toContain("Fresh summary");
+      const rows = await db.select().from(entrySummaries).where(eq(entrySummaries.userId, userId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        contentHash: summarizedHash,
+        promptVersion: CURRENT_PROMPT_VERSION,
+      });
+    }
+  );
 });
 
 /**

@@ -363,7 +363,10 @@ export async function createTestEntrySummary(
   userId: string,
   contentHash: string,
   summaryText: string,
-  { modelId = "claude-test" }: { modelId?: string } = {}
+  {
+    modelId = "claude-test",
+    promptVersion = CURRENT_PROMPT_VERSION,
+  }: { modelId?: string; promptVersion?: number } = {}
 ): Promise<void> {
   await db.insert(entrySummaries).values({
     id: generateUuidv7(),
@@ -371,7 +374,7 @@ export async function createTestEntrySummary(
     contentHash,
     summaryText,
     modelId,
-    promptVersion: CURRENT_PROMPT_VERSION,
+    promptVersion,
     generatedAt: new Date(),
   });
 }
