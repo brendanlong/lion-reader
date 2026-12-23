@@ -12,8 +12,7 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, type DbOrTx } from "../db";
 import { feeds, type Feed } from "../db/schema";
-import { STALE_JOB_THRESHOLD_MS } from "../jobs/queue";
-import { calculateNextFetch } from "./scheduling";
+import { calculateExceptionRetryDelayMs, STALE_JOB_THRESHOLD_MS } from "../jobs/queue";
 
 /**
  * Claims the earliest-due feed: due, not claimed within
@@ -83,15 +82,15 @@ export async function finishFeedFetch(claimed: Feed, outcome: FeedFetchOutcome):
 }
 
 /**
- * Records a claimed fetch that threw (a deadlock, a processing bug) like any
- * failed fetch, so the feed backs off on its own failure streak and shows as
- * failing.
+ * Records a claimed fetch that threw (a deadlock, a processing bug) as a failure
+ * of the feed, so it shows as failing. It retries on the worker's exception
+ * backoff, which starts at a minute because a throw is often transient, but
+ * counted by the feed's own failure streak.
  */
 export async function finishThrownFeedFetch(claimed: Feed, error: string): Promise<void> {
-  const { nextFetchAt } = calculateNextFetch({
-    consecutiveFailures: claimed.consecutiveFailures + 1,
-    websubActive: claimed.websubActive,
-  });
+  const nextFetchAt = new Date(
+    Date.now() + calculateExceptionRetryDelayMs(claimed.consecutiveFailures)
+  );
   await finishFeedFetch(claimed, { success: false, nextFetchAt, error });
 }
 
