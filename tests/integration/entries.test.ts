@@ -5,9 +5,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { eq, and, inArray } from "drizzle-orm";
-import { Temporal } from "temporal-polyfill";
+import { eq, and, sql } from "drizzle-orm";
 import { db } from "../../src/server/db";
+import { databaseNow } from "../../src/server/db/temporal";
 import {
   users,
   feeds,
@@ -85,8 +85,6 @@ async function createTestEntry(
     publishedAt: options.publishedAt ?? now,
     lastSeenAt: now,
     isSpam: options.isSpam ?? false,
-    createdAt: now,
-    updatedAt: now,
   });
 }
 
@@ -333,8 +331,6 @@ describe("Entries", () => {
       const feedId = await createTestFeed("https://example.com/feed.xml");
       await createTestSubscription(userId, feedId);
 
-      // Three entries, all "modified" long ago (both entry.updated_at and
-      // user_entries.updated_at pinned to the same old time).
       const stateChangedId = await createTestEntry(feedId, { title: "State" });
       const contentChangedId = await createTestEntry(feedId, { title: "Content" });
       const untouchedId = await createTestEntry(feedId, { title: "Untouched" });
@@ -342,18 +338,16 @@ describe("Entries", () => {
         await createUserEntry(userId, id);
       }
 
-      const past = new Date("2026-01-01T00:00:00Z");
-      const allIds = [stateChangedId, contentChangedId, untouchedId];
-      await db.update(entries).set({ updatedAt: past }).where(inArray(entries.id, allIds));
-      // changed_at only moves forward by itself, so it's backdated explicitly.
-      await db
-        .update(userEntries)
-        .set({ updatedAt: past, changedAt: Temporal.Instant.from(past.toISOString()) })
-        .where(and(eq(userEntries.userId, userId), inArray(userEntries.entryId, allIds)));
+      const [{ entryUpdatedAt }] = await db
+        .select({ entryUpdatedAt: entries.updatedAt })
+        .from(entries)
+        .where(eq(entries.id, stateChangedId));
 
-      // Client's last sync happened after `past`; nothing has changed since, so a
-      // delta sync returns nothing.
-      const checkpoint = new Date("2026-01-02T00:00:00Z");
+      // Client's last sync happened after they were written (the database
+      // stamps changes, so the checkpoint comes from its clock); nothing has
+      // changed since, so a delta sync returns nothing.
+      const checkpoint = new Date((await databaseNow(db)).epochMilliseconds + 1);
+      await new Promise((resolve) => setTimeout(resolve, 2));
       const before = await listEntries(db, { userId, updatedAfter: checkpoint, showSpam: false });
       expect(before.items).toHaveLength(0);
 
@@ -363,7 +357,7 @@ describe("Entries", () => {
       await markEntriesRead(db, userId, [{ id: stateChangedId }], true);
       await db
         .update(entries)
-        .set({ updatedAt: new Date() })
+        .set({ updatedAt: sql`clock_timestamp()` })
         .where(eq(entries.id, contentChangedId));
 
       const after = await listEntries(db, { userId, updatedAfter: checkpoint, showSpam: false });
@@ -376,8 +370,8 @@ describe("Entries", () => {
       // A state change moves updatedAt but not the entry's own timestamp, which
       // clients judge metadata freshness by (#1759).
       const stateChanged = after.items.find((e) => e.id === stateChangedId);
-      expect(stateChanged?.entryUpdatedAt).toEqual(past);
-      expect(stateChanged?.updatedAt.getTime()).toBeGreaterThan(past.getTime());
+      expect(stateChanged?.entryUpdatedAt).toEqual(entryUpdatedAt);
+      expect(stateChanged?.updatedAt.getTime()).toBeGreaterThan(entryUpdatedAt.getTime());
     });
   });
 

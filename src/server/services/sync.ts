@@ -357,7 +357,7 @@ async function collectSubscriptionEvents(db: Database, userId: string, cursor: s
   const subscriptionResults = await db
     .select({
       id: subscriptions.id,
-      subscribedAt: subscriptions.subscribedAt,
+      subscribedAt: sql`${subscriptions.subscribedAt}`.mapWith(parseTimestamptz),
       unsubscribedAt: subscriptions.unsubscribedAt,
       updatedAtInstant: sql`${subscriptions.updatedAt}`.mapWith(parseTimestamptz),
     })
@@ -383,7 +383,7 @@ async function collectSubscriptionEvents(db: Database, userId: string, cursor: s
     ).map((row) => [row.id, row])
   );
 
-  const cursorDate = new Date(cursor);
+  const cursorInstant = Temporal.Instant.from(cursor);
   const events = subscriptionResults.flatMap(
     ({ id, subscribedAt, unsubscribedAt, updatedAtInstant }): TimedEvent[] => {
       const stamps = {
@@ -399,7 +399,7 @@ async function collectSubscriptionEvents(db: Database, userId: string, cursor: s
       const row = activeRows.get(id);
       if (!row) return [];
       // Subscribed after the cursor: new. Otherwise its properties changed.
-      return subscribedAt > cursorDate
+      return Temporal.Instant.compare(subscribedAt, cursorInstant) > 0
         ? [{ ...subscriptionCreatedEvent(row), ...stamps }]
         : [{ ...subscriptionUpdatedEvent(row), ...stamps }];
     }
@@ -414,7 +414,7 @@ async function collectTagEvents(db: Database, userId: string, cursor: string) {
       id: tags.id,
       name: tags.name,
       color: tags.color,
-      createdAt: tags.createdAt,
+      createdAt: sql`${tags.createdAt}`.mapWith(parseTimestamptz),
       deletedAt: tags.deletedAt,
       updatedAtInstant: sql`${tags.updatedAt}`.mapWith(parseTimestamptz),
     })
@@ -422,9 +422,9 @@ async function collectTagEvents(db: Database, userId: string, cursor: string) {
     .where(and(eq(tags.userId, userId), sql`${tags.updatedAt} > ${cursor}::timestamptz`))
     .orderBy(tags.updatedAt);
 
-  // The query keeps the string cursor for µs precision (#680); telling created
-  // from updated only needs a Date.
-  const cursorDate = new Date(cursor);
+  // Microsecond precision on both sides (#680): a Date would call a tag created
+  // in the cursor's millisecond, after it, updated.
+  const cursorInstant = Temporal.Instant.from(cursor);
   const events = tagResults.map((row): TimedEvent => {
     const stamps = {
       timestamp: row.updatedAtInstant.toString(),
@@ -433,7 +433,8 @@ async function collectTagEvents(db: Database, userId: string, cursor: string) {
     };
     if (row.deletedAt !== null) return { type: "tag_deleted", tagId: row.id, ...stamps };
     return {
-      type: row.createdAt > cursorDate ? "tag_created" : "tag_updated",
+      type:
+        Temporal.Instant.compare(row.createdAt, cursorInstant) > 0 ? "tag_created" : "tag_updated",
       tag: toSyncTag(row),
       ...stamps,
     };

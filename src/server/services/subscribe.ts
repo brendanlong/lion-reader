@@ -5,7 +5,8 @@
  * `src/server/CLAUDE.md`).
  */
 
-import { eq, and, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { eq, and, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { parseTimestamptz } from "@/server/db/temporal";
 import type { db as dbType, DbOrTx } from "@/server/db";
 import { feeds, subscriptions, subscriptionTags, type Feed } from "@/server/db/schema";
 import { generateUuidv7 } from "@/lib/uuidv7";
@@ -194,10 +195,9 @@ export async function createSubscription(
 
   // The row is read inside the transaction, so a concurrent unsubscribe can't
   // make a subscribe that went through report "not found".
-  interface TxResult {
-    kind: "alreadyActive" | "created";
-    subscription: Subscription;
-  }
+  type TxResult =
+    | { kind: "alreadyActive"; subscription: Subscription }
+    | { kind: "created"; subscription: Subscription; updatedAt: Date };
 
   const txResult: TxResult = await db.transaction(async (tx) => {
     const selectActiveSubscription = () =>
@@ -242,7 +242,7 @@ export async function createSubscription(
     const newSubscriptionId = generateUuidv7();
     const subscribedAt = new Date();
 
-    const upsertResult = await tx.execute<{ id: string }>(sql`
+    const upsertResult = await tx.execute<{ id: string; updated_at: string }>(sql`
       INSERT INTO subscriptions (id, user_id, feed_id, type, subscribed_at, created_at, updated_at, fetch_full_content)
       VALUES (${newSubscriptionId}, ${userId}, ${feedId}, 'web', ${subscribedAt}, ${subscribedAt}, ${subscribedAt}, ${defaultFullContent})
       ON CONFLICT (user_id, feed_id) DO UPDATE SET
@@ -250,7 +250,7 @@ export async function createSubscription(
         subscribed_at = ${subscribedAt},
         updated_at = ${subscribedAt}
       WHERE subscriptions.unsubscribed_at IS NOT NULL
-      RETURNING id
+      RETURNING id, updated_at
     `);
 
     if (upsertResult.rows.length === 0) {
@@ -266,7 +266,7 @@ export async function createSubscription(
       };
     }
 
-    const subscriptionId = upsertResult.rows[0].id;
+    const { id: subscriptionId, updated_at: updatedAt } = upsertResult.rows[0];
 
     // 5. Populate user_entries (skipped for a stale feed; see
     //    CreateSubscriptionOptions).
@@ -274,7 +274,11 @@ export async function createSubscription(
       await populateInitialUserEntries(tx, userId, subscriptionId, feedId);
     }
 
-    return { kind: "created", subscription: await getSubscription(tx, userId, subscriptionId) };
+    return {
+      kind: "created",
+      subscription: await getSubscription(tx, userId, subscriptionId),
+      updatedAt: new Date(parseTimestamptz(updatedAt).epochMilliseconds),
+    };
   });
 
   const { subscription } = txResult;
@@ -298,7 +302,7 @@ export async function createSubscription(
     ...subscriptionCreatedEvent(subscription),
     userId,
     feedId,
-    updatedAt: subscription.subscribedAt,
+    updatedAt: txResult.updatedAt,
     counts,
   });
 
@@ -494,8 +498,19 @@ export async function mergeSubscriptionIntoFeed(
       .update(subscriptions)
       .set({ unsubscribedAt: now, updatedAt: now })
       .where(eq(subscriptions.id, oldSubscriptionId));
+    // The database stamped both rows; the events carry those stamps.
+    const stamps = new Map(
+      (
+        await tx
+          .select({ id: subscriptions.id, updatedAt: subscriptions.updatedAt })
+          .from(subscriptions)
+          .where(inArray(subscriptions.id, [oldSubscriptionId, survivor.id]))
+      ).map(({ id, updatedAt }) => [id, updatedAt])
+    );
 
     return {
+      oldUpdatedAt: stamps.get(oldSubscriptionId)!,
+      survivorUpdatedAt: stamps.get(survivor.id)!,
       oldFeedId: old.feedId,
       formerTagIds: [
         movedTags.map(({ tagId }) => tagId),
@@ -528,7 +543,7 @@ export async function mergeSubscriptionIntoFeed(
     userId,
     feedId: oldFeedId,
     subscriptionId: oldSubscriptionId,
-    updatedAt: now,
+    updatedAt: merged.oldUpdatedAt,
     counts,
   });
   if (!survivorWasActive) {
@@ -536,14 +551,14 @@ export async function mergeSubscriptionIntoFeed(
       ...subscriptionCreatedEvent(survivor),
       userId,
       feedId: newFeed.id,
-      updatedAt: now,
+      updatedAt: merged.survivorUpdatedAt,
       counts,
     });
   } else if (merged.survivorTagsChanged) {
     publishUserEvent({
       ...subscriptionUpdatedEvent(survivor),
       userId,
-      updatedAt: now,
+      updatedAt: merged.survivorUpdatedAt,
     });
   }
 

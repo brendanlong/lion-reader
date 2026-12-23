@@ -1387,6 +1387,34 @@
       "when": 1794700800000,
       "tag": "0198_oauth_token_grants_last_used",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1794700801000,
+      "tag": "0199_database_clock_change_stamps",
+      "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1794700802000,
+      "tag": "0200_subscriptions_database_clock_stamps",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1794700803000,
+      "tag": "0201_tags_database_clock_stamps",
+      "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1794700804000,
+      "tag": "0202_entries_database_clock_stamps",
+      "breakpoints": true
     }
   ]
 }
