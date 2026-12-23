@@ -69,9 +69,6 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 # =============================================================================
 # The Alpine version decides which rustc production compiles with, so it only
 # moves when someone edits it; rust-toolchain.toml says why CI has to match.
-# Its own stage so CI can run the check below with `docker build --target
-# rust-base .` in seconds — otherwise the bump that breaks the pin passes CI
-# and fails the deploy build.
 FROM node:26.15.1-alpine3.24 AS rust-base
 
 WORKDIR /app
