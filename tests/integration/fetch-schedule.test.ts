@@ -12,11 +12,18 @@ import {
   finishThrownFeedFetch,
   requestFeedRefresh,
   scheduleFeedFetchBy,
+  scheduleFeedForSubscriber,
   unscheduleUnsubscribedFeed,
 } from "../../src/server/feed/fetch-schedule";
 import { STALE_JOB_THRESHOLD_MS } from "../../src/server/jobs/queue";
 import { createSubscription } from "../../src/server/services/subscribe";
-import { createTestFeed, createTestSubscription, createTestUser } from "./helpers";
+import {
+  createTestFeed,
+  createTestSubscription,
+  createTestUser,
+  holdTransaction,
+  waitForLockWaiter,
+} from "./helpers";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -200,19 +207,28 @@ describe("unscheduling feeds nobody subscribes to", () => {
     expect((await readFeed(feedId)).nextFetchAt).not.toBeNull();
   });
 
-  it("never leaves a feed unscheduled under a subscribe racing the unschedule", async () => {
-    for (let i = 0; i < 10; i++) {
-      const feedId = await createTestFeed({ nextFetchAt: new Date() });
-      const { url } = await readFeed(feedId);
-      const userId = await createTestUser();
+  it("doesn't unschedule a feed under a reactivation that hasn't committed yet", async () => {
+    // A reactivated subscription row isn't an insert, so no foreign-key check
+    // locks the feed: only scheduleFeedForSubscriber's lock makes the
+    // unschedule wait to see it.
+    const feedId = await createTestFeed({ nextFetchAt: new Date() });
+    const subscriptionId = await createTestSubscription(await createTestUser(), feedId, {
+      unsubscribedAt: new Date(),
+    });
 
-      await Promise.all([
-        unscheduleUnsubscribedFeed(feedId),
-        createSubscription(db, userId, { url: url! }),
-      ]);
+    const reactivation = await holdTransaction(async (tx) => {
+      await tx
+        .update(subscriptions)
+        .set({ unsubscribedAt: null })
+        .where(eq(subscriptions.id, subscriptionId));
+      await scheduleFeedForSubscriber(tx, feedId);
+    });
+    const unschedule = unscheduleUnsubscribedFeed(feedId);
+    await waitForLockWaiter('%from "feeds"%for update%');
+    await reactivation.commit();
 
-      expect((await readFeed(feedId)).nextFetchAt).not.toBeNull();
-    }
+    expect(await unschedule).toBe(false);
+    expect((await readFeed(feedId)).nextFetchAt).not.toBeNull();
   });
 });
 

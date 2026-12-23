@@ -1,7 +1,6 @@
 /**
  * The feed-fetch pipeline, which the worker runs on each feed it claims
- * (`claimDueFeed`). Feed fetches aren't jobs: a feed's row is its own schedule
- * (`feed/fetch-schedule.ts`).
+ * (`claimDueFeed`).
  *
  * Fetches a feed, applies the fetch result (parse + entry processing, backoff on
  * error, permanent-redirect tracking/migration) and reports the next fetch time.

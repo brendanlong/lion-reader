@@ -1193,8 +1193,6 @@ export const jobs = pgTable(
     // Index for polling: claim queries filter on type + next_run_at <= now
     // and order by next_run_at (restored by migration 0074)
     index("idx_jobs_polling").on(table.type, table.nextRunAt),
-    // Unused since feeds became their own schedule (#2510); dropped with the
-    // leftover fetch_feed rows in the following release.
     uniqueIndex("idx_jobs_feed_id")
       .on(sql`(${table.payload}->>'feedId')`)
       .where(sql`type = 'fetch_feed'`),
