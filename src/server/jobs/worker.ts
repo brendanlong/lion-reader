@@ -436,7 +436,8 @@ export function createWorker(config: WorkerConfig = {}): Worker {
         extra: {
           jobId: work.id,
           consecutiveFailures: work.consecutiveFailures,
-          ...(work.kind === "job" ? { payload: work.job.payload } : { feedUrl: work.feed.url }),
+          // Not a feed's URL: a private feed's carries its secret.
+          ...(work.kind === "job" ? { payload: work.job.payload } : {}),
         },
       });
     },

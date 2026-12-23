@@ -1,6 +1,6 @@
 # Background Jobs (`src/server/jobs/`)
 
-This file governs the Postgres-based background job queue, its handlers, and the worker, which also runs feed fetches. Feed fetches aren't jobs: a feed's row is its own schedule (`src/server/feed/fetch-schedule.ts`). See the pipeline diagram `docs/diagrams/feed-fetcher.d2` when working on feed fetches, and `src/server/feed/CLAUDE.md` for the fetching/WebSub rules they enforce.
+This file governs the Postgres-based background job queue, its handlers, and the worker, which also runs feed fetches (`src/server/feed/CLAUDE.md`). See the pipeline diagram `docs/diagrams/feed-fetcher.d2` when working on feed fetches.
 
 ## Handler layout
 
