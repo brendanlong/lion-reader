@@ -138,8 +138,10 @@ describe("app token authentication", () => {
   // validation, so nothing is fetched) means the request got past the scope gate.
   it("accepts the app's token on previewing and subscribing to a feed", async () => {
     const token = await appToken(await createUser());
-    expect((await rest(token, "GET", "/feeds/preview?url=not-a-url")).status).toBe(400);
-    expect((await rest(token, "POST", "/subscriptions", { url: "not-a-url" })).status).toBe(400);
+    expect((await rest(token, "GET", "/feeds/preview?url=mailto:not-a-url")).status).toBe(400);
+    expect((await rest(token, "POST", "/subscriptions", { url: "mailto:not-a-url" })).status).toBe(
+      400
+    );
   });
 
   it("rejects the app's token on session-only endpoints", async () => {
