@@ -1,8 +1,15 @@
-import { describe, it, expect } from "vitest";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import * as Sentry from "@sentry/nextjs";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { TRPCError } from "@trpc/server";
 import { errors } from "../../src/server/errors";
 import { toMcpError } from "../../src/server/mcp/tools";
+import { toolCallError } from "../../src/server/mcp/server";
+
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/nextjs")>()),
+  captureException: vi.fn(),
+}));
 
 describe("toMcpError", () => {
   it("forwards app errors' messages and codes for non-client tRPC codes (#1834)", () => {
@@ -56,5 +63,31 @@ describe("toMcpError", () => {
     );
     expect(mapped).toMatchObject({ code: ErrorCode.InternalError, data: undefined });
     expect((mapped as Error).message).not.toContain("secret detail");
+  });
+});
+
+describe("toolCallError Sentry reporting (#2515)", () => {
+  beforeEach(() => {
+    vi.mocked(Sentry.captureException).mockClear();
+  });
+
+  it("reports an unexpected failure once, naming the tool but not its arguments", () => {
+    const mapped = toolCallError(new Error("db exploded: secret detail"), "get_entry", "user-1");
+
+    expect(mapped).toMatchObject({ code: ErrorCode.InternalError });
+    expect(mapped.message).not.toContain("secret detail");
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, context] = vi.mocked(Sentry.captureException).mock.calls[0];
+    expect((reported as TRPCError).message).toBe("db exploded: secret detail");
+    expect(context).toEqual({ tags: { mcpTool: "get_entry" }, extra: { userId: "user-1" } });
+  });
+
+  it.each([
+    ["a not-found", errors.entryNotFound()],
+    ["invalid arguments", new McpError(ErrorCode.InvalidParams, "Invalid arguments")],
+  ])("doesn't report %s", (_, error) => {
+    toolCallError(error, "get_entry", "user-1");
+
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 });

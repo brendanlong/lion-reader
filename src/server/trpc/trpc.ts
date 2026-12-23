@@ -20,13 +20,12 @@ import {
   type RateLimitType,
 } from "@/server/rate-limit";
 import { signupConfig } from "@/server/config/env";
-import { errors, getAppErrorCode, isClientError, wasReported } from "@/server/errors";
+import { errors, getAppErrorCode, reportUnexpectedError } from "@/server/errors";
 import { hasAdminCredential } from "@/server/auth/admin-session";
 import { isSignupConfirmed } from "@/server/auth/confirmation";
 import { READER_SCOPES } from "@/server/auth/api-token";
 import { logger } from "@/lib/logger";
 import { trackTrpcProcedure } from "@/server/metrics/metrics";
-import * as Sentry from "@sentry/nextjs";
 
 /**
  * Initialize tRPC with our context type and superjson transformer.
@@ -76,11 +75,9 @@ const timingMiddleware = t.middleware(async ({ path, type, next, ctx }) => {
   trackTrpcProcedure(path, type, result.ok, duration);
 
   if (!result.ok) {
-    reportUnexpectedError(result.error, {
-      path,
-      type,
-      durationMs: duration,
-      userId: ctx.session?.user?.id,
+    reportUnexpectedError(result.error, "tRPC request failed", {
+      tags: { trpcPath: path, trpcType: type },
+      extra: { durationMs: duration, userId: ctx.session?.user?.id },
     });
   } else if (duration > 1000) {
     logger.warn("Slow tRPC request", {
@@ -93,21 +90,6 @@ const timingMiddleware = t.middleware(async ({ path, type, next, ctx }) => {
 
   return result;
 });
-
-/**
- * Logs and reports a failed procedure to Sentry, unless it's a client error
- * (see isClientError) or one its thrower already reported (see markReported).
- */
-function reportUnexpectedError(
-  error: TRPCError,
-  details: { path: string; type: string; durationMs: number; userId: string | undefined }
-): void {
-  if (isClientError(error) || wasReported(error)) return;
-
-  const { path, type, ...extra } = details;
-  logger.error("tRPC request failed", { ...details, error: error.message });
-  Sentry.captureException(error, { tags: { trpcPath: path, trpcType: type }, extra });
-}
 
 /**
  * Public procedure - no authentication required.
