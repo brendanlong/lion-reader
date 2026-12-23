@@ -52,6 +52,13 @@ describe("plainTextToHtml", () => {
     );
   });
 
+  it("ends a URL at the brackets or quotes around it (#2507)", () => {
+    expect(plainTextToHtml('Read <https://example.com/post> or "https://example.com/b"')).toBe(
+      '<p>Read &lt;<a href="https://example.com/post">https://example.com/post</a>&gt; or ' +
+        '&quot;<a href="https://example.com/b">https://example.com/b</a>&quot;</p>'
+    );
+  });
+
   it("keeps escaped query separators in linked URLs", () => {
     expect(plainTextToHtml("https://example.com/x?a=1&b=2")).toBe(
       '<p><a href="https://example.com/x?a=1&amp;b=2">https://example.com/x?a=1&amp;b=2</a></p>'
