@@ -23,6 +23,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["tests/unit/**/*.test.{ts,tsx}"],
+          setupFiles: ["./tests/unit/no-redis-setup.ts"],
           exclude: ["tests/unit/**/*.timing.test.{ts,tsx}"],
           sequence: { groupOrder: 0 },
         },
@@ -34,6 +35,7 @@ export default defineConfig({
           // files compete for the CPU, so they run alone, after the rest.
           name: "unit-timing",
           include: ["tests/unit/**/*.timing.test.{ts,tsx}"],
+          setupFiles: ["./tests/unit/no-redis-setup.ts"],
           fileParallelism: false,
           sequence: { groupOrder: 1 },
         },
