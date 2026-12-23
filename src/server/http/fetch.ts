@@ -239,7 +239,7 @@ export const ACCEPT_ENCODING = "zstd, gzip, deflate, br";
 /**
  * Default timeout for feed fetch requests (10 seconds).
  */
-export const FEED_FETCH_TIMEOUT_MS = 10000;
+const FEED_FETCH_TIMEOUT_MS = 10000;
 
 /**
  * Wall-clock deadline for reading an inbound request body (30 seconds).
@@ -301,9 +301,13 @@ const HTML_ACCEPT_HEADER = "text/html,application/xhtml+xml,application/xml;q=0.
  *
  * @param url - The URL to fetch
  * @returns The response with text content, content type, and final URL
- * @throws TRPCError on fetch failure
+ * @throws upstreamRateLimited on a 429, so callers stop asking that site;
+ *   other TRPCErrors on any other failure
  */
-export async function fetchUrl(url: string): Promise<FetchUrlResult> {
+export async function fetchUrl(
+  url: string,
+  timeoutMs: number = FEED_FETCH_TIMEOUT_MS
+): Promise<FetchUrlResult> {
   const maxSizeBytes = usageLimitsConfig.maxFeedSizeBytes;
 
   try {
@@ -312,10 +316,13 @@ export async function fetchUrl(url: string): Promise<FetchUrlResult> {
         Accept: FEED_ACCEPT_HEADER,
         "Accept-Encoding": ACCEPT_ENCODING,
       },
-      signal: AbortSignal.timeout(FEED_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       redirect: "follow",
     });
 
+    if (response.status === 429) {
+      throw errors.upstreamRateLimited(url);
+    }
     if (!response.ok) {
       throw errors.feedFetchError(url, `HTTP ${response.status}`);
     }
