@@ -139,7 +139,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
         contentOriginal: "v1",
         contentHash: "hash-v1",
         publishedAt: survivorPublishedAt,
-        updatedAt: t1,
         lastSeenAt: t1,
       });
       // UUIDv7 ids only order across milliseconds.
@@ -150,9 +149,12 @@ describe("migration 0109: merge scheme-twin entries", () => {
         contentHash: "hash-v2",
         publishedAt: null,
         fetchedAt: t2,
-        updatedAt: t2,
         lastSeenAt: t3,
       });
+      const [{ loserUpdatedAt }] = await db
+        .select({ loserUpdatedAt: entries.updatedAt })
+        .from(entries)
+        .where(eq(entries.id, loser));
       // A second group on the same feed.
       const survivor2 = await createTestEntry(feedId, { guid: "http://example.com/?p=3" });
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -246,7 +248,8 @@ describe("migration 0109: merge scheme-twin entries", () => {
       expect(merged.guid).toBe("http://example.com/?p=1");
       expect(merged.contentOriginal).toBe("v2 (edited)");
       expect(merged.contentHash).toBe("hash-v2");
-      expect(merged.updatedAt).toEqual(t2);
+      // Taking the twin's newer content is a change, stamped by the database.
+      expect(merged.updatedAt.getTime()).toBeGreaterThan(loserUpdatedAt.getTime());
       expect(merged.lastSeenAt).toEqual(t3);
       expect(merged.publishedAt).toEqual(survivorPublishedAt);
       expect(await db.select().from(entries).where(eq(entries.id, otherFeedEntry))).toHaveLength(1);

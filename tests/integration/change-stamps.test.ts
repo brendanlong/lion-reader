@@ -1,7 +1,7 @@
 /**
  * The database stamps updated_at on the tables delta sync reads, and
  * user_entries.changed_at, from its own clock after the row lock is held
- * (migrations 0199–0201, #2215).
+ * (migrations 0199–0202, #2215).
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
@@ -17,6 +17,7 @@ import {
   users,
 } from "../../src/server/db/schema";
 import { parseTimestamptz } from "../../src/server/db/temporal";
+import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { markEntriesRead } from "../../src/server/services/entry-state";
 import { createCaller } from "../../src/server/trpc/root";
 import {
@@ -95,6 +96,55 @@ describe("database-clock change stamps (#2215)", () => {
     const { updatedAt, changedAt } = await userEntryStamps(userId, entryId);
     expect(isAfter(updatedAt, releasedAt)).toBe(true);
     expect(changedAt.equals(updatedAt)).toBe(true);
+  });
+
+  it("stamps the creation times sync reads as new, on insert and on resubscribe", async () => {
+    const userId = await createTestUser();
+    const feedId = await createTestFeed();
+    const before = Temporal.Now.instant();
+    const epoch = new Date(0);
+
+    const [entry] = await db
+      .insert(entries)
+      .values({
+        id: generateUuidv7(),
+        ownerFeedId: feedId,
+        type: "web",
+        guid: "stamped",
+        contentHash: "hash",
+        fetchedAt: epoch,
+        lastSeenAt: epoch,
+        createdAt: epoch,
+        updatedAt: epoch,
+      })
+      .returning({
+        createdAt: sql`${entries.createdAt}`.mapWith(parseTimestamptz),
+        updatedAt: sql`${entries.updatedAt}`.mapWith(parseTimestamptz),
+      });
+    expect(isAfter(entry.createdAt, before)).toBe(true);
+    expect(entry.updatedAt.equals(entry.createdAt)).toBe(true);
+
+    const tagId = await createTestTag(userId, { createdAt: epoch, updatedAt: epoch });
+    const [tag] = await db
+      .select({ createdAt: sql`${tags.createdAt}`.mapWith(parseTimestamptz) })
+      .from(tags)
+      .where(eq(tags.id, tagId));
+    expect(isAfter(tag.createdAt, before)).toBe(true);
+
+    const subscriptionId = await createTestSubscription(userId, feedId, {
+      unsubscribedAt: new Date(),
+    });
+    const resubscribedFrom = Temporal.Now.instant();
+    const [resubscribed] = await db
+      .update(subscriptions)
+      .set({ unsubscribedAt: null, subscribedAt: epoch })
+      .where(eq(subscriptions.id, subscriptionId))
+      .returning({
+        subscribedAt: sql`${subscriptions.subscribedAt}`.mapWith(parseTimestamptz),
+        updatedAt: sql`${subscriptions.updatedAt}`.mapWith(parseTimestamptz),
+      });
+    expect(isAfter(resubscribed.subscribedAt, resubscribedFrom)).toBe(true);
+    expect(resubscribed.updatedAt.equals(resubscribed.subscribedAt)).toBe(true);
   });
 
   it("replaces the time a write supplies with the database clock", async () => {

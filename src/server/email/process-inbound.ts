@@ -405,7 +405,7 @@ export async function processInboundEmail(
   // newsletter permanently invisible to the user (issue #952). Wrapping both
   // writes in one transaction means a crash rolls back the entry too, so the
   // retry re-inserts both cleanly.
-  const inserted = await db.transaction(async (tx) => {
+  const updatedAt = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(entries)
       .values(newEntry)
@@ -413,8 +413,8 @@ export async function processInboundEmail(
         target: [entries.ownerSubscriptionId, entries.guid],
         where: sql`${entries.ownerSubscriptionId} IS NOT NULL`,
       })
-      .returning({ id: entries.id });
-    if (!row) return false;
+      .returning({ updatedAt: entries.updatedAt });
+    if (!row) return null;
     // Make it visible to the user, in its subscription.
     await insertUserEntriesWithMemberships(
       tx,
@@ -426,10 +426,10 @@ export async function processInboundEmail(
         WHERE e.id = ${entryId}
       `
     );
-    return true;
+    return row.updatedAt;
   });
 
-  if (!inserted) return rejectDuplicate(email, owner.id);
+  if (!updatedAt) return rejectDuplicate(email, owner.id);
 
   logger.info("Email processed successfully", {
     subscriptionId: owner.id,
@@ -448,7 +448,7 @@ export async function processInboundEmail(
     subscriptionId: owner.id,
     feedType: "email",
     entryId,
-    updatedAt: now,
+    updatedAt,
     entry: entryListPayload(newEntry, owner.title),
   });
 

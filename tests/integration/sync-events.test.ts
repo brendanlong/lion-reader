@@ -21,6 +21,7 @@ import {
   userEntries,
   tags,
 } from "../../src/server/db/schema";
+import { markEntriesRead, updateEntriesStarred } from "../../src/server/services/entry-state";
 import { MAX_SYNC_PAGE_ENTRIES } from "../../src/server/services/sync";
 import { createCaller } from "../../src/server/trpc/root";
 import { parseTimestamptz } from "../../src/server/db/temporal";
@@ -92,6 +93,20 @@ async function setChangedAt(userId: string, entryIds: string[], at: string): Pro
     UPDATE user_entries SET changed_at = ${at}::timestamptz
     WHERE user_id = ${userId}::uuid AND entry_id = ANY(${`{${entryIds.join(",")}}`}::uuid[])
   `);
+}
+
+/**
+ * Sets the entries' created_at to the latest of their updated_at stamps, and
+ * returns it: a catch-up start that ties their creation.
+ */
+async function tieCreatedAtAtLatestUpdate(entryIds: string[]): Promise<string> {
+  const { rows } = await db.execute<{ at: string }>(sql`
+    UPDATE entries SET created_at = latest.at
+    FROM (SELECT max(updated_at) AS at FROM entries WHERE id = ANY(${`{${entryIds.join(",")}}`}::uuid[])) latest
+    WHERE id = ANY(${`{${entryIds.join(",")}}`}::uuid[])
+    RETURNING latest.at::text AS at
+  `);
+  return parseTimestamptz(rows[0].at).toString();
 }
 
 const ENTRY_EVENT_TYPES = new Set(["new_entry", "entry_updated", "entry_state_changed"]);
@@ -251,11 +266,7 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/state-feed.xml" });
       await createTestSubscription(userId, feedId);
 
-      const entryCreatedAt = new Date("2024-01-01");
-      const entryId = await createTestEntry(feedId, {
-        createdAt: entryCreatedAt,
-        updatedAt: entryCreatedAt,
-      });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
 
       const cursorResult = await createCaller(await createAuthContext(userId)).sync.cursors();
@@ -293,11 +304,8 @@ describe("sync.events", () => {
       });
       const subscriptionId = await createTestSubscription(userId, feedId);
 
-      const entryCreatedAt = new Date("2024-01-01");
       const entryId = await createTestEntry(feedId, {
         title: "Payload Entry",
-        createdAt: entryCreatedAt,
-        updatedAt: entryCreatedAt,
       });
       await createUserEntry(userId, entryId, { read: true });
 
@@ -336,11 +344,8 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/both-feed.xml" });
       await createTestSubscription(userId, feedId);
 
-      const entryCreatedAt = new Date("2024-01-01");
       const entryId = await createTestEntry(feedId, {
         title: "Original",
-        createdAt: entryCreatedAt,
-        updatedAt: entryCreatedAt,
       });
       await createUserEntry(userId, entryId);
 
@@ -758,7 +763,7 @@ describe("sync.events", () => {
       const tiedTime = new Date("2025-01-01T00:00:00.000Z");
       const ids: string[] = [];
       for (let i = 0; i < 3; i++) {
-        const id = await createTestEntry(feedId, { createdAt: tiedTime, updatedAt: tiedTime });
+        const id = await createTestEntry(feedId);
         await createUserEntry(userId, id);
         ids.push(id);
       }
@@ -793,7 +798,7 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/tied-no-id.xml" });
       await createTestSubscription(userId, feedId);
       const tiedTime = new Date("2025-01-03T00:00:00.000Z");
-      const entryId = await createTestEntry(feedId, { createdAt: tiedTime, updatedAt: tiedTime });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
       await setChangedAt(userId, [entryId], tiedTime.toISOString());
 
@@ -937,11 +942,6 @@ describe("sync.events", () => {
   // ==========================================================================
 
   describe("catch-up start (#1663)", () => {
-    const t0 = new Date("2025-03-01T00:00:00.000Z");
-    const t1 = new Date("2025-03-01T00:01:00.000Z");
-    const t2 = new Date("2025-03-01T00:02:00.000Z");
-    const t3 = new Date("2025-03-01T00:03:00.000Z");
-
     function entryEventTypes(events: SyncEvent[], entryId: string): string[] {
       return events
         .filter((e) => ENTRY_EVENT_TYPES.has(e.type) && "entryId" in e && e.entryId === entryId)
@@ -949,18 +949,21 @@ describe("sync.events", () => {
         .sort();
     }
 
-    // A later page's cursor (t2) lies past the entry's earlier change (t1) but
-    // before its latest (t3), which is what put it on that page.
+    // A later page's cursor lies past the entry's earlier change but before its
+    // latest, which is what put it on that page.
     it("reports creation before a later page's cursor as new_entry", async () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-new.xml" });
       await createTestSubscription(userId, feedId);
-      const entryId = await createTestEntry(feedId, { fetchedAt: t1 });
+      const start = await databaseClock();
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
+      const page = await databaseClock();
+      await updateEntriesStarred(db, userId, [{ id: entryId }], true);
 
       const caller = createCaller(await createAuthContext(userId));
       const result = await caller.sync.events({
-        cursors: { entries: t2.toISOString(), entriesSince: t0.toISOString() },
+        cursors: { entries: page, entriesSince: start },
       });
 
       const events = result.events as SyncEvent[];
@@ -973,16 +976,16 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-edit.xml" });
       await createTestSubscription(userId, feedId);
-      const entryId = await createTestEntry(feedId, {
-        fetchedAt: new Date("2025-01-01T00:00:00.000Z"),
-        updatedAt: t1,
-        title: "Edited",
-      });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
+      const start = await databaseClock();
+      await refetch(entryId, "Edited");
+      const page = await databaseClock();
+      await updateEntriesStarred(db, userId, [{ id: entryId }], true);
 
       const caller = createCaller(await createAuthContext(userId));
       const result = await caller.sync.events({
-        cursors: { entries: t2.toISOString(), entriesSince: t0.toISOString() },
+        cursors: { entries: page, entriesSince: start },
       });
 
       const events = result.events as SyncEvent[];
@@ -995,15 +998,16 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-state.xml" });
       await createTestSubscription(userId, feedId);
-      const entryId = await createTestEntry(feedId, {
-        fetchedAt: new Date("2025-01-01T00:00:00.000Z"),
-        updatedAt: t3,
-      });
-      await createUserEntry(userId, entryId, { read: true });
+      const entryId = await createTestEntry(feedId);
+      await createUserEntry(userId, entryId);
+      const start = await databaseClock();
+      await markEntriesRead(db, userId, [{ id: entryId }], true);
+      const page = await databaseClock();
+      await refetch(entryId);
 
       const caller = createCaller(await createAuthContext(userId));
       const result = await caller.sync.events({
-        cursors: { entries: t2.toISOString(), entriesSince: t0.toISOString() },
+        cursors: { entries: page, entriesSince: start },
       });
 
       expect(entryEventTypes(result.events as SyncEvent[], entryId)).toEqual([
@@ -1018,20 +1022,20 @@ describe("sync.events", () => {
       await createTestSubscription(userId, feedId);
       const ids: string[] = [];
       for (let i = 0; i < 2; i++) {
-        const id = await createTestEntry(feedId, { fetchedAt: t0 });
+        const id = await createTestEntry(feedId);
         await createUserEntry(userId, id);
         ids.push(id);
       }
       ids.sort();
       const [before, after] = ids;
+      // No write ties two entries' creation, so tie them at the later stamp.
+      const start = await tieCreatedAtAtLatestUpdate(ids);
+      const page = await databaseClock();
+      await updateEntriesStarred(db, userId, [{ id: before }, { id: after }], true);
 
       const caller = createCaller(await createAuthContext(userId));
       const result = await caller.sync.events({
-        cursors: {
-          entries: t2.toISOString(),
-          entriesSince: t0.toISOString(),
-          entriesSinceAfterId: before,
-        },
+        cursors: { entries: page, entriesSince: start, entriesSinceAfterId: before },
       });
 
       const events = result.events as SyncEvent[];
@@ -1043,14 +1047,14 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-rest.xml" });
       await createTestSubscription(userId, feedId);
-      const entryId = await createTestEntry(feedId, { fetchedAt: t1 });
+      const start = await databaseClock();
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
+      const page = await databaseClock();
+      await updateEntriesStarred(db, userId, [{ id: entryId }], true);
 
       const caller = createCaller(await createAuthContext(userId));
-      const result = await caller.sync.changes({
-        entries: t2.toISOString(),
-        entriesSince: t0.toISOString(),
-      });
+      const result = await caller.sync.changes({ entries: page, entriesSince: start });
 
       expect(entryEventTypes(result.events as SyncEvent[], entryId)).toEqual([
         "entry_state_changed",
@@ -1064,11 +1068,13 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-legacy.xml" });
       await createTestSubscription(userId, feedId);
-      const entryId = await createTestEntry(feedId, { fetchedAt: t1 });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
+      const page = await databaseClock();
+      await updateEntriesStarred(db, userId, [{ id: entryId }], true);
 
       const caller = createCaller(await createAuthContext(userId));
-      const result = await caller.sync.events({ cursors: { entries: t2.toISOString() } });
+      const result = await caller.sync.events({ cursors: { entries: page } });
 
       expect(entryEventTypes(result.events as SyncEvent[], entryId)).toEqual([
         "entry_state_changed",
@@ -1079,12 +1085,15 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-bad.xml" });
       await createTestSubscription(userId, feedId);
-      const entryId = await createTestEntry(feedId, { fetchedAt: t1 });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
+      const page = await databaseClock();
+      await updateEntriesStarred(db, userId, [{ id: entryId }], true);
+      const start = await databaseClock();
 
       const caller = createCaller(await createAuthContext(userId));
       const result = await caller.sync.events({
-        cursors: { entries: t2.toISOString(), entriesSince: t3.toISOString() },
+        cursors: { entries: page, entriesSince: start },
       });
 
       expect(entryEventTypes(result.events as SyncEvent[], entryId)).toEqual([
@@ -1097,18 +1106,19 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/catch-up-drain.xml" });
       await createTestSubscription(userId, feedId);
 
-      // The straddler is created at t1 but read at t3, so it sorts after a
-      // full first page of fillers changed at t2, whose cursor passes t1.
-      const straddlerId = await createTestEntry(feedId, { fetchedAt: t1 });
-      await createUserEntry(userId, straddlerId, { read: true });
+      // The straddler is created first but read last, so it sorts after a full
+      // first page of fillers, whose cursor passes its creation.
+      const start = await databaseClock();
+      const straddlerId = await createTestEntry(feedId);
+      await createUserEntry(userId, straddlerId);
       const fillerIds = await createTestEntryBatch(feedId, MAX_SYNC_PAGE_ENTRIES, {
-        start: t2,
-        stepMs: 0,
+        start: new Date(),
       });
-      await createTestUserEntries(fillerIds.map((entryId) => ({ userId, entryId, updatedAt: t2 })));
+      await createTestUserEntries(fillerIds.map((entryId) => ({ userId, entryId })));
+      await markEntriesRead(db, userId, [{ id: straddlerId }], true);
 
       const events = await drainEntrySync(userId, {
-        entries: t0.toISOString(),
+        entries: start,
         entriesAfterId: null,
         subscriptions: null,
         tags: null,
@@ -1128,10 +1138,7 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/orphan.xml" });
       // No subscription row → orphaned. Old fail-open
       // predicate leaked this via `NULL IS NULL`; fail-closed must hide it.
-      const entryId = await createTestEntry(feedId, {
-        createdAt: new Date("2025-03-02T00:00:00.000Z"),
-        updatedAt: new Date("2025-03-02T00:00:00.000Z"),
-      });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
 
       const result = await createCaller(await createAuthContext(userId)).sync.events({
@@ -1144,10 +1151,7 @@ describe("sync.events", () => {
     it("shows an orphaned entry when it is starred (starred exception)", async () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/orphan-starred.xml" });
-      const entryId = await createTestEntry(feedId, {
-        createdAt: new Date("2025-03-02T00:00:00.000Z"),
-        updatedAt: new Date("2025-03-02T00:00:00.000Z"),
-      });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId, { starred: true });
 
       const result = await createCaller(await createAuthContext(userId)).sync.events({
@@ -1168,10 +1172,7 @@ describe("sync.events", () => {
         .set({ unsubscribedAt: new Date("2025-03-01T12:00:00.000Z") })
         .where(eq(subscriptions.userId, userId));
 
-      const entryId = await createTestEntry(feedId, {
-        createdAt: new Date("2025-03-02T00:00:00.000Z"),
-        updatedAt: new Date("2025-03-02T00:00:00.000Z"),
-      });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
 
       const result = await createCaller(await createAuthContext(userId)).sync.events({
@@ -1255,9 +1256,7 @@ describe("sync.events", () => {
         unsubscribedAt: new Date("2025-05-01T00:00:00.000Z"),
       });
       // Left long ago; only the entry's content changed since.
-      const entryId = await createTestEntry(feedId, {
-        createdAt: new Date("2025-05-02T00:00:00.000Z"),
-      });
+      const entryId = await createTestEntry(feedId);
       await createUserEntry(userId, entryId);
       const since = await databaseClock();
       await refetch(entryId);
@@ -1335,18 +1334,13 @@ describe("sync.events", () => {
       const feedId = await createTestFeed({ url: "https://example.com/refetch-race.xml" });
       await createTestSubscription(userId, feedId);
       const entryId = await createTestEntry(feedId);
-      // Later than the row's own updated_at, so only the entry's can produce it.
-      const refetchedAt = "2099-01-01T00:00:00Z";
 
       const held = await pool.connect();
       try {
         // A content change holds the entry, uncommitted, while the fan-out
         // inserts the user's row: the change's trigger can't see that row.
         await held.query("BEGIN");
-        await held.query("UPDATE entries SET updated_at = $1 WHERE id = $2", [
-          refetchedAt,
-          entryId,
-        ]);
+        await held.query("UPDATE entries SET updated_at = now() WHERE id = $1", [entryId]);
         const fanOut = createUserEntriesForFeed(db, feedId, [entryId], null);
         await waitUntilBlockedBy(held);
         await held.query("COMMIT");
@@ -1356,10 +1350,15 @@ describe("sync.events", () => {
         held.release();
       }
 
+      // The insert waited for the change, so its stamp sorts after it.
+      const [{ refetchedAt }] = await db
+        .select({ refetchedAt: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) })
+        .from(entries)
+        .where(eq(entries.id, entryId));
       const cursor = await createCaller(await createAuthContext(userId)).sync.cursors();
-      expect(cursor.entries && parseTimestamptz(cursor.entries).toString()).toBe(
-        parseTimestamptz(refetchedAt).toString()
-      );
+      expect(
+        Temporal.Instant.compare(parseTimestamptz(cursor.entries!), refetchedAt)
+      ).toBeGreaterThan(0);
     });
 
     it("does NOT deliver a content refetch for a non-starred entry on an unsubscribed feed", async () => {

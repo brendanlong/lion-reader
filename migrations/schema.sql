@@ -291,14 +291,34 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.stamp_updated_at() RETURNS trigger
+CREATE FUNCTION public.stamp_change_times() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.updated_at := clock_timestamp();
+    NEW.created_at := NEW.updated_at;
   ELSIF NEW.updated_at IS DISTINCT FROM OLD.updated_at THEN
     NEW.updated_at := GREATEST(clock_timestamp(), OLD.updated_at + interval '1 microsecond');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION public.stamp_subscription_times() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.updated_at := clock_timestamp();
+    NEW.created_at := NEW.updated_at;
+    NEW.subscribed_at := NEW.updated_at;
+  ELSIF NEW.updated_at IS DISTINCT FROM OLD.updated_at
+     OR NEW.subscribed_at IS DISTINCT FROM OLD.subscribed_at THEN
+    NEW.updated_at := GREATEST(clock_timestamp(), OLD.updated_at + interval '1 microsecond');
+    IF NEW.subscribed_at IS DISTINCT FROM OLD.subscribed_at THEN
+      NEW.subscribed_at := NEW.updated_at;
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -1436,6 +1456,8 @@ CREATE STATISTICS public.entries_guid_canonical_stats ON regexp_replace(guid, '^
 
 CREATE TRIGGER entries_changed_at_trigger AFTER UPDATE OF updated_at ON public.entries FOR EACH ROW WHEN ((new.updated_at > old.updated_at)) EXECUTE FUNCTION public.entries_changed_at();
 
+CREATE TRIGGER entries_stamp_change_times_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.entries FOR EACH ROW EXECUTE FUNCTION public.stamp_change_times();
+
 CREATE TRIGGER subscription_entries_copy_state_trigger AFTER INSERT ON public.subscription_entries REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.subscription_entries_copy_state();
 
 CREATE TRIGGER subscription_entries_counters_delete_trigger AFTER DELETE ON public.subscription_entries REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.subscription_entries_counters();
@@ -1452,11 +1474,11 @@ CREATE CONSTRAINT TRIGGER subscriptions_recompute_lists_delete_trigger AFTER DEL
 
 CREATE TRIGGER subscriptions_recompute_lists_update_trigger AFTER UPDATE ON public.subscriptions REFERENCING OLD TABLE AS old_rows NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.subscriptions_recompute_lists();
 
-CREATE TRIGGER subscriptions_stamp_updated_at_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.subscriptions FOR EACH ROW EXECUTE FUNCTION public.stamp_updated_at();
+CREATE TRIGGER subscriptions_stamp_change_times_trigger BEFORE INSERT OR UPDATE OF updated_at, subscribed_at ON public.subscriptions FOR EACH ROW EXECUTE FUNCTION public.stamp_subscription_times();
 
 CREATE TRIGGER tags_drop_lists_trigger AFTER UPDATE OF deleted_at ON public.tags FOR EACH ROW WHEN (((old.deleted_at IS NULL) AND (new.deleted_at IS NOT NULL))) EXECUTE FUNCTION public.tags_drop_lists();
 
-CREATE TRIGGER tags_stamp_updated_at_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.tags FOR EACH ROW EXECUTE FUNCTION public.stamp_updated_at();
+CREATE TRIGGER tags_stamp_change_times_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.tags FOR EACH ROW EXECUTE FUNCTION public.stamp_change_times();
 
 CREATE TRIGGER user_entries_changed_at_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.user_entries FOR EACH ROW EXECUTE FUNCTION public.user_entries_changed_at();
 

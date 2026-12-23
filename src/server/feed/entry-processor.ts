@@ -25,7 +25,6 @@ import {
 } from "@/server/services/subscription-entries";
 import { logger } from "@/lib/logger";
 import { retryDeadlocks } from "../db/errors";
-import { nextEntryUpdatedAt } from "@/server/db/entry-updated-at";
 
 /**
  * Result of processing a single entry.
@@ -381,10 +380,7 @@ export async function updateEntryContent(
 ): Promise<Entry> {
   const [entry] = await db
     .update(entries)
-    .set({
-      ...entryContentColumns(parsedEntry, contentHash, feedUrl),
-      updatedAt: nextEntryUpdatedAt,
-    })
+    .set({ ...entryContentColumns(parsedEntry, contentHash, feedUrl), updatedAt: new Date() })
     .where(eq(entries.id, entryId))
     .returning();
 

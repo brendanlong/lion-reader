@@ -85,8 +85,6 @@ async function createTestEntry(
     publishedAt: options.publishedAt ?? now,
     lastSeenAt: now,
     isSpam: options.isSpam ?? false,
-    createdAt: now,
-    updatedAt: now,
   });
 }
 

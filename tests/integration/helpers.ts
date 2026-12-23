@@ -208,7 +208,11 @@ export async function createTestSavedSubscription(userId: string): Promise<strin
 // Entries
 // ============================================================================
 
-export interface CreateTestEntryOptions extends Partial<typeof entries.$inferInsert> {
+/** The database stamps `created_at` and `updated_at` (migration 0199). */
+export interface CreateTestEntryOptions extends Omit<
+  Partial<typeof entries.$inferInsert>,
+  "createdAt" | "updatedAt"
+> {
   /**
    * Users to make the entry visible to, by inserting unread `user_entries`
    * rows and each user's membership (#1846) in the entry's source: their
@@ -256,8 +260,6 @@ export async function createTestEntry(
     contentHash: `hash-${entryId}`,
     fetchedAt,
     publishedAt: fetchedAt,
-    createdAt: fetchedAt,
-    updatedAt: fetchedAt,
     ...overrides,
     // `lastSeenAt` is only permitted on web entries, so it can't come straight
     // from the overrides: a caller passing `type: "saved"` alongside the
