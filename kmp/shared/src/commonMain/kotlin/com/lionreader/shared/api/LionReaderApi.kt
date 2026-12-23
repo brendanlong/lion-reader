@@ -20,6 +20,9 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +64,14 @@ enum class ListFilter {
 /** The `/api/v1` endpoints the app uses, authenticated with [AppAuth]. */
 class LionReaderApi(private val http: HttpClient, private val auth: AppAuth) {
     private val base = "${auth.serverUrl}/api/v1"
+
+    private val _updateRequired = MutableStateFlow(false)
+
+    /**
+     * Whether the server has said it no longer serves this version of the app. It stays set: only
+     * installing an update (a new process) clears it.
+     */
+    val updateRequired: StateFlow<Boolean> = _updateRequired.asStateFlow()
 
     suspend fun listEntries(
         filter: ListFilter,
@@ -398,6 +409,7 @@ class LionReaderApi(private val http: HttpClient, private val auth: AppAuth) {
         ) {
             throw TokenRejected()
         }
+        if (error.appErrorCode == AppErrorCodes.APP_UPDATE_REQUIRED) _updateRequired.value = true
         throw ApiException(
             response.status.value,
             "HTTP ${response.status.value}: ${text.take(200)}",

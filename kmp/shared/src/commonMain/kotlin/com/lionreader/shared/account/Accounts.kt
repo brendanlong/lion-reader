@@ -78,6 +78,13 @@ class Accounts(
     /** Replaced when the (signed-out) user picks another server. */
     val connection: StateFlow<ServerConnection> = _connection.asStateFlow()
 
+    /** Whether the current server no longer serves this version of the app. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val updateRequired: StateFlow<Boolean> =
+        _connection
+            .flatMapLatest { it.api.updateRequired }
+            .stateIn(scope, SharingStarted.Eagerly, false)
+
     private val _account = MutableStateFlow(restoreAccount())
 
     /**

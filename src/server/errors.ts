@@ -5,7 +5,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
-import { URL_IS_FEED } from "@/lib/app-error-codes";
+import { APP_UPDATE_REQUIRED, URL_IS_FEED } from "@/lib/app-error-codes";
 import { logger } from "@/lib/logger";
 import { formatWait } from "@/lib/format";
 import { TRPCError } from "@trpc/server";
@@ -18,6 +18,7 @@ const errorCodeToTRPCCode = {
   INVALID_CREDENTIALS: "UNAUTHORIZED",
   ADMIN_UNAUTHORIZED: "UNAUTHORIZED",
   SIGNUP_CONFIRMATION_REQUIRED: "FORBIDDEN",
+  [APP_UPDATE_REQUIRED]: "FORBIDDEN",
   ADMIN_SECRET_NOT_CONFIGURED: "FORBIDDEN",
   NOT_FOUND: "NOT_FOUND",
   ENTRY_NOT_FOUND: "NOT_FOUND",
@@ -108,6 +109,12 @@ export const errors = {
     createError(
       "SIGNUP_CONFIRMATION_REQUIRED",
       "You must complete signup before accessing this resource"
+    ),
+
+  appUpdateRequired: () =>
+    createError(
+      APP_UPDATE_REQUIRED,
+      "This version of Lion Reader is no longer supported. Update the app to keep syncing."
     ),
 
   notFound: (resource: string) => createError("NOT_FOUND", `${resource} not found`),

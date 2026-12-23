@@ -1,6 +1,7 @@
 package com.lionreader.shared.api
 
 import com.lionreader.shared.sync.FakeServer
+import com.lionreader.shared.sync.UPDATE_REQUIRED_BODY
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
 import kotlin.io.encoding.Base64
@@ -80,6 +81,18 @@ class LionReaderApiTest {
 
         assertEquals("SOMETHING_ELSE", error.appErrorCode)
         assertEquals(listOf("/api/v1/narration/speech"), server.requests.map { it.url.encodedPath })
+    }
+
+    @Test
+    fun anUpdateRequiredIsRememberedAndDropsNothing() = runTest {
+        server.saveError = HttpStatusCode.Forbidden to UPDATE_REQUIRED_BODY
+        assertEquals(false, api.updateRequired.value)
+
+        val error = assertFailsWith<ApiException> { api.saveArticle("https://example.com/a") }
+
+        assertTrue(api.updateRequired.value)
+        // Not Invalid, which would drop what asked for it.
+        assertEquals(ApiFailure.UpdateRequired("Update the app."), error.failure())
     }
 
     @Test

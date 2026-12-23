@@ -10,6 +10,7 @@
  */
 
 import { logger } from "@/lib/logger";
+import { appUpdateRequiredResponse } from "@/server/auth/android-app-version";
 import { authenticateRouteRequest } from "@/server/auth/route-auth";
 import { db } from "@/server/db";
 import { checkRouteRateLimit } from "@/server/rate-limit";
@@ -17,7 +18,8 @@ import { streamLibraryExport } from "@/server/services/library-export";
 
 export async function GET(req: Request): Promise<Response> {
   const auth = await authenticateRouteRequest(req.headers);
-  if (!auth) {
+  if (auth === "app_update_required") return appUpdateRequiredResponse();
+  if (auth === "unauthenticated") {
     return new Response("Sign in to export your library", { status: 401 });
   }
   if (!auth.confirmed) {

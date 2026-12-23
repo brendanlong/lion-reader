@@ -14,13 +14,14 @@ enum class SyncOutcome {
     DONE,
     /** Try again later, after a backoff. */
     RETRY,
-    /** Give up: signed out. */
+    /** Give up: signed out, or the app needs updating. */
     FAILED,
 }
 
 /**
  * A background sync: a [full] one (article bodies included), or just sending the outbox. Only for
- * an account whose tokens are known to be its. Anything but signing out is tried again later.
+ * an account whose tokens are known to be its. Anything but signing out or the server asking for an
+ * app update is tried again later.
  */
 suspend fun Accounts.runBackgroundSync(full: Boolean, io: CoroutineDispatcher): SyncOutcome {
     val session = account.value ?: return SyncOutcome.DONE
@@ -34,7 +35,11 @@ suspend fun Accounts.runBackgroundSync(full: Boolean, io: CoroutineDispatcher): 
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if (e.apiFailure() == ApiFailure.SignedOut) SyncOutcome.FAILED else SyncOutcome.RETRY
+        when (e.apiFailure()) {
+            ApiFailure.SignedOut,
+            is ApiFailure.UpdateRequired -> SyncOutcome.FAILED
+            else -> SyncOutcome.RETRY
+        }
     }
 }
 
