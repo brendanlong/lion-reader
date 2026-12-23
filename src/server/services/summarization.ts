@@ -353,7 +353,7 @@ interface GetEntrySummaryParams {
    * Which content version to summarize:
    * - `true`: full content (error if not fetched yet)
    * - `false`: feed content only
-   * - `undefined`: full content if it has been fetched, otherwise feed content
+   * - `undefined`: whichever the entry view shows (`showsFullContent`)
    */
   useFullContent?: boolean;
   /** Skip the cache and generate again (the user clicked "Regenerate"). */
@@ -439,8 +439,8 @@ export async function getEntrySummary(
   // Fetch the entry with the same visibility rule the entry list applies
   const entry = await getOwnedEntryRawContent(db, userId, params.entryId);
 
-  const useFullContent =
-    params.useFullContent ?? Boolean(entry.fullContentCleaned && entry.fullContentHash);
+  // Without a choice, the content the entry view shows, as the web would send.
+  const useFullContent = params.useFullContent ?? entry.showsFullContent;
   let sourceContent: string;
   let contentHash: string;
   if (useFullContent) {
