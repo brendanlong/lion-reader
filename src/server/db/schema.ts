@@ -1193,9 +1193,6 @@ export const jobs = pgTable(
     // Index for polling: claim queries filter on type + next_run_at <= now
     // and order by next_run_at (restored by migration 0074)
     index("idx_jobs_polling").on(table.type, table.nextRunAt),
-    uniqueIndex("idx_jobs_feed_id")
-      .on(sql`(${table.payload}->>'feedId')`)
-      .where(sql`type = 'fetch_feed'`),
     // One row per singleton job type, which seedSingletonJobs relies on.
     uniqueIndex("jobs_singleton_type_unique")
       .on(table.type)
