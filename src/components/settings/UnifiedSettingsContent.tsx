@@ -35,7 +35,7 @@ import { AboutSection as AboutSettingsContent } from "./AboutSection";
 import { SettingsSearchResults } from "./SettingsSearchResults";
 import { SETTINGS_PAGES } from "./settings-search";
 
-const ACTIVE_LINK_CLASSES = "bg-primary-solid text-primary-solid-foreground";
+const ACTIVE_LINK_CLASSES = "control-outline bg-surface-muted text-body";
 
 function SettingsSearchBar({
   query,
@@ -204,7 +204,7 @@ export function UnifiedSettingsContent() {
                     className={`ui-text-sm flex min-h-11 items-center rounded-md px-3 font-medium whitespace-nowrap transition-colors md:block md:min-h-0 md:py-2 ${
                       isActive
                         ? ACTIVE_LINK_CLASSES
-                        : "text-muted hover:bg-surface-muted hover:text-body"
+                        : "control-outline-none text-muted hover:bg-surface-muted hover:text-body"
                     }`}
                   >
                     {link.label}
