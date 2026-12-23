@@ -19,7 +19,7 @@ import { aiProviderName } from "@/lib/ai/providers";
 import { USER_AGENT } from "@/server/http/user-agent";
 import { pcmOrWav, type PcmStream } from "@/server/services/speech-encoding";
 import { providerError, ProviderRejectedError } from "@/server/services/provider-errors";
-import { CatalogCache } from "@/server/services/catalog-cache";
+import { CATALOG_TIMEOUT_MS, CatalogCache } from "@/server/services/catalog-cache";
 import type { SpeechUrgency } from "@/server/services/speech";
 
 function apiUrl(): string {
@@ -30,7 +30,6 @@ function apiUrl(): string {
 
 /** Kokoro-FastAPI's name for Kokoro (it also answers to OpenAI's `tts-1`). */
 export const SELFHOSTED_KOKORO_MODEL = "kokoro";
-const CATALOG_TIMEOUT_MS = 15_000;
 const CATALOG_CACHE_TTL_MS = 60 * 60 * 1000;
 /**
  * Before a refresh that failed is tried again; a first fetch's failure is kept

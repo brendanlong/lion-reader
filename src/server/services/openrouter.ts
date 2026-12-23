@@ -12,10 +12,9 @@ import type { ChatCompletionOptions } from "@/server/services/ai-providers";
 import type { ModelPrice } from "@/server/services/server-key-models";
 import { pcmOrWav, type PcmStream } from "@/server/services/speech-encoding";
 import { providerError } from "@/server/services/provider-errors";
-import { CatalogCache } from "@/server/services/catalog-cache";
+import { CATALOG_TIMEOUT_MS, CatalogCache } from "@/server/services/catalog-cache";
 
 const OPENROUTER_API_URL = "https://openrouter.ai/api/v1";
-const REQUEST_TIMEOUT_MS = 120_000;
 const MODEL_CACHE_TTL_MS = 60 * 60 * 1000;
 const MODEL_CACHE_RETRY_MS = 60 * 1000;
 
@@ -208,7 +207,7 @@ export function listOpenRouterModels(
 async function fetchOpenRouterModels(outputModality: string): Promise<OpenRouterModel[]> {
   const response = await fetch(
     `${OPENROUTER_API_URL}/models?output_modalities=${encodeURIComponent(outputModality)}`,
-    { headers: headers(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+    { headers: headers(), signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) }
   );
   if (!response.ok) {
     throw await providerError("OpenRouter", response, { keyed: false });

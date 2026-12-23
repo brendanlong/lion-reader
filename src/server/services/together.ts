@@ -12,13 +12,12 @@ import { z } from "zod";
 import { USER_AGENT } from "@/server/http/user-agent";
 import { pcmOrWav, type PcmStream } from "@/server/services/speech-encoding";
 import { providerError } from "@/server/services/provider-errors";
-import { CatalogCache } from "@/server/services/catalog-cache";
+import { CATALOG_TIMEOUT_MS, CatalogCache } from "@/server/services/catalog-cache";
 
 /** Overridable for tests, like the SDKs' `CEREBRAS_BASE_URL`. */
 function apiUrl(): string {
   return process.env.TOGETHER_BASE_URL ?? "https://api.together.ai/v1";
 }
-const CATALOG_TIMEOUT_MS = 15_000;
 const CATALOG_CACHE_TTL_MS = 60 * 60 * 1000;
 const CATALOG_FAILURE_TTL_MS = 30 * 1000;
 const MAX_CACHED_KEYS = 1000;

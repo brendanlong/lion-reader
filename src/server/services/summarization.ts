@@ -210,7 +210,7 @@ async function generateSummary(
         : MAX_OUTPUT_TOKENS_OPENAI_COMPAT,
     // Summarizing needs no reasoning, which gpt-oss bills as output tokens
     // and makes the summary slower; "low" is the least it accepts.
-    ...(modelRef.provider !== "anthropic" ? { reasoningEffort: "low" as const } : {}),
+    reasoningEffort: "low",
   });
 
   if (!responseText) {
