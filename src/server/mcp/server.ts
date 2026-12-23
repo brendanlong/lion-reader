@@ -14,7 +14,9 @@ import {
   McpError,
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
+import { getTRPCErrorFromUnknown } from "@trpc/server";
 import { db } from "@/server/db";
+import { isClientError, reportUnexpectedError } from "@/server/errors";
 import type { User } from "@/server/db/schema";
 import { getTools, toMcpError } from "@/server/mcp/tools";
 import { logger } from "@/lib/logger";
@@ -60,10 +62,7 @@ export function createMcpServer(user: User): Server {
     try {
       result = await tool.handler(db, user, args ?? {});
     } catch (error) {
-      // Log the original error server-side; toMcpError replaces internal error
-      // messages with a generic string so detail isn't echoed to clients (#1266).
-      logger.error("MCP tool execution error", { tool: name, userId: user.id, error });
-      throw toMcpError(error);
+      throw toolCallError(error, name, user.id);
     }
 
     return {
@@ -77,4 +76,27 @@ export function createMcpServer(user: User): Server {
   });
 
   return server;
+}
+
+/**
+ * What a failed tool call answers with. A failure that's our bug, not the
+ * caller's (bad arguments, a missing entry), is reported to Sentry, since the
+ * client only sees a generic message (#1266).
+ */
+export function toolCallError(error: unknown, tool: string, userId: string): McpError {
+  // Argument validation (`parseArgs`) throws these.
+  if (error instanceof McpError) {
+    logger.info("MCP tool call rejected", { tool, userId, error: error.message });
+    return error;
+  }
+  const trpcError = getTRPCErrorFromUnknown(error);
+  if (isClientError(trpcError)) {
+    logger.info("MCP tool call rejected", { tool, userId, error: trpcError.message });
+  } else {
+    reportUnexpectedError(trpcError, "MCP tool call failed", {
+      tags: { mcpTool: tool },
+      extra: { userId },
+    });
+  }
+  return toMcpError(trpcError);
 }

@@ -4,7 +4,9 @@
  * the compat APIs convert client errors to their own (`withClientErrors`).
  */
 
+import * as Sentry from "@sentry/nextjs";
 import { URL_IS_FEED } from "@/lib/app-error-codes";
+import { logger } from "@/lib/logger";
 import { formatWait } from "@/lib/format";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
@@ -426,6 +428,19 @@ export function markReported(error: TRPCError): void {
   reportedErrors.add(error);
 }
 
-export function wasReported(error: TRPCError): boolean {
-  return reportedErrors.has(error);
+/**
+ * Logs and reports a failed request to Sentry, unless it's a client error
+ * (see isClientError) or one its thrower already reported (see markReported).
+ * Every API surface reports through this; `context` names the request, never
+ * its input, which can carry the user's content or credentials.
+ */
+export function reportUnexpectedError(
+  error: TRPCError,
+  logMessage: string,
+  context: { tags: Record<string, string>; extra: Record<string, unknown> }
+): void {
+  if (isClientError(error) || reportedErrors.has(error)) return;
+
+  logger.error(logMessage, { ...context.tags, ...context.extra, error: error.message });
+  Sentry.captureException(error, context);
 }

@@ -86,16 +86,23 @@ describe("server request URL redaction", () => {
     }
   });
 
-  it("filters secrets carried in a tRPC query input and the Referer", async () => {
+  it("filters secrets carried in a tRPC query input, the Referer and the bearer token", async () => {
     const input = encodeURIComponent(JSON.stringify({ 0: { inviteToken: "invite-secret" } }));
     const payload = await sentRequestFor(
       `https://x.test/api/trpc/auth.googleAuthUrl?batch=1&input=${input}`,
-      { referer: "https://x.test/reset-password?token=reset-secret" }
+      {
+        referer: "https://x.test/reset-password?token=reset-secret",
+        // The MCP endpoint, the REST API and the compat APIs authenticate this way.
+        authorization: "Bearer bearer-secret",
+        "user-agent": "kept-agent",
+      }
     );
 
     expect(payload).toContain("/api/trpc/auth.googleAuthUrl?batch=1&input=");
+    expect(payload).toContain("kept-agent");
     expect(payload).not.toContain("invite-secret");
     expect(payload).not.toContain("reset-secret");
+    expect(payload).not.toContain("bearer-secret");
   });
 
   it("keeps the lowercase Google Reader t and params merely ending in T", async () => {

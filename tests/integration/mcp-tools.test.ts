@@ -25,8 +25,8 @@ import {
   userRow,
 } from "./helpers";
 import { callMcpTool } from "../utils/mcp";
-import { getTools, toMcpError } from "../../src/server/mcp/tools";
-import { createMcpServer } from "../../src/server/mcp/server";
+import { getTools } from "../../src/server/mcp/tools";
+import { createMcpServer, toolCallError } from "../../src/server/mcp/server";
 import { createApiToken } from "../../src/server/auth/api-token";
 import { GET as restHandler } from "../../src/app/api/v1/[...path]/route";
 
@@ -418,7 +418,10 @@ describe("MCP tool results", () => {
     const rejected = await callMcpTool("save_article", userId, {
       url: pageUrl,
       refetch: true,
-    }).then(() => undefined, toMcpError);
+    }).then(
+      () => undefined,
+      (error: unknown) => toolCallError(error, "save_article", userId)
+    );
     expect(rejected).toBeInstanceOf(McpError);
     expect(rejected).toMatchObject({ data: { code: "REFETCH_CONTENT_WORSE" } });
     expect((rejected as McpError).message).toContain("force=true");
