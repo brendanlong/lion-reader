@@ -555,6 +555,8 @@ export function createEntryStateChangedEvent(
     counts: createCounts(),
     subscriptionIds: ["sub-1"],
     tagLists: { tagIds: [], uncategorized: false },
+    score: null,
+    positions: {},
     timestamp: defaultTimestamp,
     updatedAt: defaultTimestamp,
     ...overrides,

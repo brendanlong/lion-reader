@@ -42,10 +42,6 @@ describe("parseUserEvent", () => {
       },
     ],
     [
-      "subscription_updated without fetchFullContent",
-      { ...base, type: "subscription_updated", subscriptionId: "s", tags: [], customTitle: null },
-    ],
-    [
       "new_entry without counts or subscriptionIds",
       { ...base, type: "new_entry", subscriptionId: null, entryId: "e", feedType: "saved" },
     ],

@@ -10,6 +10,12 @@
  * SSE events from the server may include extra fields (userId) that
  * aren't relevant to the client. Using Zod's default strip behavior, these
  * extra fields are ignored during parsing.
+ *
+ * Add a new field as required, with no client fallback for a server a release
+ * behind that omits it: `parseSyncEvent` drops an event that fails its schema,
+ * so during a rolling deploy the worst case is a few minutes of stale state,
+ * which the next list refresh or count-bearing event corrects, and the `hello`
+ * build id reloads the tab on its next navigation.
  */
 
 import { z } from "zod";
@@ -201,12 +207,6 @@ export const syncSubscriptionSchema = z.object({
 
 export type SyncSubscription = z.infer<typeof syncSubscriptionSchema>;
 
-/**
- * A subscription event's `row`. Absent from a previous release's events, whose
- * subscription the client then fetches.
- */
-const eventSubscriptionRowSchema = syncSubscriptionSchema.optional();
-
 // What subscription events carried before `row`, for app builds that predate
 // it: don't read these. `customTitle` is the row's title, which those builds
 // show as `customTitle ?? feed.title`.
@@ -353,9 +353,9 @@ export const entryStateChangedEventSchema = z.object({
   subscriptionIds: subscriptionIdsSchema,
   tagLists: tagListsSchema,
   // The user's score and the entry's collection positions (#2064), which
-  // travel with its state. Optional: a server a release behind sends neither.
-  score: z.number().nullable().optional(),
-  positions: entryPositionsSchema.optional(),
+  // travel with its state.
+  score: z.number().nullable(),
+  positions: entryPositionsSchema,
 });
 
 export const markAllReadEventSchema = z.object({
@@ -379,7 +379,7 @@ export const subscriptionCreatedEventSchema = z.object({
   subscriptionId: z.string(),
   timestamp: timestampWithDefault,
   updatedAt: z.string(),
-  row: eventSubscriptionRowSchema,
+  row: syncSubscriptionSchema,
   subscription: deprecatedCreatedSubscriptionSchema,
   feed: deprecatedCreatedFeedSchema,
   // Absolute unread counts for the lists the new (untagged) subscription
@@ -406,7 +406,7 @@ export const subscriptionDeletedEventSchema = z.object({
 export const subscriptionUpdatedEventSchema = z.object({
   type: z.literal("subscription_updated"),
   subscriptionId: z.string(),
-  row: eventSubscriptionRowSchema,
+  row: syncSubscriptionSchema,
   tags: z.array(syncTagSchema).meta(deprecated),
   customTitle: deprecatedCustomTitleSchema,
   fetchFullContent: z.boolean().optional().meta(deprecated),
@@ -498,7 +498,7 @@ const importCompletedEventSchema = importCompletedEventBaseSchema.transform(with
  * (`BUILD_ID` in `src/lib/build-id.ts`). Not a sync event: it carries no
  * state and never advances a cursor.
  */
-export const helloEventSchema = z.object({ buildId: z.string().optional() });
+export const helloEventSchema = z.object({ buildId: z.string() });
 
 export const ANNOUNCEMENT_LEVELS = ["info", "warning"] as const;
 

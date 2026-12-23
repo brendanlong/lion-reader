@@ -14469,7 +14469,9 @@
                               "timestamp",
                               "updatedAt",
                               "subscriptionIds",
-                              "tagLists"
+                              "tagLists",
+                              "score",
+                              "positions"
                             ],
                             "additionalProperties": false,
                             "title": "entry_state_changed"
@@ -14812,6 +14814,7 @@
                               "subscriptionId",
                               "timestamp",
                               "updatedAt",
+                              "row",
                               "subscription",
                               "feed"
                             ],
@@ -15112,6 +15115,7 @@
                             "required": [
                               "type",
                               "subscriptionId",
+                              "row",
                               "tags",
                               "customTitle",
                               "timestamp",

@@ -1050,22 +1050,6 @@ describe("handleSyncEvent - subscription_created", () => {
   });
 });
 
-// A previous release's publisher, during a deploy, sends no row.
-describe.each([
-  ["subscription_created", () => ({ ...createSubscriptionCreatedEvent(), row: undefined })],
-  ["subscription_updated", () => ({ ...createSubscriptionUpdatedEvent(), row: undefined })],
-])("handleSyncEvent - %s without its row", (_type, event) => {
-  it("fetches the subscription", () => {
-    const fetchSpy = vi.spyOn(queryClient, "fetchQuery").mockResolvedValue(undefined);
-
-    handleSyncEvent(utils, queryClient, event());
-
-    expect(fetchSpy.mock.calls.map(([options]) => options.queryKey)).toEqual([
-      [["subscriptions", "get"], { input: { id: event().subscriptionId }, type: "query" }],
-    ]);
-  });
-});
-
 // ============================================================================
 // subscription_updated Events
 // ============================================================================
