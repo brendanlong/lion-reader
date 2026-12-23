@@ -6,6 +6,7 @@
  */
 
 import { linkableUrl } from "@/server/http/linkable-url";
+import { plainTextToHtml } from "@/lib/plain-text-html";
 import { createHash } from "crypto";
 import { eq, and, isNotNull, sql, type SQL } from "drizzle-orm";
 import type { db as dbType } from "../db";
@@ -142,7 +143,7 @@ function extractToken(toAddress: string): string {
  * Based on subject and content for duplicate detection.
  *
  * @param subject - Email subject
- * @param content - Email content (HTML or text)
+ * @param content - Email content HTML
  * @returns Hexadecimal SHA-256 hash string
  */
 function generateEmailContentHash(subject: string, content: string): string {
@@ -312,19 +313,20 @@ export async function processInboundEmail(
     .limit(1);
   if (existingEntry) return rejectDuplicate(email, owner.id);
 
-  // 7. Process the content: its inlined images moved to storage, and
-  // Readability's extraction, with lower thresholds than web articles since
-  // emails are often shorter. It strips email boilerplate (headers, footers,
-  // unsubscribe links); null if it fails, and the UI only shows the toggle when
-  // both versions exist.
+  // 7. Process the content (a text-only email converted to HTML first): its
+  // inlined images moved to storage, and Readability's extraction, with lower
+  // thresholds than web articles since emails are often shorter. It strips
+  // email boilerplate (headers, footers, unsubscribe links); null if it fails,
+  // and the UI only shows the toggle when both versions exist.
   const entryId = generateUuidv7();
   let html: string | null = null;
   let contentCleaned: string | null = null;
-  if (email.html) {
+  const sourceHtml = email.html || plainTextToHtml(email.text ?? "");
+  if (sourceHtml) {
     let processed: ProcessedArticleContent;
     try {
       processed = await processArticleContent(
-        { html: email.html, contentUrl: null, pluginContent: null, preCleanedContent: null },
+        { html: sourceHtml, contentUrl: null, pluginContent: null, preCleanedContent: null },
         null,
         {
           offload: true,
@@ -346,7 +348,7 @@ export async function processInboundEmail(
     html = processed.contentOriginal;
     contentCleaned = processed.contentCleaned;
   }
-  const contentOriginal = html || email.text || "";
+  const contentOriginal = html ?? "";
   const contentHash = generateEmailContentHash(email.subject, contentOriginal);
 
   // Generate summary from cleaned content if available, otherwise from original.
