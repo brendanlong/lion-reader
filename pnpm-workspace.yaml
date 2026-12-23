@@ -55,8 +55,8 @@ overrides:
   qs: ^6.16.1
   # GHSA-27r3-jxmh-p828: until express wants body-parser >=2.4.0
   express>body-parser: ^2.4.0
-  # GHSA-rj75-hqrm-r3gf: until @tailwindcss/typography wants postcss-selector-parser >=6.1.5
-  "@tailwindcss/typography>postcss-selector-parser": ^6.1.5
+  # GHSA-rj75-hqrm-r3gf, GHSA-67xj-gfww-g738: until @tailwindcss/typography wants postcss-selector-parser >=6.1.6
+  "@tailwindcss/typography>postcss-selector-parser": ^6.1.6
   # GHSA-fxqj-rqcc-2cmp and earlier: until @tailwindcss/postcss wants postcss >=8.5.23
   postcss: ^8.5.23
   # GHSA-w74x-v6f9-j3xg and siblings: until ajv wants fast-uri >=3.1.9
