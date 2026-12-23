@@ -134,9 +134,10 @@ export const feedsRouter = createTRPCRouter({
    * Preview the feed a URL resolves to (`resolveFeedAtUrl`, as subscribing
    * does) without saving anything.
    *
-   * Requires a confirmed account: it triggers outbound fetches, so anonymous
-   * access would be a free scanning/amplification primitive. Also uses the
-   * strict "expensive" rate limit. Open to the native app's token (it previews
+   * Requires a confirmed account: it triggers outbound fetches (up to the
+   * site's common feed paths), so anonymous access would be a free
+   * scanning/amplification primitive. Also uses the strict "expensive" rate
+   * limit. Open to the native app's token (it previews
    * a shared link that turned out to be a feed before subscribing).
    *
    * @param url - The feed URL (or HTML page with feed discovery)
@@ -195,9 +196,8 @@ export const feedsRouter = createTRPCRouter({
    * Every feed a URL could mean (`discoverFeedsAtUrl`; preview and subscribe
    * take the first).
    *
-   * Session-only, confirmed, and on the strict "expensive" rate limit: it fans
-   * out several outbound fetches, so it's a stronger scanning/amplification
-   * primitive than `preview`, and no token client needs it.
+   * Confirmed and on the strict "expensive" rate limit, as `preview` is.
+   * Session-only because only the web form uses it.
    */
   discover: expensiveConfirmedProtectedProcedure
     .meta({

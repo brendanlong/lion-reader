@@ -128,4 +128,29 @@ describe("feed resolution", () => {
     expect(feeds.map((f) => f.url)).toEqual([`${baseUrl}/feed.xml`]);
     expect(requestedPaths).toEqual(["/"]);
   });
+
+  it("previews a feed found by probing without fetching it again", async () => {
+    serve({
+      "/": { body: HTML_WITHOUT_LINKS },
+      "/feed": { type: "application/rss+xml", body: RSS },
+    });
+    const { caller } = await createCallerForNewUser();
+
+    await caller.feeds.preview({ url: `${baseUrl}/` });
+
+    expect(requestedPaths.filter((path) => path === "/feed")).toHaveLength(1);
+  });
+
+  it("takes a feed served as text/html as the feed, not a page to probe from", async () => {
+    serve({
+      "/category/news.xml": { type: "text/html", body: RSS },
+      "/feed": { type: "application/rss+xml", body: RSS },
+    });
+    const { caller } = await createCallerForNewUser();
+
+    const { feed } = await caller.feeds.preview({ url: `${baseUrl}/category/news.xml` });
+
+    expect(feed.url).toBe(`${baseUrl}/category/news.xml`);
+    expect(requestedPaths).toEqual(["/category/news.xml"]);
+  });
 });

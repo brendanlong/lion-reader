@@ -54,10 +54,19 @@ export interface ResolvedFeed {
   parsedFeed: ParsedFeed;
 }
 
-/** What a URL led to: a feed (already fetched), or a page and the feeds found from it. */
-type FeedsAtUrl =
-  | { kind: "feed"; feed: ResolvedFeed; type: DiscoveredFeed["type"] }
-  | { kind: "page"; feeds: DiscoveredFeed[] };
+/** A feed found from a URL, with its contents when finding it meant fetching it. */
+interface FoundFeed extends DiscoveredFeed {
+  fetched?: ResolvedFeed;
+}
+
+function foundFeed(fetched: FetchUrlResult, parsedFeed: ParsedFeed): FoundFeed {
+  return {
+    url: fetched.finalUrl,
+    type: detectFeedType(fetched.text),
+    title: parsedFeed.title || undefined,
+    fetched: { url: fetched.finalUrl, parsedFeed },
+  };
+}
 
 async function parseFetchedFeed(fetched: FetchUrlResult): Promise<ParsedFeed> {
   try {
@@ -72,96 +81,93 @@ async function parseFetchedFeed(fetched: FetchUrlResult): Promise<ParsedFeed> {
 }
 
 /**
- * The feed at a common path, or null if there isn't one. A 429 is rethrown so
- * the remaining probes stop.
+ * The feed in a fetched body, or null. The body decides, not the Content-Type:
+ * some servers label their feed `text/html`.
  */
-async function probeFeedUrl(url: string): Promise<DiscoveredFeed | null> {
+async function parseIfFeed(fetched: FetchUrlResult): Promise<ParsedFeed | null> {
+  if (detectFeedType(fetched.text) === "unknown") return null;
+  try {
+    return await parseFeedAsync(fetched.text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The feed at a common path, or null if there isn't one. A 429 is rethrown so
+ * no further probes start.
+ */
+async function probeFeedUrl(url: string): Promise<FoundFeed | null> {
   try {
     const fetched = await fetchUrl(url, PROBE_TIMEOUT_MS);
-    if (isHtmlContent(fetched.contentType, fetched.text)) return null;
-    const parsedFeed = await parseFeedAsync(fetched.text);
-    return {
-      url: fetched.finalUrl,
-      type: detectFeedType(fetched.text),
-      title: parsedFeed.title || undefined,
-    };
+    const parsedFeed = await parseIfFeed(fetched);
+    return parsedFeed ? foundFeed(fetched, parsedFeed) : null;
   } catch (error) {
     if (getAppErrorCode(error) === "UPSTREAM_RATE_LIMITED") throw error;
     return null;
   }
 }
 
-/** Feeds at the site's common feed paths, stopping at the first batch that finds any. */
-async function probeCommonFeedPaths(pageUrl: string): Promise<DiscoveredFeed[]> {
+/**
+ * Feeds at the site's common feed paths, stopping at the first batch that finds
+ * any. A 429 fails the whole search, even if a probe in its batch found a feed.
+ */
+async function probeCommonFeedPaths(pageUrl: string): Promise<FoundFeed[]> {
   const urls = getCommonFeedUrls(pageUrl);
   for (let i = 0; i < urls.length; i += MAX_CONCURRENT_PROBES) {
     const batch = await Promise.all(urls.slice(i, i + MAX_CONCURRENT_PROBES).map(probeFeedUrl));
-    const found = batch.filter((feed): feed is DiscoveredFeed => feed !== null);
-    // Paths like /feed and /feed/ can redirect to the same feed.
+    const found = batch.filter((feed): feed is FoundFeed => feed !== null);
+    // Several paths (/feed, /rss) can redirect to the same feed.
     if (found.length > 0) return [...new Map(found.map((feed) => [feed.url, feed])).values()];
   }
   return [];
 }
 
 /**
- * Fetches a user-supplied URL once and works out which feeds it means.
+ * Fetches a user-supplied URL once and finds the feeds it means, in order of
+ * preference: the URL itself if it's a feed, else the feeds its page
+ * advertises or the site has at a common path.
  *
  * @throws parseError if the URL is neither a feed nor HTML, upstreamRateLimited
  *   if the site throttles us, or the fetch's own errors
  */
-async function findFeedsAtUrl(inputUrl: string): Promise<FeedsAtUrl> {
+async function findFeedsAtUrl(inputUrl: string): Promise<FoundFeed[]> {
   const requestUrl = (await transformPageUrlToFeed(inputUrl)) ?? inputUrl;
   const fetched = await fetchUrl(requestUrl);
 
   if (!isHtmlContent(fetched.contentType, fetched.text)) {
-    const parsedFeed = await parseFetchedFeed(fetched);
-    return {
-      kind: "feed",
-      feed: { url: fetched.finalUrl, parsedFeed },
-      type: detectFeedType(fetched.text),
-    };
+    return [foundFeed(fetched, await parseFetchedFeed(fetched))];
   }
 
   // Relative hrefs and common paths resolve against the URL the HTML came
   // from: a redirect can change host and path.
   const linked = discoverFeeds(fetched.text, fetched.finalUrl);
-  return {
-    kind: "page",
-    feeds: linked.length > 0 ? linked : await probeCommonFeedPaths(fetched.finalUrl),
-  };
+  if (linked.length > 0) return linked;
+
+  const servedAsHtml = await parseIfFeed(fetched);
+  if (servedAsHtml) return [foundFeed(fetched, servedAsHtml)];
+
+  return probeCommonFeedPaths(fetched.finalUrl);
 }
 
-/**
- * Every feed a user-supplied URL could mean, in order of preference: the URL
- * itself if it's a feed, else the feeds its page advertises or the site has
- * at a common path.
- */
+/** Every feed a user-supplied URL could mean (`findFeedsAtUrl`). */
 export async function discoverFeedsAtUrl(inputUrl: string): Promise<DiscoveredFeed[]> {
-  const found = await findFeedsAtUrl(inputUrl);
-  if (found.kind === "page") return found.feeds;
-  return [
-    {
-      url: found.feed.url,
-      type: found.type,
-      title: found.feed.parsedFeed.title || undefined,
-    },
-  ];
+  const feeds = await findFeedsAtUrl(inputUrl);
+  return feeds.map(({ url, type, title }) => ({ url, type, title }));
 }
 
 /**
- * Fetches the feed a user-supplied URL means: the first of `discoverFeedsAtUrl`.
+ * Fetches the feed a user-supplied URL means: the first of `findFeedsAtUrl`.
  *
  * @throws validation if no feed is found, parseError if the content isn't a
  *   feed, upstreamRateLimited, or the fetch's own errors
  */
 export async function resolveFeedAtUrl(inputUrl: string): Promise<ResolvedFeed> {
-  const found = await findFeedsAtUrl(inputUrl);
-  if (found.kind === "feed") return found.feed;
-
-  const [first] = found.feeds;
+  const [first] = await findFeedsAtUrl(inputUrl);
   if (!first) {
     throw errors.validation("No feeds found at this URL");
   }
+  if (first.fetched) return first.fetched;
   const fetched = await fetchUrl(first.url);
   return { url: fetched.finalUrl, parsedFeed: await parseFetchedFeed(fetched) };
 }
