@@ -2,8 +2,8 @@
  * Feed discovery from HTML pages.
  * Parses HTML to find <link rel="alternate"> tags pointing to RSS/Atom/JSON feeds.
  *
- * Uses htmlparser2 SAX parsing for efficiency - exits early after </head>
- * since feed links are only in the head section.
+ * Scans the whole document: YouTube channel pages put the link after
+ * `</head>`, 50KB into a 2.5MB page (#2506).
  */
 
 import { createSaxParser } from "@/server/html/sax";
@@ -114,8 +114,6 @@ function resolveUrl(href: string | undefined, baseUrl: string): string | null {
  * - rel="alternate" (or rel containing "alternate")
  * - type="application/rss+xml" or type="application/atom+xml"
  *
- * Uses SAX parsing for efficiency and exits early after </head>.
- *
  * @param html - The HTML content to parse
  * @param baseUrl - The base URL for resolving relative URLs
  * @returns An array of discovered feeds (may be empty)
@@ -163,12 +161,6 @@ export function discoverFeeds(html: string, baseUrl: string): DiscoveredFeed[] {
           // Extract title if present
           title: attribs.title || undefined,
         });
-      }
-    },
-    onclosetag(name) {
-      // Exit early after </head> - no feed links in body
-      if (name === "head") {
-        parser.pause();
       }
     },
   });
