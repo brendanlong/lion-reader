@@ -8,15 +8,10 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../../src/server/db";
-import { jobs, feeds, subscriptions, users } from "../../src/server/db/schema";
+import { jobs } from "../../src/server/db/schema";
 import {
   claimJob,
   finishJob,
-  getJobPayload,
-  ensureFeedJob,
-  scheduleFeedJobBy,
-  scheduleFeedRefreshNow,
-  claimFeedJob,
   claimSingletonJob,
   seedSingletonJobs,
   SINGLETON_JOB_TYPES,
@@ -25,7 +20,7 @@ import {
 } from "../../src/server/jobs/queue";
 import { runJobHandler } from "../../src/server/jobs/worker";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
-import { createTestFeed, createTestJob, createTestSubscription, createTestUser } from "./helpers";
+import { createTestJob } from "./helpers";
 
 // A valid UUID that doesn't exist in the database
 const NON_EXISTENT_JOB_ID = "00000000-0000-7000-8000-000000000000";
@@ -49,18 +44,9 @@ async function listJobs(options: { type?: JobType; limit?: number } = {}) {
   return db.select().from(jobs).limit(limit);
 }
 
-async function createSubscribedFeed(): Promise<string> {
-  const feedId = await createTestFeed();
-  await createTestSubscription(await createTestUser(), feedId);
-  return feedId;
-}
-
 describe("Job Queue", () => {
   async function cleanup(): Promise<void> {
     await db.delete(jobs);
-    await db.delete(subscriptions);
-    await db.delete(feeds);
-    await db.delete(users);
   }
 
   beforeEach(cleanup);
@@ -131,7 +117,10 @@ describe("Job Queue", () => {
 
     it("claims only one-time jobs", async () => {
       await createTestJob({ type: "renew_websub", payload: {} });
-      await createTestJob({ type: "fetch_feed", payload: { feedId: "test-feed-id" } });
+      await createTestJob({
+        type: "fetch_full_content",
+        payload: { feedId: generateUuidv7(), entryIds: [] },
+      });
       const oneTime = await createTestJob({
         type: "process_opml_import",
         payload: { importId: generateUuidv7() },
@@ -240,8 +229,8 @@ describe("Job Queue", () => {
     });
 
     it("rejects non-singleton job types", async () => {
-      await expect(claimSingletonJob("fetch_feed")).rejects.toThrow(
-        "fetch_feed is not a singleton job type"
+      await expect(claimSingletonJob("process_opml_import")).rejects.toThrow(
+        "process_opml_import is not a singleton job type"
       );
     });
 
@@ -387,245 +376,6 @@ describe("Job Queue", () => {
       expect(
         await finishJob(NON_EXISTENT_JOB_ID, { success: true, nextRunAt: new Date() })
       ).toBeNull();
-    });
-  });
-
-  describe("feed job helpers", () => {
-    it("ensureFeedJob creates a new job", async () => {
-      const feedId = generateUuidv7();
-      const job = await ensureFeedJob(db, feedId);
-
-      expect(job.type).toBe("fetch_feed");
-      expect(getJobPayload(job, "fetch_feed").feedId).toBe(feedId);
-    });
-
-    it("ensureFeedJob does not create duplicate jobs under concurrency (#952)", async () => {
-      const feedId = generateUuidv7();
-
-      // Fire several concurrent ensureFeedJob calls for the same feed. The
-      // partial unique index + ON CONFLICT must collapse these to a single row
-      // (the old UPDATE-then-INSERT could let several inserts win the race).
-      const results = await Promise.all(Array.from({ length: 8 }, () => ensureFeedJob(db, feedId)));
-
-      const allJobs = await listJobs({ type: "fetch_feed" });
-      expect(allJobs).toHaveLength(1);
-      // Every caller resolves to the one surviving row.
-      for (const job of results) {
-        expect(job.id).toBe(allJobs[0].id);
-      }
-    });
-
-    it("ensureFeedJob keeps an existing non-null next_run_at", async () => {
-      const feedId = generateUuidv7();
-      const scheduled = new Date(Date.now() + 3 * 60 * 60 * 1000);
-
-      await createTestJob({ type: "fetch_feed", payload: { feedId }, nextRunAt: scheduled });
-
-      // Re-ensuring should not disturb an already-scheduled next_run_at.
-      const job = await ensureFeedJob(db, feedId);
-      expect(job.nextRunAt!.getTime()).toBe(scheduled.getTime());
-    });
-
-    it("scheduleFeedJobBy moves a job's run up but never later", async () => {
-      const feedId = generateUuidv7();
-      await createTestJob({
-        type: "fetch_feed",
-        payload: { feedId },
-        nextRunAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      });
-
-      const sooner = new Date(Date.now() + 60 * 60 * 1000);
-      expect((await scheduleFeedJobBy(feedId, sooner))!.nextRunAt!.getTime()).toBe(
-        sooner.getTime()
-      );
-
-      const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
-      expect((await scheduleFeedJobBy(feedId, later))!.nextRunAt!.getTime()).toBe(sooner.getTime());
-    });
-
-    it("scheduleFeedRefreshNow creates a force-reprocess job set to run now", async () => {
-      const feedId = generateUuidv7();
-      const job = await scheduleFeedRefreshNow(db, feedId);
-
-      expect(job.type).toBe("fetch_feed");
-      const payload = getJobPayload(job, "fetch_feed");
-      expect(payload.feedId).toBe(feedId);
-      expect(typeof payload.forceReprocessRequestedAt).toBe("string");
-      expect(job.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now());
-
-      // Single-flight: still exactly one job for the feed.
-      expect(await listJobs({ type: "fetch_feed" })).toHaveLength(1);
-    });
-
-    it("scheduleFeedRefreshNow pulls an already-scheduled job forward and sets the token", async () => {
-      const feedId = generateUuidv7();
-      const future = new Date(Date.now() + 3 * 60 * 60 * 1000);
-      await createTestJob({ type: "fetch_feed", payload: { feedId }, nextRunAt: future });
-
-      const job = await scheduleFeedRefreshNow(db, feedId);
-
-      // Coalesced onto the existing single job, pulled forward, token merged in,
-      // feedId preserved.
-      expect(await listJobs({ type: "fetch_feed" })).toHaveLength(1);
-      expect(job.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now());
-      const payload = getJobPayload(job, "fetch_feed");
-      expect(payload.feedId).toBe(feedId);
-      expect(typeof payload.forceReprocessRequestedAt).toBe("string");
-    });
-
-    it("finishJob consumes the forceReprocess token on a successful run", async () => {
-      const feedId = await createSubscribedFeed();
-      await scheduleFeedRefreshNow(db, feedId);
-      const claimed = await claimFeedJob();
-      const claimedAt = getJobPayload(claimed!, "fetch_feed").forceReprocessRequestedAt;
-      expect(typeof claimedAt).toBe("string");
-
-      const cadence = new Date(Date.now() + 60 * 60 * 1000);
-      const finished = await finishJob(claimed!.id, {
-        success: true,
-        nextRunAt: cadence,
-        consumeForceReprocess: { claimedAt: claimedAt ?? null },
-      });
-
-      // Token consumed, feedId preserved, normal cadence used.
-      expect(getJobPayload(finished!, "fetch_feed").forceReprocessRequestedAt).toBeUndefined();
-      expect(getJobPayload(finished!, "fetch_feed").feedId).toBe(feedId);
-      expect(finished!.nextRunAt!.getTime()).toBe(cadence.getTime());
-    });
-
-    it("finishJob keeps a mid-run re-armed token and re-runs now (no lost request)", async () => {
-      // Two subscribers race a running forced fetch: sub1 arms + the worker
-      // claims; sub2 re-arms with a newer token while the fetch runs. The finish
-      // must NOT drop sub2's request — it keeps the token and pulls next_run to
-      // now so the fetch re-runs and covers sub2.
-      const feedId = await createSubscribedFeed();
-      await scheduleFeedRefreshNow(db, feedId);
-      const claimed = await claimFeedJob();
-      const claimedAt = getJobPayload(claimed!, "fetch_feed").forceReprocessRequestedAt!;
-
-      // Re-arm with a strictly-later token (simulate sub2 mid-run).
-      await db
-        .update(jobs)
-        .set({
-          payload: sql`${jobs.payload} || jsonb_build_object('forceReprocessRequestedAt', ${new Date(Date.now() + 1000).toISOString()}::text)`,
-        })
-        .where(eq(jobs.id, claimed!.id));
-
-      const finished = await finishJob(claimed!.id, {
-        success: true,
-        nextRunAt: new Date(Date.now() + 60 * 60 * 1000),
-        consumeForceReprocess: { claimedAt: claimedAt ?? null },
-      });
-
-      // Token still present (sub2's request survives) and scheduled to run now.
-      expect(getJobPayload(finished!, "fetch_feed").forceReprocessRequestedAt).toBeDefined();
-      expect(finished!.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now());
-    });
-
-    it("finishJob after an ordinary poll runs now if a request landed mid-run", async () => {
-      // A plain poll (no token at claim) finishes while a subscribe arms the job.
-      // The finish must honor the pending request: keep it and run now.
-      const feedId = await createSubscribedFeed();
-      await createTestJob({ type: "fetch_feed", payload: { feedId }, nextRunAt: new Date() });
-      const claimed = await claimFeedJob();
-      expect(getJobPayload(claimed!, "fetch_feed").forceReprocessRequestedAt).toBeUndefined();
-
-      // A subscribe arms the job during the run.
-      await scheduleFeedRefreshNow(db, feedId);
-
-      const finished = await finishJob(claimed!.id, {
-        success: true,
-        nextRunAt: new Date(Date.now() + 60 * 60 * 1000),
-        consumeForceReprocess: { claimedAt: null },
-      });
-
-      expect(getJobPayload(finished!, "fetch_feed").forceReprocessRequestedAt).toBeDefined();
-      expect(finished!.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now());
-    });
-  });
-
-  describe("claimFeedJob (data-driven)", () => {
-    it("does not claim feed job when no active subscribers", async () => {
-      // Create a feed
-      const feedId = await createTestFeed();
-
-      // Create a job due to run
-      await createTestJob({
-        type: "fetch_feed",
-        payload: { feedId },
-        nextRunAt: new Date(Date.now() - 1000), // 1 second ago
-      });
-
-      // No subscriptions - job should not be claimed
-      const claimed = await claimFeedJob();
-      expect(claimed).toBeNull();
-    });
-
-    it("claims feed job when there are active subscribers", async () => {
-      // Create a test user
-      const userId = await createTestUser();
-
-      // Create a feed
-      const feedId = await createTestFeed();
-
-      // Create an active subscription
-      await createTestSubscription(userId, feedId);
-
-      // Create a job due to run
-      await createTestJob({
-        type: "fetch_feed",
-        payload: { feedId },
-        nextRunAt: new Date(Date.now() - 1000), // 1 second ago
-      });
-
-      // Has subscriber - job should be claimed
-      const claimed = await claimFeedJob();
-      expect(claimed).not.toBeNull();
-      expect(getJobPayload(claimed!, "fetch_feed").feedId).toBe(feedId);
-    });
-
-    it("does not claim feed job when subscriber has unsubscribed", async () => {
-      // Create a test user
-      const userId = await createTestUser();
-
-      // Create a feed
-      const feedId = await createTestFeed();
-
-      // Create an unsubscribed subscription
-      await createTestSubscription(userId, feedId, { unsubscribedAt: new Date() });
-
-      // Create a job due to run
-      await createTestJob({
-        type: "fetch_feed",
-        payload: { feedId },
-        nextRunAt: new Date(Date.now() - 1000), // 1 second ago
-      });
-
-      // No active subscribers - job should not be claimed
-      const claimed = await claimFeedJob();
-      expect(claimed).toBeNull();
-    });
-
-    it("does not claim feed job scheduled for the future", async () => {
-      // Create a test user
-      const userId = await createTestUser();
-
-      // Create a feed
-      const feedId = await createTestFeed();
-
-      // Create an active subscription
-      await createTestSubscription(userId, feedId);
-
-      // Create a job scheduled for the future
-      await createTestJob({
-        type: "fetch_feed",
-        payload: { feedId },
-        nextRunAt: new Date(Date.now() + 60 * 60 * 1000), // 1 hour from now
-      });
-
-      // Not due yet - job should not be claimed
-      const claimed = await claimFeedJob();
-      expect(claimed).toBeNull();
     });
   });
 });

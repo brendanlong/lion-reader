@@ -1,6 +1,8 @@
 # Feed Fetching & WebSub (`src/server/feed/`)
 
-Pipeline diagram: `docs/diagrams/feed-fetcher.d2`. Scheduling and backoff are in `scheduling.ts`.
+Pipeline diagram: `docs/diagrams/feed-fetcher.d2`. Scheduling and backoff are in `scheduling.ts`; the schedule itself lives on the feed row (`fetch-schedule.ts`).
+
+- **Every path that activates a web subscription calls `scheduleFeedForSubscriber` in its transaction.** A feed nobody subscribes to is unscheduled, only that call schedules it again, and its lock is what stops a concurrent unschedule from stranding the new subscriber.
 
 ## Fetching
 

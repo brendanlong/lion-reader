@@ -56,7 +56,7 @@ Every badge reads one trigger-maintained counter (spam excluded; the list is in 
 2. `user_entries` rows.
 3. `subscription_entries` rows.
    - A statement inserting both (`insertUserEntriesWithMemberships`) is consistent with this: its new `user_entries` rows are invisible to everyone else, so what matters is that it locks subscriptions before users, and the `user_entries` insert trigger locks users, for All, once a row has `active_memberships > 0`; so the membership insert is the main statement, whose triggers fire first.
-   - Exception: a redirect merge's survivor populate can add a membership to a row the user already holds through another subscription, which its trigger then updates after locking subscriptions and users. That's rare, and a deadlock there fails the fetch job, whose retry redoes the merge.
+   - Exception: a redirect merge's survivor populate can add a membership to a row the user already holds through another subscription, which its trigger then updates after locking subscriptions and users. That's rare, and a deadlock there fails the fetch, whose retry redoes the merge.
 4. Subscriptions.
    - Exception: a first save creates the saved subscription before its membership, contended only by another first save for that user.
 5. Users.

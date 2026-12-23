@@ -29,7 +29,6 @@ import {
   MAX_PENDING_FULL_CONTENT_ENTRIES,
   MAX_RUNNING_FULL_CONTENT_JOBS,
   DEFAULT_JOB_TIMEOUT_MS,
-  ensureFeedJob,
 } from "../../src/server/jobs/queue";
 import { RATE_LIMIT_CONFIGS } from "../../src/server/rate-limit";
 import { MIN_FETCH_INTERVAL_SECONDS } from "../../src/server/feed/scheduling";
@@ -637,17 +636,19 @@ describe("ingestWebsubNotification", () => {
     /** Seeds a feed and spends its whole push budget on new entries. */
     async function exhaustBudget(emailPrefix: string, lastPoll: Date) {
       const { feed } = await seedPushFeed(emailPrefix, lastPoll);
-      await ensureFeedJob(db, feed.id, new Date(Date.now() + 24 * 60 * 60 * 1000));
+      await db
+        .update(feeds)
+        .set({ nextFetchAt: new Date(Date.now() + 24 * 60 * 60 * 1000) })
+        .where(eq(feeds.id, feed.id));
       const { capacity } = RATE_LIMIT_CONFIGS.websubPush;
       const flood = multiPushBody("flood", capacity, new Date());
       await expect(ingestWebsubNotification(feed, flood)).resolves.toBe("processed");
       return { feed, flood };
     }
 
-    async function feedJob(feedId: string) {
-      const [job] = await db.select().from(jobs).where(eq(jobs.type, "fetch_feed"));
-      expect(getJobPayload(job, "fetch_feed").feedId).toBe(feedId);
-      return job;
+    async function nextFetchAt(feedId: string): Promise<Date | null> {
+      const [feed] = await db.select().from(feeds).where(eq(feeds.id, feedId));
+      return feed.nextFetchAt;
     }
 
     it("drops a push that would write past the budget and polls once the minimum interval allows", async () => {
@@ -669,7 +670,7 @@ describe("ingestWebsubNotification", () => {
 
       // The poll that picks it up waits out the minimum interval since the last
       // one, rather than running now or waiting for the backup poll.
-      expect((await feedJob(feed.id)).nextRunAt?.getTime()).toBe(
+      expect((await nextFetchAt(feed.id))?.getTime()).toBe(
         lastPoll.getTime() + MIN_FETCH_INTERVAL_SECONDS * 1000
       );
     });
@@ -677,10 +678,9 @@ describe("ingestWebsubNotification", () => {
     it("leaves a failing feed's backoff alone", async () => {
       const { feed } = await exhaustBudget("pushfailing", new Date(Date.now() - 60 * 1000));
       const backoff = new Date(Date.now() + 6 * 60 * 60 * 1000);
-      await db.update(jobs).set({ nextRunAt: backoff }).where(eq(jobs.type, "fetch_feed"));
       const [failing] = await db
         .update(feeds)
-        .set({ consecutiveFailures: 1 })
+        .set({ consecutiveFailures: 1, nextFetchAt: backoff })
         .where(eq(feeds.id, feed.id))
         .returning();
 
@@ -688,7 +688,7 @@ describe("ingestWebsubNotification", () => {
         ingestWebsubNotification(failing, pushBody("late", "Late", new Date()))
       ).resolves.toBe("rate_limited");
 
-      expect((await feedJob(feed.id)).nextRunAt?.getTime()).toBe(backoff.getTime());
+      expect(await nextFetchAt(feed.id)).toEqual(backoff);
     });
   });
 });

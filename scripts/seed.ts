@@ -91,7 +91,11 @@ async function seed() {
     },
   ];
 
-  const feeds = await db.insert(schema.feeds).values(feedsData).returning();
+  // Due now, as subscribing makes a feed.
+  const feeds = await db
+    .insert(schema.feeds)
+    .values(feedsData.map((feed) => ({ ...feed, nextFetchAt: new Date() })))
+    .returning();
   console.log(`  Created ${feeds.length} feeds`);
 
   // Create sample entries for each feed
@@ -167,19 +171,6 @@ async function seed() {
     ON CONFLICT DO NOTHING
   `);
   console.log(`  Created ${userEntriesData.length} user entries`);
-
-  // Create a sample job
-  console.log("\nCreating sample job...");
-  const now = new Date();
-  await db.insert(schema.jobs).values({
-    id: generateUuidv7(),
-    type: "fetch_feed",
-    payload: { feedId: feeds[0].id },
-    nextRunAt: now,
-    createdAt: now,
-    updatedAt: now,
-  });
-  console.log("  Created 1 sample job");
 
   console.log("\n✓ Seed completed successfully!");
   console.log("\nYou can log in with:");

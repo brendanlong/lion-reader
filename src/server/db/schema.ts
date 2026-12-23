@@ -474,10 +474,17 @@ export const feeds = pgTable("feeds", {
   // removed, or seen again). entries.last_seen_at matches it for entries
   // currently in the feed.
   lastEntriesUpdatedAt: timestamp("last_entries_updated_at", { withTimezone: true }),
-  // Informational copy of the schedule for display surfaces (feed stats,
-  // broken feeds, admin). The authoritative value is jobs.next_run_at —
-  // job claiming never reads this column, and the two can drift.
+  // The feed's fetch schedule, which the worker claims from
+  // (`feed/fetch-schedule.ts`). NULL while nobody subscribes: a subscribe
+  // schedules it again.
   nextFetchAt: timestamp("next_fetch_at", { withTimezone: true }),
+  // When a worker claimed the feed's running fetch; NULL when none runs.
+  fetchStartedAt: timestamp("fetch_started_at", { withTimezone: true }),
+  // A pending forced refresh (`requestFeedRefresh`): the next fetch ignores
+  // cache validators and reprocesses every entry. Its value is the request
+  // time, which a finishing fetch compares to tell whether a new request came
+  // in while it ran.
+  refreshRequestedAt: timestamp("refresh_requested_at", { withTimezone: true }),
   // When the last poll's entries stop counting as current for a new
   // subscriber: the next poll by the feed's own cadence, ignoring the WebSub
   // backup interval (`NextFetchResult.staleAt`, `shouldRefetchOnSubscribe`).
@@ -976,11 +983,8 @@ export const visibleEntries = pgView("visible_entries", {
 /**
  * Jobs table - Postgres-based job queue for background processing.
  *
- * One job per scheduled task (e.g., one per feed for fetch_feed jobs).
- * Jobs are persistent and reused across runs, not created/completed per execution.
- *
- * Note: Job eligibility is determined by data state (e.g., feeds with active subscribers),
- * not by an enabled flag. The job table tracks scheduling state only.
+ * Singleton jobs are one persistent row each, reused across runs; one-time jobs
+ * are deleted once they run (`JobLane` in src/server/jobs/queue.ts).
  */
 export const jobs = pgTable("jobs", {
   id: uuid("id").primaryKey(),
