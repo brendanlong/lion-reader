@@ -120,6 +120,7 @@ export const feedStatsRouter = createTRPCRouter({
       // Using correlated scalar subqueries here caused Postgres to re-execute the
       // entries scan for every reference (up to 4x per feed row); the lateral
       // aggregates COUNT and MIN(fetched_at) once per feed instead (#830).
+      // idx_entries_owner_feed_fetched makes it an index-only scan (#2157).
       const entryStatsSq = ctx.db
         .select({
           totalCount: count().as("total_count"),
