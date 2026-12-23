@@ -371,6 +371,19 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aChangeTheAppMustUpdateToSendIsKept() = runTest {
+        serve(entry("a"))
+        engine.sync()
+        reader.setRead(listOf("a"), true)
+
+        server.stateWriteFailure = HttpStatusCode.Forbidden
+        server.stateWriteFailureBody = UPDATE_REQUIRED_BODY
+        assertFailsWith<ApiException> { engine.flushOutbox() }
+
+        assertEquals(1, db.outboxQueries.countStates().executeAsOne())
+    }
+
+    @Test
     fun anEntryGoneFromTheServerGoesWithThePullAfterASend() = runTest {
         serve(entry("a"))
         engine.sync()

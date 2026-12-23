@@ -82,6 +82,28 @@ fun Context.saveWebPage(url: String) {
     )
 }
 
+/**
+ * Opens where this install updates from: its Play listing if Play installed it, else the GitHub
+ * releases (a GitHub APK is signed differently, so Play can't update it).
+ */
+fun Context.openAppUpdate() {
+    val installer =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packageManager.getInstallSourceInfo(packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION") packageManager.getInstallerPackageName(packageName)
+        }
+    val url =
+        if (installer == PLAY_STORE_PACKAGE) {
+            "https://play.google.com/store/apps/details?id=$packageName"
+        } else {
+            "https://github.com/brendanlong/lion-reader/releases"
+        }
+    openWebPage(url)
+}
+
+private const val PLAY_STORE_PACKAGE = "com.android.vending"
+
 /** The activity this context is, or wraps (Compose's `LocalContext` may be a wrapper). */
 private tailrec fun Context.findActivity(): Activity? =
     when (this) {

@@ -1,5 +1,6 @@
 import { Registry, collectDefaultMetrics, Counter, Histogram, Gauge } from "prom-client";
 import type { TTSProviderId } from "@/lib/narration/types";
+import { parseAndroidAppVersion } from "@/server/auth/android-app-version";
 import type { VoiceDownloadErrorType } from "@/lib/telemetry";
 
 /**
@@ -154,25 +155,15 @@ export function trackTrpcProcedure(
 
 /**
  * Requests made with the Android app's OAuth token, by app version: which
- * installed versions are still in use, so API fields only old installs read can
- * be dropped once they stop showing up (#1846). Counts requests, not installs.
- *
- * The app sends `LionReader-Android/<versionName> (<versionCode>)`; releases
- * up to 0.6.0 send it without ` (<versionCode>)`. Release versionNames are
- * X.Y.Z and versionCodes X*1000000 + Y*1000 + Z
- * (`.github/workflows/android-release.yml`); debug builds' versionCode is 1.
+ * installed versions are still in use, so `MIN_ANDROID_VERSION_CODE` can be
+ * raised once a version stops showing up (#1846, #2509). Counts requests, not
+ * installs.
  */
 const androidAppRequestsTotal = getOrCreate(Counter, {
   name: "android_app_requests_total",
   help: 'Requests authenticated with the Android app\'s token, by app version ("debug": a debug build; "other": unrecognized User-Agent)',
   labelNames: ["version"] as const,
 });
-
-const ANDROID_USER_AGENT =
-  /^LionReader-Android\/(\d{1,4})\.(\d{1,3})\.(\d{1,3})(?: \((\d{1,10})\))?$/;
-
-/** The versionCode debug builds report (`kmp/androidApp/build.gradle.kts`). */
-const DEBUG_VERSION_CODE = 1;
 
 /**
  * The most distinct versions given their own label, so a client sending
@@ -193,26 +184,17 @@ const androidVersionsSeen: Set<string> = ((globalThis as GlobalWithVersionsSeen)
 
 /**
  * The `version` label for a User-Agent: the app's versionName; "debug" for a
- * debug build; or "other" when the User-Agent isn't the app's, its versionCode
- * doesn't match its versionName, or `seen` already holds the cap of versions.
- * Adds a newly labeled version to `seen`.
+ * debug build; or "other" when it isn't a release's (`parseAndroidAppVersion`)
+ * or `seen` already holds the cap of versions. Adds a newly labeled version to
+ * `seen`.
  */
 export function androidAppVersionLabel(userAgent: string | null, seen: Set<string>): string {
-  const match = userAgent?.match(ANDROID_USER_AGENT);
-  if (!match) return "other";
-  const [, major, minor, patch, code] = match;
-  if (code !== undefined) {
-    const versionCode = Number(code);
-    if (versionCode === DEBUG_VERSION_CODE) return "debug";
-    if (versionCode !== Number(major) * 1_000_000 + Number(minor) * 1_000 + Number(patch)) {
-      return "other";
-    }
-  }
-  const version = `${Number(major)}.${Number(minor)}.${Number(patch)}`;
-  if (seen.has(version)) return version;
+  const version = parseAndroidAppVersion(userAgent);
+  if (version.kind !== "release") return version.kind === "debug" ? "debug" : "other";
+  if (seen.has(version.versionName)) return version.versionName;
   if (seen.size >= MAX_ANDROID_VERSION_LABELS) return "other";
-  seen.add(version);
-  return version;
+  seen.add(version.versionName);
+  return version.versionName;
 }
 
 export function trackAndroidAppRequest(userAgent: string | null): void {
