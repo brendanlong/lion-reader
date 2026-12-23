@@ -11,11 +11,12 @@
  * aren't relevant to the client. Using Zod's default strip behavior, these
  * extra fields are ignored during parsing.
  *
- * Add a new field as required, with no client fallback for a server a release
- * behind that omits it: `parseSyncEvent` drops an event that fails its schema,
- * so during a rolling deploy the worst case is a few minutes of stale state,
- * which the next list refresh or count-bearing event corrects, and the `hello`
- * build id reloads the tab on its next navigation.
+ * Add a new field as required, with no fallback for a server a release behind
+ * that omits it. During a rolling deploy such an event is dropped (by
+ * `parseSyncEvent` in the browser, `parseUserEvent` between servers), and a
+ * `sync.events` page carrying one fails and is retried until a current server
+ * answers. The worst case is a few minutes of stale state, which the next list
+ * refresh or count-bearing event corrects.
  */
 
 import { z } from "zod";
@@ -219,7 +220,7 @@ const deprecatedCreatedSubscriptionSchema = z
     subscribedAt: z.string(),
     unreadCount: z.number(),
     tags: z.array(syncTagSchema),
-    fetchFullContent: z.boolean().optional(),
+    fetchFullContent: z.boolean(),
   })
   .meta(deprecated);
 const deprecatedCreatedFeedSchema = z
@@ -409,7 +410,7 @@ export const subscriptionUpdatedEventSchema = z.object({
   row: syncSubscriptionSchema,
   tags: z.array(syncTagSchema).meta(deprecated),
   customTitle: deprecatedCustomTitleSchema,
-  fetchFullContent: z.boolean().optional().meta(deprecated),
+  fetchFullContent: z.boolean().meta(deprecated),
   timestamp: timestampWithDefault,
   updatedAt: z.string(),
 });

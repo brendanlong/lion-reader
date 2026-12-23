@@ -1,6 +1,6 @@
 /**
- * Redis events cross a rolling deploy: an SSE server must parse what the
- * previous release publishes, and vice versa.
+ * What the server-side Redis event schemas accept beyond the client ones: the
+ * fields only servers read, and the ones publishers may leave out.
  */
 
 import { describe, expect, it } from "vitest";

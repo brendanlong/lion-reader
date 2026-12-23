@@ -14646,7 +14646,8 @@
                                   "customTitle",
                                   "subscribedAt",
                                   "unreadCount",
-                                  "tags"
+                                  "tags",
+                                  "fetchFullContent"
                                 ],
                                 "additionalProperties": false,
                                 "deprecated": true
@@ -15102,8 +15103,8 @@
                                 ]
                               },
                               "fetchFullContent": {
-                                "deprecated": true,
-                                "type": "boolean"
+                                "type": "boolean",
+                                "deprecated": true
                               },
                               "timestamp": {
                                 "type": "string"
@@ -15118,6 +15119,7 @@
                               "row",
                               "tags",
                               "customTitle",
+                              "fetchFullContent",
                               "timestamp",
                               "updatedAt"
                             ],
