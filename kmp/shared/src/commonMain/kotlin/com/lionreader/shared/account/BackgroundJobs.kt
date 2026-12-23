@@ -63,8 +63,8 @@ sealed interface SaveOutcome {
 
 /**
  * Saves a shared link to the account, for a background job that waits for a network. It only gives
- * up when the server rejects the link or the user isn't signed in; anything else is tried again
- * (saving a URL twice just updates the article).
+ * up when the server rejects the link or the user isn't signed in; anything else, an app update the
+ * server asks for included, is tried again (saving a URL twice just updates the article).
  */
 suspend fun ServerConnection.saveLink(url: String): SaveOutcome =
     save("Lion Reader couldn't save this link.") { api.saveArticle(url).title }
@@ -105,6 +105,8 @@ private suspend fun ServerConnection.save(
             return SaveOutcome.IsFeed
         when (val why = e.apiFailure()) {
             ApiFailure.SignedOut -> SaveOutcome.Failed(SIGN_IN_TO_SAVE)
+            // Kept for the updated app to send.
+            is ApiFailure.UpdateRequired -> SaveOutcome.Retry(why.message)
             is ApiFailure.Rejected -> SaveOutcome.Failed(why.message ?: rejected)
             else -> SaveOutcome.Retry(why.message)
         }
