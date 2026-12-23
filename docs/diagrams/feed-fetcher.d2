@@ -1,5 +1,5 @@
 # Background Feed Fetcher Architecture
-# Job queue → Worker → Feed processing → Entry storage
+# Feed schedule → Worker → Feed processing → Entry storage
 
 direction: down
 
@@ -12,25 +12,24 @@ title: {
 }
 
 # ==============================================================================
-# Job Queue System
+# Feed Schedule (src/server/feed/fetch-schedule.ts)
 # ==============================================================================
 
 queue: {
-  label: Job Queue (Postgres)
+  label: Feed Schedule (Postgres)
   style.fill: "#e3f2fd"
 
-  jobs_table: {
-    label: jobs table
+  feeds_table: {
+    label: feeds table
     shape: cylinder
     style.fill: "#64b5f6"
 
     schema: |md
-      - id: UUID
-      - type: a JobType (JobPayloads in src/server/jobs/queue.ts)
-      - payload: jsonb (e.g. { feedId })
-      - next_run_at: timestamp
-      - running_since: timestamp
+      - next_fetch_at: timestamp (NULL: nobody subscribes)
+      - fetch_started_at: timestamp
+      - refresh_requested_at: timestamp (forced refresh)
       - consecutive_failures: int
+      - last_error: text
     |
   }
 
@@ -40,15 +39,15 @@ queue: {
     style.fill: "#90caf9"
 
     sql: |sql
-      UPDATE jobs SET running_since = now()
+      UPDATE feeds SET fetch_started_at = now()
       WHERE id = (
-        SELECT id FROM jobs
-        WHERE next_run_at <= now()
-          -- a job running past STALE_JOB_THRESHOLD_MS
+        SELECT id FROM feeds
+        WHERE next_fetch_at <= now()
+          -- a fetch running past STALE_JOB_THRESHOLD_MS
           -- is claimed again
-          AND (running_since IS NULL
-               OR running_since < now() - threshold)
-        ORDER BY next_run_at
+          AND (fetch_started_at IS NULL
+               OR fetch_started_at < now() - threshold)
+        ORDER BY next_fetch_at
         LIMIT 1
         FOR UPDATE SKIP LOCKED
       )
@@ -84,9 +83,9 @@ worker: {
     style.fill: "#ffe0b2"
 
     fetch_feed: {
-      label: fetch_feed
+      label: handleFetchFeed
       shape: rectangle
-      tooltip: "Fetch and process a feed"
+      tooltip: "Fetch and process a claimed feed"
     }
 
     others: {
@@ -230,11 +229,11 @@ notifications: {
 # Connections - Job Claiming
 # ==============================================================================
 
-queue.jobs_table -> queue.claim_query: "Query due jobs" {
+queue.feeds_table -> queue.claim_query: "Query due feeds" {
   style.stroke: "#1976d2"
 }
 
-queue.claim_query -> worker.main_loop: "Claim job (row lock)" {
+queue.claim_query -> worker.main_loop: "Claim feed (row lock)" {
   style.stroke: "#1976d2"
   style.stroke-width: 2
 }
@@ -295,18 +294,18 @@ pipeline.fetch -> results.error: "4xx/5xx/timeout" {
 }
 
 # ==============================================================================
-# Connections - Update Job
+# Connections - Update Schedule
 # ==============================================================================
 
-results.success -> queue.jobs_table: "Update next_run_at" {
+results.success -> queue.feeds_table: "Update next_fetch_at" {
   style.stroke: "#4caf50"
 }
 
-results.not_modified -> queue.jobs_table: "Update next_run_at" {
+results.not_modified -> queue.feeds_table: "Update next_fetch_at" {
   style.stroke: "#8bc34a"
 }
 
-results.error -> queue.jobs_table: "Backoff next_run_at" {
+results.error -> queue.feeds_table: "Backoff next_fetch_at" {
   style.stroke: "#f44336"
 }
 
@@ -334,13 +333,13 @@ sequence: {
   style.stroke: "#e0e0e0"
 
   flow: |md
-    1. Worker polls for due jobs (SELECT FOR UPDATE SKIP LOCKED)
-    2. Claims job by setting running_since
+    1. Worker polls for due feeds (SELECT FOR UPDATE SKIP LOCKED)
+    2. Claims a feed by setting fetch_started_at
     3. Fetches feed URL with conditional GET
     4. Parses XML/JSON (streaming)
     5. Processes entries (detect new/updated)
     6. Stores in Postgres, publishes to Redis
-    7. Updates job with next_run_at
+    7. Records next_fetch_at and the failure streak on the feed
     8. Releases slot, claims next job
   |
 }

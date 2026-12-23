@@ -791,9 +791,10 @@ FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::int[], $5::bool[], $6::float
                         last_fetched_at, last_entries_updated_at, next_fetch_at, created_at, updated_at)
      SELECT id, url, title, replace(url, '/rss', ''),
             CASE WHEN kind = 'web' THEN last_upd END, CASE WHEN kind = 'web' THEN last_upd END,
-            CASE WHEN kind = 'web' THEN last_upd + interval '1 hour' END,
+            CASE WHEN EXISTS (SELECT 1 FROM bench_sub s WHERE s.feed_id = f.id AND s.active)
+              THEN last_upd + interval '1 hour' END,
             ${A} - interval '1000 days', ${A}
-     FROM bench_feed WHERE kind = 'web' ORDER BY web_idx, id`
+     FROM bench_feed f WHERE kind = 'web' ORDER BY web_idx, id`
   );
   // Before entries: an email is owned by its subscription. The plan's email
   // "feeds" are only its senders: an email subscription has no feed (#1846),
@@ -876,15 +877,6 @@ FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::int[], $5::bool[], $6::float
      FROM bench_sub b WHERE b.id = s.id AND NOT b.active`
   );
   await step("collection members", COLLECTION_ENTRIES);
-  await step(
-    "feed jobs",
-    `INSERT INTO jobs (id, type, payload, next_run_at, created_at, updated_at)
-     SELECT pg_temp.uuid7(${A} - interval '900 days', 'job:' || f.id), 'fetch_feed',
-            jsonb_build_object('feedId', f.id), f.last_upd + interval '1 hour',
-            ${A} - interval '900 days', f.last_upd
-     FROM bench_feed f
-     WHERE f.kind = 'web' AND EXISTS (SELECT 1 FROM bench_sub s WHERE s.feed_id = f.id AND s.active)`
-  );
   // An assistant's scores on U0's newest 2,000 visible articles, ten values
   // so most tie, and the reading list in an order (#2064).
   await step(

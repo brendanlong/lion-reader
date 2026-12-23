@@ -2,7 +2,7 @@
  * Integration tests for the retention cleanup service (run by the daily
  * `cleanup` singleton job).
  *
- * Verifies that expired/long-revoked credentials and dead feed jobs are
+ * Verifies that expired/long-revoked credentials are
  * deleted, and — just as importantly — that live rows are left alone.
  */
 
@@ -13,7 +13,6 @@ import {
   apiTokens,
   entryTombstones,
   feeds,
-  jobs,
   oauthAccessTokens,
   oauthAuthorizationCodes,
   oauthClients,
@@ -30,12 +29,7 @@ import { recordConsent } from "../../src/server/oauth/grants";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { Temporal } from "temporal-polyfill";
 import { ENTRY_TOMBSTONE_RETENTION_MS } from "../../src/server/services/entry-tombstones";
-import {
-  createTestFeed,
-  createTestSubscription,
-  createTestTokenGrant,
-  createTestUser,
-} from "./helpers";
+import { createTestTokenGrant, createTestUser } from "./helpers";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TEST_CLIENT_ID = "retention-test-client";
@@ -129,24 +123,6 @@ async function createAuthCode(userId: string, expiresAt: Date): Promise<string> 
   return id;
 }
 
-async function createFeedJob(
-  feedId: string,
-  options: { createdAt?: Date; runningSince?: Date } = {}
-): Promise<string> {
-  const id = generateUuidv7();
-  const createdAt = options.createdAt ?? new Date(Date.now() - DAY_MS);
-  await db.insert(jobs).values({
-    id,
-    type: "fetch_feed",
-    payload: { feedId },
-    nextRunAt: new Date(Date.now() - DAY_MS),
-    runningSince: options.runningSince ?? null,
-    createdAt,
-    updatedAt: createdAt,
-  });
-  return id;
-}
-
 async function cleanupTables(): Promise<void> {
   await db.delete(oauthRefreshTokens);
   await db.delete(oauthAccessTokens);
@@ -155,7 +131,6 @@ async function cleanupTables(): Promise<void> {
   await db.delete(oauthConsentGrants);
   await db.delete(oauthClients);
   await db.delete(sessions);
-  await db.delete(jobs);
   await db.delete(subscriptions);
   await db.delete(feeds);
   await db.delete(users);
@@ -326,51 +301,6 @@ describe("runRetentionCleanup", () => {
     expect(result.oauthTokenGrants).toBe(1);
     const grants = await db.select({ id: oauthTokenGrants.id }).from(oauthTokenGrants);
     expect(grants).toEqual([{ id: live }]);
-  });
-
-  it("deletes subscriber-less fetch_feed jobs but keeps subscribed, running, or fresh ones", async () => {
-    const userId = await createTestUser({ emailPrefix: "retention" });
-
-    // Active subscriber: kept.
-    const subscribedFeed = await createTestFeed();
-    await createTestSubscription(userId, subscribedFeed);
-    const subscribedJobId = await createFeedJob(subscribedFeed);
-
-    // Only an unsubscribed (soft-deleted) subscription: dead, deleted.
-    const unsubscribedFeed = await createTestFeed();
-    await createTestSubscription(userId, unsubscribedFeed, { unsubscribedAt: new Date() });
-    const unsubscribedJobId = await createFeedJob(unsubscribedFeed);
-
-    // No subscription at all (e.g. deleteUser orphan cleanup): dead, deleted.
-    const orphanFeed = await createTestFeed();
-    const orphanJobId = await createFeedJob(orphanFeed);
-
-    // No subscribers but currently running: kept (never touch an in-flight job).
-    const runningFeed = await createTestFeed();
-    const runningJobId = await createFeedJob(runningFeed, { runningSince: new Date() });
-
-    // No subscribers, running_since set but stale (crashed mid-fetch): still
-    // kept — the guard is intentionally stricter than claimFeedJob's staleness
-    // check, deferring to a later sweep after the stale job is reclaimed.
-    const staleRunningFeed = await createTestFeed();
-    const staleRunningJobId = await createFeedJob(staleRunningFeed, {
-      runningSince: new Date(Date.now() - 7 * DAY_MS),
-    });
-
-    // No subscribers but freshly created — races the first-ever subscribe, whose
-    // job commits just before its subscription: kept by the created_at grace.
-    const freshFeed = await createTestFeed();
-    const freshJobId = await createFeedJob(freshFeed, { createdAt: new Date() });
-
-    const result = await runRetentionCleanup(db);
-
-    expect(result.deadFeedJobs).toBe(2);
-    const remaining = (await db.select({ id: jobs.id }).from(jobs)).map((r) => r.id);
-    expect(remaining.sort()).toEqual(
-      [subscribedJobId, runningJobId, staleRunningJobId, freshJobId].sort()
-    );
-    expect(remaining).not.toContain(unsubscribedJobId);
-    expect(remaining).not.toContain(orphanJobId);
   });
 
   it("deletes orphaned old DCR clients but keeps recent or actively-used ones", async () => {

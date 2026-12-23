@@ -229,7 +229,7 @@ export async function feedWantsFullContent(db: typeof dbType, feedId: string): P
  * active subscriber has `fetch_full_content` enabled.
  *
  * The single background path for "fetch full content" subscriptions, however an
- * entry arrived: a poll calls it inline from the `fetch_feed` job, and a WebSub
+ * entry arrived: a poll calls it inline from the feed fetch, and a WebSub
  * push (which is ingested in the hub's callback request, where slow article
  * fetches must not run) defers it to a `fetch_full_content` job. Callers pass
  * what the fetch announced (`announcedEntryIds`): not archive re-announcements

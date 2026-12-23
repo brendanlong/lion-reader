@@ -8,17 +8,12 @@
  * See src/server/jobs/CLAUDE.md for the overall architecture.
  */
 
-import type { Job } from "../db/schema";
-
-/**
- * Function type for claiming a job from the queue.
- */
-export type ClaimJobFn = () => Promise<Job | null>;
-
-/**
- * Function type for processing a claimed job.
- */
-export type ProcessJobFn = (job: Job) => Promise<void>;
+/** A claimed unit of work: a job, or a feed due for a fetch. */
+export interface WorkItem {
+  /** Identifies the item in logs. */
+  id: string;
+  type: string;
+}
 
 /**
  * Logger interface for worker events.
@@ -105,19 +100,19 @@ class JobTimeoutError extends Error {
 /**
  * Internal configuration with required fields.
  */
-interface InternalWorkerConfig {
+interface InternalWorkerConfig<T extends WorkItem> {
   pollIntervalMs: number;
   concurrency: number;
   jobTimeoutMs?: number;
   logger: WorkerLogger;
-  claimJob: ClaimJobFn;
-  processJob: ProcessJobFn;
+  claimJob: () => Promise<T | null>;
+  processJob: (job: T) => Promise<void>;
   /**
    * Called once for every job that fails, whether `processJob` rejected or the
    * job exceeded `jobTimeoutMs`. The loop already logs; this hook is for
    * side-channel reporting (Sentry). It must not throw.
    */
-  onJobError?: (job: Job, error: unknown) => void;
+  onJobError?: (job: T, error: unknown) => void;
   /**
    * Called when a `claimJob` attempt throws (e.g. the DB connection was dropped
    * by a Postgres restart). The loop already logs and retries; this hook is for
@@ -140,7 +135,7 @@ interface InternalWorkerConfig {
  * @param config - Internal worker configuration with all required fields
  * @returns Worker instance
  */
-export function createWorkerCore(config: InternalWorkerConfig): Worker {
+export function createWorkerCore<T extends WorkItem>(config: InternalWorkerConfig<T>): Worker {
   const {
     pollIntervalMs,
     concurrency,
@@ -179,7 +174,7 @@ export function createWorkerCore(config: InternalWorkerConfig): Worker {
    * within jobTimeoutMs, the promise rejects with a JobTimeoutError.
    * The underlying job may still be running, but the worker loop moves on.
    */
-  function processJobWithTimeout(job: Job): Promise<void> {
+  function processJobWithTimeout(job: T): Promise<void> {
     if (!jobTimeoutMs) {
       return processJob(job);
     }
@@ -211,7 +206,7 @@ export function createWorkerCore(config: InternalWorkerConfig): Worker {
     while (!state.shuttingDown) {
       // Fill up to capacity
       while (state.currentlyExecuting.size < concurrency && !state.shuttingDown) {
-        let job: Job | null;
+        let job: T | null;
         try {
           job = await claimJob();
         } catch (error) {

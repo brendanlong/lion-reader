@@ -11,7 +11,7 @@ import { feeds, subscriptions, subscriptionTags, type Feed } from "@/server/db/s
 import { generateUuidv7 } from "@/lib/uuidv7";
 import { logger } from "@/lib/logger";
 import { getUserPlanLimits } from "@/server/services/plans";
-import { ensureFeedJob, scheduleFeedRefreshNow } from "@/server/jobs/queue";
+import { requestFeedRefresh, scheduleFeedForSubscriber } from "@/server/feed/fetch-schedule";
 import { shouldRefetchOnSubscribe } from "@/server/feed/scheduling";
 import { feedDefaultsToFullContent, getFeedHooks } from "@/server/plugins";
 import { publishUserEvent } from "@/server/redis/pubsub";
@@ -39,7 +39,7 @@ import { currentEntryIdsSql } from "@/server/feed/entry-processor";
  * Gives a new or reactivated subscriber the entries currently in the feed
  * ("Entry Visibility" in `src/server/CLAUDE.md`). Only for a fresh feed: a
  * stale feed's cached entries may include ones the publisher has since removed,
- * so callers schedule a forced refresh (`scheduleFeedRefreshNow`) instead, whose
+ * so callers schedule a forced refresh (`requestFeedRefresh`) instead, whose
  * fanout populates the subscriber from ground truth.
  */
 async function populateInitialUserEntries(
@@ -117,7 +117,7 @@ export interface CreateSubscriptionOptions {
   /**
    * Skip the synchronous initial `user_entries` populate. The interactive
    * subscribe path sets this when it has determined the feed is **stale** and is
-   * scheduling an immediate forced background refresh (`scheduleFeedRefreshNow`)
+   * scheduling an immediate forced background refresh (`requestFeedRefresh`)
    * instead: for a stale feed we can't know which entries are actually current
    * without re-fetching, so populating from the cached entries could grant a new
    * subscriber an entry the publisher has since removed. The forced fetch's
@@ -130,10 +130,10 @@ export interface CreateSubscriptionOptions {
 /**
  * Creates a new subscription to a feed. Handles the full flow:
  * 1. Upserts the feed record (creates if new, uses existing otherwise)
- * 2. Ensures a background fetch job exists for the feed
- * 3. Checks subscription cap (with idempotent return if already subscribed)
- * 4. Upserts the subscription (creates new or reactivates soft-deleted)
- * 5. Populates initial user_entries so the user sees current feed content
+ * 2. Checks subscription cap (with idempotent return if already subscribed)
+ * 3. Upserts the subscription (creates new or reactivates soft-deleted), and
+ *    schedules the feed if nobody subscribed to it before
+ * 4. Populates initial user_entries so the user sees current feed content
  *    (unless `skipInitialPopulate` — see {@link CreateSubscriptionOptions})
  *
  * Idempotent: if the user already has an active subscription, returns it.
@@ -179,15 +179,12 @@ export async function createSubscription(
 
   const feedId = feedRecord.id;
 
-  // 2. Ensure background fetch job exists
-  await ensureFeedJob(db, feedId);
-
   // A plugin may opt a source into full-content-by-default (e.g. Bluesky, whose
   // RSS drops embedded content). Applied only to a fresh subscribe below; a
   // resubscribe keeps the user's stored preference.
   const defaultFullContent = feedDefaultsToFullContent(url);
 
-  // 3–5. Cap check + subscription upsert + user_entries populate, all in ONE
+  // 2–4. Cap check + subscription upsert + user_entries populate, all in ONE
   //       transaction, so a crash can't leave a half-created subscription;
   //       lockAndCountActiveSubscriptions serializes the cap check (#952).
   const { maxSubscriptions } = await getUserPlanLimits(db, userId);
@@ -213,7 +210,7 @@ export async function createSubscription(
         )
         .limit(1);
 
-    // 3. Check subscription cap; if at cap, return existing or throw
+    // 2. Check subscription cap; if at cap, return existing or throw
     const activeCount = await lockAndCountActiveSubscriptions(tx, userId);
     // Reactivating moves the members' rows, which come first in the lock order.
     await lockSubscriptionMembers(
@@ -235,7 +232,7 @@ export async function createSubscription(
       throw errors.maxSubscriptionsReached(maxSubscriptions);
     }
 
-    // 4. Upsert subscription — insert new or reactivate soft-deleted
+    // 3. Upsert subscription — insert new or reactivate soft-deleted
     //    RETURNING tells us if the row was actually inserted/updated.
     //    If the subscription is already active, the WHERE clause doesn't match,
     //    so neither insert nor update happens and RETURNING returns nothing.
@@ -267,8 +264,9 @@ export async function createSubscription(
     }
 
     const subscriptionId = upsertResult.rows[0].id;
+    await scheduleFeedForSubscriber(tx, feedId);
 
-    // 5. Populate user_entries (skipped for a stale feed; see
+    // 4. Populate user_entries (skipped for a stale feed; see
     //    CreateSubscriptionOptions).
     if (!skipInitialPopulate) {
       await populateInitialUserEntries(tx, userId, subscriptionId, feedId);
@@ -282,7 +280,7 @@ export async function createSubscription(
     return { subscription, alreadyActive: true };
   }
 
-  // 7. Compute absolute unread counts for the affected lists: All Articles,
+  // 5. Compute absolute unread counts for the affected lists: All Articles,
   // Uncategorized (unsubscribing cleared a reactivated subscription's tags)
   // and its own. The client sets these directly.
   const counts = await getBulkEntryRelatedCounts(db, userId, [{ subscriptionId: subscription.id }]);
@@ -293,7 +291,7 @@ export async function createSubscription(
     entryCount: subscription.unreadCount,
   });
 
-  // 8. Publish SSE event for new/reactivated subscriptions
+  // 6. Publish SSE event for new/reactivated subscriptions
   publishUserEvent({
     ...subscriptionCreatedEvent(subscription),
     userId,
@@ -333,7 +331,7 @@ export async function subscribeToUrl(
   // A feed we've never fetched successfully (brand new, or a raw URL from an
   // OPML import that may really be an HTML page) is fetched and parsed here to
   // resolve the real feed URL and its metadata; its entries come from the
-  // background fetch job, so it needs no forced refresh. An unreachable or
+  // feed's background fetch, so it needs no forced refresh. An unreachable or
   // unparseable URL fails the subscribe.
   if (!existing || existing.lastFetchedAt === null) {
     const { url, parsedFeed } = await resolveFeedAtUrl(normalizedUrl);
@@ -359,10 +357,10 @@ export async function subscribeToUrl(
       skipInitialPopulate: stale,
     }
   );
-  // The job queue is single-flight per feed, so concurrent subscribes coalesce
-  // into one fetch. An already-active subscription has nothing to populate.
+  // Concurrent subscribes coalesce into the feed's one next fetch. An
+  // already-active subscription has nothing to populate.
   if (stale && !result.alreadyActive) {
-    await scheduleFeedRefreshNow(db, existing.id);
+    await requestFeedRefresh(db, existing.id);
   }
   return result;
 }
@@ -435,6 +433,9 @@ export async function mergeSubscriptionIntoFeed(
       RETURNING id
     `);
     const survivorWasActive = upserted.rows.length === 0;
+    if (!survivorWasActive) {
+      await scheduleFeedForSubscriber(tx, newFeed.id);
+    }
     const [survivor] = await tx
       .select({ id: subscriptions.id })
       .from(subscriptions)
@@ -512,12 +513,8 @@ export async function mergeSubscriptionIntoFeed(
   }
   const { oldFeedId, formerTagIds, survivor, survivorWasActive } = merged;
 
-  // Unconditional, not just for a new survivor: retention deletes the job of a
-  // feed with no active subscriber, so a merge can be what brings the feed back.
   if (!survivorWasActive && !populate) {
-    await scheduleFeedRefreshNow(db, newFeed.id);
-  } else {
-    await ensureFeedJob(db, newFeed.id);
+    await requestFeedRefresh(db, newFeed.id);
   }
 
   const counts = await getBulkEntryRelatedCounts(db, userId, [{ subscriptionId: survivor.id }], {
