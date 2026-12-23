@@ -1,5 +1,7 @@
 /**
- * Handler for `fetch_feed` jobs: the feed-fetch pipeline.
+ * The feed-fetch pipeline, which the worker runs on each feed it claims
+ * (`claimDueFeed`). Feed fetches aren't jobs: a feed's row is its own schedule
+ * (`feed/fetch-schedule.ts`).
  *
  * Fetches a feed, applies the fetch result (parse + entry processing, backoff on
  * error, permanent-redirect tracking/migration) and reports the next fetch time.
@@ -10,7 +12,7 @@
 
 import { linkableUrl } from "@/server/http/linkable-url";
 import { createHash } from "crypto";
-import { eq, and, isNull, count, sql } from "drizzle-orm";
+import { eq, and, isNull, count } from "drizzle-orm";
 import { db } from "../../db";
 import { databaseNow } from "../../db/temporal";
 import { feeds, subscriptions, type Feed } from "../../db/schema";
@@ -20,9 +22,9 @@ import type { WebSubLinkHeaders } from "../../feed/link-header";
 import { parseFeed } from "../../feed/parser";
 import { decodeBody } from "../../http/charset";
 import { processEntries } from "../../feed/entry-processor";
+import { finishFeedFetch, unscheduleUnsubscribedFeed } from "../../feed/fetch-schedule";
 import {
   calculateNextFetch,
-  DEFAULT_FETCH_INTERVAL_SECONDS,
   MAX_FETCH_INTERVAL_SECONDS,
   type FeedHints,
 } from "../../feed/scheduling";
@@ -35,7 +37,6 @@ import {
 import { recordBackupPollNewEntries } from "../../feed/websub-hub-stats";
 import { isUpdatePeriod } from "../../feed/types";
 import type { ParsedCacheHeaders } from "../../feed/cache-headers";
-import type { JobPayloads } from "../queue";
 import { logger } from "@/lib/logger";
 import { startFeedFetchTimer, type FeedFetchStatus } from "../../metrics/metrics";
 import { getFeedHooks, getFeedPlugin } from "@/server/plugins";
@@ -48,66 +49,57 @@ import {
 import type { JobHandlerResult } from "./types";
 
 /**
- * Options for `handleFetchFeed`.
+ * Fetches a claimed feed, processes its entries, and records the outcome and
+ * next fetch time (`finishFeedFetch`).
+ *
+ * A pending refresh request (`refreshRequestedAt`, set by `requestFeedRefresh`
+ * so a new subscriber to a stale feed gets its current entries) makes this a
+ * forced refresh, which:
+ *
+ * - fetches **unconditionally** (no If-None-Match / If-Modified-Since) and
+ *   bypasses the body-hash short-circuit, so the feed is always parsed and
+ *   processed — even when the content is byte-identical to the last poll —
+ *   and stamps any WebSub-pushed entry it still lists;
+ * - re-stamps every current entry's `last_seen_at` to this fetch and advances
+ *   `last_entries_updated_at` (`alwaysUpdateVisibility`), re-establishing a
+ *   single visibility generation and fanning out `user_entries` to the new
+ *   subscriber (`createUserEntriesForFeed` runs even with no changes).
+ *
+ * @param feed - The feed as the worker claimed it (`claimDueFeed`)
+ * @returns The fetch's outcome, or null if nobody subscribes to the feed any
+ *   more and it was unscheduled instead of fetched
  */
-export interface HandleFetchFeedOptions {
-  /**
-   * Force a full reprocess + visibility refresh, regardless of whether the feed
-   * changed. Set by the interactive subscribe path (via
-   * `scheduleFeedRefreshNow`) so a brand-new subscriber to a stale feed is
-   * populated with ground truth even when the fetch finds no changes. Still
-   * runs on the background worker like any other fetch. `forceReprocess` mode:
-   *
-   * - fetches **unconditionally** (no If-None-Match / If-Modified-Since) and
-   *   bypasses the body-hash short-circuit, so the feed is always parsed and
-   *   processed — even when the content is byte-identical to the last poll —
-   *   and stamps any WebSub-pushed entry it still lists;
-   * - re-stamps every current entry's `last_seen_at` to this fetch and advances
-   *   `last_entries_updated_at` (`alwaysUpdateVisibility`), re-establishing a
-   *   single visibility generation and fanning out `user_entries` to the new
-   *   subscriber (`createUserEntriesForFeed` runs even with no changes).
-   *
-   * It does NOT change how content is fetched/parsed otherwise — full-content
-   * fetching for new entries stays on, same as a normal worker poll.
-   */
-  forceReprocess?: boolean;
+export async function handleFetchFeed(feed: Feed): Promise<JobHandlerResult | null> {
+  const result = await fetchClaimedFeed(feed);
+  if (result) {
+    await finishFeedFetch(feed, {
+      success: result.success,
+      nextFetchAt: result.nextRunAt,
+      error: result.error,
+    });
+  }
+  return result;
 }
 
-/**
- * Handler for fetch_feed jobs.
- * Fetches a feed, processes entries, and returns the next fetch time.
- * Whether the feed has subscribers is the job enable/disable mechanism's
- * concern: a running job means it does.
- *
- * @param payload - The job payload containing the feedId
- * @param options - See {@link HandleFetchFeedOptions} (`forceReprocess` subscribe-time refresh)
- * @returns Job handler result with next run time
- */
-export async function handleFetchFeed(
-  payload: JobPayloads["fetch_feed"],
-  options: HandleFetchFeedOptions = {}
-): Promise<JobHandlerResult> {
-  const { feedId } = payload;
-  const { forceReprocess = false } = options;
+async function fetchClaimedFeed(feed: Feed): Promise<JobHandlerResult | null> {
+  const feedId = feed.id;
+  const forceReprocess = feed.refreshRequestedAt !== null;
+
+  // Count active subscribers for the user agent (useful for publishers)
+  const [{ subscriberCount }] = await db
+    .select({ subscriberCount: count() })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.feedId, feedId), isNull(subscriptions.unsubscribedAt)));
+
+  if (subscriberCount === 0 && (await unscheduleUnsubscribedFeed(feedId))) {
+    logger.debug("Unscheduled a feed nobody subscribes to", { feedId });
+    return null;
+  }
 
   logger.debug("Starting feed fetch", { feedId, forceReprocess });
 
   // Start metrics timer for feed fetch
   const endFeedFetchTimer = startFeedFetchTimer();
-
-  // Get the feed from the database
-  const [feed] = await db.select().from(feeds).where(eq(feeds.id, feedId)).limit(1);
-
-  if (!feed) {
-    logger.warn("Feed not found for fetch job", { feedId });
-    endFeedFetchTimer("error");
-    // Feed might be deleted
-    return {
-      success: false,
-      nextRunAt: new Date(Date.now() + DEFAULT_FETCH_INTERVAL_SECONDS * 1000),
-      error: `Feed not found: ${feedId}`,
-    };
-  }
 
   if (!feed.url) {
     logger.warn("Feed has no URL", { feedId });
@@ -119,12 +111,6 @@ export async function handleFetchFeed(
       error: `Feed has no URL: ${feedId}`,
     };
   }
-
-  // Count active subscribers for the user agent (useful for publishers)
-  const [{ subscriberCount }] = await db
-    .select({ subscriberCount: count() })
-    .from(subscriptions)
-    .where(and(eq(subscriptions.feedId, feedId), isNull(subscriptions.unsubscribedAt)));
 
   // Fetch the feed with conditional GET headers. A forced (subscribe-time)
   // refresh fetches unconditionally so it always gets the full current feed back
@@ -194,7 +180,7 @@ function getMetricsStatus(
  * @param websubLinks - WebSub hub and self URLs from HTTP Link headers
  * @param now - Current timestamp
  * @param forceReprocess - Whether this is a forced (subscribe-time) refresh; see
- *   `HandleFetchFeedOptions.forceReprocess`. Re-stamps all current entries'
+ *   `handleFetchFeed`. Re-stamps all current entries'
  *   visibility and fans out even when nothing changed.
  * @returns Job handler result with next run time
  */
@@ -342,11 +328,8 @@ async function processSuccessfulFetch(
       bodyHash,
       lastFetchedAt: now,
       lastEntriesUpdatedAt,
-      nextFetchAt: nextFetch.nextFetchAt,
       staleAt: nextFetch.staleAt,
       ...feedHintColumns(feedHints),
-      consecutiveFailures: 0,
-      lastError: null,
       // Store WebSub hub and self URLs from feed content
       hubUrl: newHubUrl,
       selfUrl: newSelfUrl,
@@ -505,10 +488,7 @@ async function processUnchangedFetch(
     .update(feeds)
     .set({
       lastFetchedAt: now,
-      nextFetchAt: nextFetch.nextFetchAt,
       staleAt: nextFetch.staleAt,
-      consecutiveFailures: 0,
-      lastError: null,
       ...(result.status === "success"
         ? {
             etag: result.cacheHeaders.etag ?? feed.etag,
@@ -619,7 +599,8 @@ async function processFetchResult(
     case "content_too_large": {
       // Feed is too large - this is a persistent error, schedule far in future
       const nextFetch = new Date(now.getTime() + MAX_FETCH_INTERVAL_SECONDS * 1000);
-      await updateFeedOnError(feed.id, result.message, now, nextFetch);
+      // A failure's backoff is the feed's own cadence either way.
+      await recordFailedFetch(feed.id, now, nextFetch);
       return {
         success: false,
         nextRunAt: nextFetch,
@@ -663,7 +644,7 @@ async function processFetchResult(
 }
 
 /**
- * Handles temporary errors by calculating backoff and updating the feed.
+ * Handles temporary errors by calculating the backoff and recording the fetch.
  *
  * @param options.retryAfterSeconds - Server-requested retry delay (Retry-After
  *   header), honored as a floor on the exponential backoff when present.
@@ -686,17 +667,7 @@ async function handleTemporaryError(
     now,
   });
 
-  await db
-    .update(feeds)
-    .set({
-      lastFetchedAt: now,
-      nextFetchAt: nextFetch.nextFetchAt,
-      staleAt: nextFetch.staleAt,
-      consecutiveFailures: newFailureCount,
-      lastError: errorMessage,
-      updatedAt: now,
-    })
-    .where(eq(feeds.id, feed.id));
+  await recordFailedFetch(feed.id, now, nextFetch.staleAt);
 
   return {
     success: false,
@@ -709,25 +680,13 @@ async function handleTemporaryError(
 }
 
 /**
- * Updates feed on parsing/processing error.
+ * Records a failed fetch's time. Its error, failure count and next fetch are
+ * the worker's to record (`finishFeedFetch`).
  */
-async function updateFeedOnError(
-  feedId: string,
-  errorMessage: string,
-  now: Date,
-  nextFetchAt: Date
-): Promise<void> {
+async function recordFailedFetch(feedId: string, now: Date, staleAt: Date): Promise<void> {
   await db
     .update(feeds)
-    .set({
-      lastFetchedAt: now,
-      nextFetchAt,
-      // A failure's backoff is the feed's own cadence either way.
-      staleAt: nextFetchAt,
-      consecutiveFailures: sql`${feeds.consecutiveFailures} + 1`,
-      lastError: errorMessage,
-      updatedAt: now,
-    })
+    .set({ lastFetchedAt: now, staleAt, updatedAt: now })
     .where(eq(feeds.id, feedId));
 }
 

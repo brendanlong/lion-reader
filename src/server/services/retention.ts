@@ -3,10 +3,8 @@
  *
  * Run by the `cleanup` singleton job once a day. Every row deleted here is
  * already dead to the application — expired/revoked credentials all fail
- * validation on their read paths, and subscriber-less `fetch_feed` jobs are
- * permanently ineligible for claiming (issue #1085) — so deletion only reclaims
- * space and index bloat (and, for dead feed jobs, un-drags the claim scan),
- * never changes behavior.
+ * validation on their read paths — so deletion only reclaims space and index
+ * bloat, never changes behavior.
  *
  * Terminal OPML imports are the exception to "dead credential": they remain
  * valid history but hold the full parsed OPML as JSONB, so they're aged out
@@ -22,7 +20,6 @@ import type { Database } from "../db";
 import {
   apiTokens,
   emailTokens,
-  jobs,
   oauthAccessTokens,
   oauthAuthorizationCodes,
   oauthClients,
@@ -48,18 +45,6 @@ const EXPIRY_GRACE_MS = DAY_MS;
  * (spotting a stolen token being replayed) still has something to match.
  */
 const REVOKED_RETENTION_MS = 30 * DAY_MS;
-
-/**
- * Grace period before a subscriber-less `fetch_feed` job is deleted (issue #1085).
- *
- * `createSubscription` calls `ensureFeedJob` (committing the job row) *before*
- * committing the subscription row, so for the very first subscriber to a feed
- * there is a brief window where the job exists but no active subscription is yet
- * visible. Requiring the job to be at least this old avoids racing that window;
- * a genuinely dead job (feed unsubscribed / user deleted) has an old `created_at`
- * — `ensureFeedJob`'s upsert never touches `created_at` — so it is unaffected.
- */
-const DEAD_FEED_JOB_GRACE_MS = 60 * 60 * 1000;
 
 /**
  * How long an orphaned Dynamic Client Registration (RFC 7591) client is retained
@@ -94,20 +79,18 @@ export interface RetentionCleanupResult {
   oauthTokenGrants: number;
   oauthClients: number;
   opmlImports: number;
-  deadFeedJobs: number;
   entryTombstones: number;
 }
 
 /**
- * Deletes expired/revoked credentials, orphaned DCR clients, old OPML imports
- * and dead feed jobs.
+ * Deletes expired/revoked credentials, orphaned DCR clients and old OPML
+ * imports.
  */
 export async function runRetentionCleanup(db: Database): Promise<RetentionCleanupResult> {
   const now = Date.now();
   const nowDate = new Date(now);
   const expiryCutoff = new Date(now - EXPIRY_GRACE_MS);
   const revokedCutoff = new Date(now - REVOKED_RETENTION_MS);
-  const deadFeedJobCutoff = new Date(now - DEAD_FEED_JOB_GRACE_MS);
   const orphanedClientCutoff = new Date(now - ORPHANED_CLIENT_RETENTION_MS);
   const opmlImportCutoff = new Date(now - OPML_IMPORT_RETENTION_MS);
 
@@ -170,35 +153,6 @@ export async function runRetentionCleanup(db: Database): Promise<RetentionCleanu
     )
   );
 
-  // Dead feed jobs (issue #1085): a `fetch_feed` job survives when its feed
-  // loses its last active subscriber (unsubscribe soft-delete) or the feed is
-  // hard-deleted (deleteUser orphan cleanup — jobs have no FK to feeds). Such a
-  // job is permanently ineligible for `claimFeedJob` (its active-subscriber
-  // EXISTS check fails) yet its `next_run_at` stays frozen in the past, so it
-  // sorts *first* and is walked on every claim attempt — including every idle
-  // poll — dragging the claim scan forever. Deleting it is safe: a new
-  // subscriber recreates the job via `ensureFeedJob`'s idempotent upsert. Guard
-  // with `running_since IS NULL` (never touch an in-flight job) and a grace on
-  // `created_at` (see DEAD_FEED_JOB_GRACE_MS) so we don't race the first-ever
-  // subscribe, where the job is committed just before its subscription.
-  //
-  // The `running_since IS NULL` guard is deliberately stricter than
-  // `claimFeedJob`'s staleness check (`running_since IS NULL OR ... < staleThreshold`):
-  // we'd rather leave a rare crashed-mid-fetch job (stale `running_since`) in
-  // place than risk deleting a genuinely in-flight one. Such a job is reclaimed
-  // by `claimFeedJob`'s stale path and becomes deletable on a later sweep.
-  const deadFeedJobs = await db.execute(sql`
-    DELETE FROM ${jobs} j
-    WHERE j.type = 'fetch_feed'
-      AND j.running_since IS NULL
-      AND j.created_at < ${deadFeedJobCutoff}
-      AND NOT EXISTS (
-        SELECT 1 FROM subscriptions s
-        WHERE s.feed_id = (j.payload->>'feedId')::uuid
-          AND s.unsubscribed_at IS NULL
-      )
-  `);
-
   // Orphaned Dynamic Client Registration clients (issue #975): every row in
   // oauth_clients comes from open /oauth/register (CIMD URL clients are resolved
   // on the fly and never stored). Delete old registrations that never became
@@ -241,7 +195,6 @@ export async function runRetentionCleanup(db: Database): Promise<RetentionCleanu
     oauthTokenGrants: deadGrants.rowCount ?? 0,
     oauthClients: orphanedClients.rowCount ?? 0,
     opmlImports: oldOpmlImports.rowCount ?? 0,
-    deadFeedJobs: deadFeedJobs.rowCount ?? 0,
     entryTombstones: await pruneEntryTombstones(db, nowDate),
   };
 }

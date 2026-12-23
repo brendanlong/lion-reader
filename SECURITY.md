@@ -101,7 +101,7 @@ fetches user-influenced URLs and must never be usable to reach internal services
   change against a per-feed budget (`websubPush`). An over-budget push is acknowledged
   and dropped, and the poll that recovers its entries runs no sooner than
   `MIN_FETCH_INTERVAL_SECONDS` (or the plugin's minimum) after the last poll, and never
-  before a failing feed's backoff — never `scheduleFeedRefreshNow`, or pushes become a
+  before a failing feed's backoff — never `requestFeedRefresh`, or pushes become a
   way to make us poll.
 
 ## 4. Sessions & authentication

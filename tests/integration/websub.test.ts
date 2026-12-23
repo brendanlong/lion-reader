@@ -37,7 +37,6 @@ import {
   recordBackupPollNewEntries,
 } from "../../src/server/feed/websub-hub-stats";
 import { ingestWebsubNotification } from "../../src/server/feed/websub-notification";
-import { ensureFeedJob } from "../../src/server/jobs/queue";
 import {
   createTestFeed as insertTestFeed,
   createTestSubscription as insertTestSubscription,
@@ -925,11 +924,9 @@ describe("WebSub Integration", () => {
   // Content push ingest (`ingestWebsubNotification`): what a hub POST does to the
   // feed row and to the feed's backup-poll schedule.
   describe("content push ingest", () => {
-    /** next_run_at of the feed's single fetch_feed job. */
-    async function feedJobNextRun(feedId: string): Promise<Date> {
-      const existing = await ensureFeedJob(db, feedId);
-      expect(existing.nextRunAt).not.toBeNull();
-      return existing.nextRunAt as Date;
+    async function nextFetchAt(feedId: string): Promise<Date | null> {
+      const [feed] = await db.select().from(feeds).where(eq(feeds.id, feedId));
+      return feed.nextFetchAt;
     }
 
     it("never moves the feed's poll, however often the hub pushes", async () => {
@@ -943,7 +940,7 @@ describe("WebSub Integration", () => {
         lastEntriesUpdatedAt: lastFetchedAt,
       });
       const scheduled = new Date(Date.now() + 60 * 1000);
-      await ensureFeedJob(db, feed.id, scheduled);
+      await db.update(feeds).set({ nextFetchAt: scheduled }).where(eq(feeds.id, feed.id));
 
       for (let i = 0; i < 5; i++) {
         const [current] = await db.select().from(feeds).where(eq(feeds.id, feed.id)).limit(1);
@@ -952,7 +949,7 @@ describe("WebSub Integration", () => {
         );
       }
 
-      expect((await feedJobNextRun(feed.id)).getTime()).toBe(scheduled.getTime());
+      expect(await nextFetchAt(feed.id)).toEqual(scheduled);
       const [after] = await db.select().from(feeds).where(eq(feeds.id, feed.id)).limit(1);
       expect(after.lastFetchedAt?.getTime()).toBe(lastFetchedAt.getTime());
       expect(await db.select().from(entries).where(eq(entries.ownerFeedId, feed.id))).toHaveLength(
@@ -969,11 +966,11 @@ describe("WebSub Integration", () => {
         bodyHash: "hash-of-the-last-poll",
       });
       const scheduled = new Date(Date.now() + 60 * 1000);
-      await ensureFeedJob(db, feed.id, scheduled);
+      await db.update(feeds).set({ nextFetchAt: scheduled }).where(eq(feeds.id, feed.id));
 
       expect(await ingestWebsubNotification(feed, "this is not a feed")).toBe("unparseable");
 
-      expect((await feedJobNextRun(feed.id)).getTime()).toBe(scheduled.getTime());
+      expect(await nextFetchAt(feed.id)).toEqual(scheduled);
       const [after] = await db.select().from(feeds).where(eq(feeds.id, feed.id)).limit(1);
       expect(after.bodyHash).toBe("hash-of-the-last-poll");
     });

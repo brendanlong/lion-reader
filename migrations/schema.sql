@@ -771,6 +771,8 @@ CREATE TABLE public.feeds (
     syndication_update_period text,
     syndication_update_frequency integer,
     stale_at timestamp with time zone,
+    fetch_started_at timestamp with time zone,
+    refresh_requested_at timestamp with time zone,
     CONSTRAINT feeds_site_url_http CHECK ((site_url ~* '^https?://[^\x01-\x20\x7f"<>]*$'::text))
 );
 
@@ -1301,6 +1303,8 @@ CREATE INDEX idx_entry_tombstones_deleted_at ON public.entry_tombstones USING bt
 CREATE INDEX idx_entry_tombstones_user_deleted_at ON public.entry_tombstones USING btree (user_id, deleted_at);
 
 CREATE UNIQUE INDEX idx_feeds_greader_stream_id ON public.feeds USING btree (greader_stream_id);
+
+CREATE INDEX idx_feeds_next_fetch_at ON public.feeds USING btree (next_fetch_at);
 
 CREATE INDEX idx_ingest_addresses_user ON public.ingest_addresses USING btree (user_id);
 

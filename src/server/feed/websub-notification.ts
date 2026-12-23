@@ -12,7 +12,8 @@ import { parseFeedAsync } from "./parser";
 import { countEntryWrites, processEntries } from "./entry-processor";
 import { recordHubAnnouncedEntries, recordHubRateLimitedEntries } from "./websub-hub-stats";
 import { MIN_FETCH_INTERVAL_SECONDS } from "./scheduling";
-import { enqueueFullContentFetch, scheduleFeedJobBy } from "../jobs/queue";
+import { enqueueFullContentFetch } from "../jobs/queue";
+import { scheduleFeedFetchBy } from "./fetch-schedule";
 import { checkRateLimit } from "../rate-limit";
 import { getFeedPlugin } from "../plugins";
 import { feedWantsFullContent } from "../services/full-content";
@@ -65,7 +66,7 @@ async function dropOverBudgetPush(feed: Feed, writeCount: number): Promise<void>
   const pollAt = new Date(
     Math.max(Date.now(), (feed.lastFetchedAt?.getTime() ?? 0) + minIntervalSeconds * 1000)
   );
-  await scheduleFeedJobBy(feedId, pollAt);
+  await scheduleFeedFetchBy(feedId, pollAt);
 }
 
 /**
