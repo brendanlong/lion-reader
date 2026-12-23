@@ -261,7 +261,7 @@ flyctl open
 curl https://lionreader.com/api/health
 ```
 
-What it checks and returns: `src/app/api/health/route.ts`.
+What it checks and when it returns 503: `src/server/health.ts`.
 
 ---
 
