@@ -21,26 +21,26 @@ describe("safeDecodeURIComponent", () => {
 });
 
 describe("feedUrlSchema", () => {
-  it("treats a URL without a scheme as https (#2505)", () => {
-    expect(feedUrlSchema.parse(" simonwillison.net ")).toBe("https://simonwillison.net");
-    expect(feedUrlSchema.parse("www.example.com/blog")).toBe("https://www.example.com/blog");
-    expect(feedUrlSchema.parse("localhost:8080/feed")).toBe("https://localhost:8080/feed");
-    expect(feedUrlSchema.parse("//example.com/feed")).toBe("https://example.com/feed");
+  it.each([
+    [" simonwillison.net ", "https://simonwillison.net"],
+    ["www.example.com/blog", "https://www.example.com/blog"],
+    ["localhost:8080/feed", "https://localhost:8080/feed"],
+    ["//example.com/feed", "https://example.com/feed"],
+  ])("treats %j, which has no scheme, as https (#2505)", (input, expected) => {
+    expect(feedUrlSchema.parse(input)).toBe(expected);
   });
 
-  it("keeps an explicit http or https scheme", () => {
-    expect(feedUrlSchema.parse("http://example.com/feed")).toBe("http://example.com/feed");
-    expect(feedUrlSchema.parse("HTTPS://example.com/feed")).toBe("HTTPS://example.com/feed");
-  });
+  it.each(["http://example.com/feed", "HTTPS://example.com/feed"])(
+    "keeps the explicit scheme of %j",
+    (input) => {
+      expect(feedUrlSchema.parse(input)).toBe(input);
+    }
+  );
 
-  it("rejects other schemes and empty input rather than prefixing them", () => {
-    for (const input of [
-      "javascript:alert(1)",
-      "mailto:a@example.com",
-      "ftp://example.com",
-      "  ",
-    ]) {
+  it.each(["javascript:alert(1)", "mailto:a@example.com", "ftp://example.com", "/feed.xml", "  "])(
+    "rejects %j rather than prefixing it",
+    (input) => {
       expect(feedUrlSchema.safeParse(input).success).toBe(false);
     }
-  });
+  );
 });

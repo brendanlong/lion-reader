@@ -204,17 +204,24 @@ export const uploadIdempotencyKeySchema = z
 // URL Schemas
 // ============================================================================
 
-/** A URL to subscribe to or preview; a bare domain means `https://` (#2505). */
+const MAX_FEED_URL_LENGTH = 2048;
+const feedUrlTooLong = `URL must be less than ${MAX_FEED_URL_LENGTH} characters`;
+
+/**
+ * A URL to subscribe to or preview; a bare domain means `https://` (#2505).
+ * The length is checked again once the scheme is added.
+ */
 export const feedUrlSchema = z
   .string()
   .min(1, "URL is required")
-  .max(2048, "URL must be less than 2048 characters")
+  .max(MAX_FEED_URL_LENGTH, feedUrlTooLong)
   .describe("An http or https URL; one without a scheme means https")
   .transform(withDefaultHttpsScheme)
   .pipe(
     z
       .string()
       .min(1, "URL is required")
+      .max(MAX_FEED_URL_LENGTH, feedUrlTooLong)
       .url("Invalid URL format")
       .refine((url) => /^https?:\/\//i.test(url), {
         message: "URL must use http or https protocol",
