@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../../src/server/db";
 import {
   users,
@@ -16,7 +16,6 @@ import {
   entrySightings,
   subscriptions,
   userEntries,
-  jobs,
 } from "../../src/server/db/schema";
 import { generateUuidv7 } from "../../src/lib/uuidv7";
 import { createCaller } from "../../src/server/trpc/root";
@@ -405,17 +404,10 @@ describe("Subscriptions - Subscribe to Existing Feed", () => {
       expect(result.unreadCount).toBe(0);
       expect(await getUserEntriesCount(userId)).toBe(0);
 
-      // A forced-reprocess fetch job was scheduled to run now.
-      const [job] = await db
-        .select({ payload: jobs.payload, nextRunAt: jobs.nextRunAt })
-        .from(jobs)
-        .where(and(eq(jobs.type, "fetch_feed"), sql`${jobs.payload}->>'feedId' = ${feedId}`));
-      expect(job).toBeDefined();
-      expect(
-        typeof (job.payload as { forceReprocessRequestedAt?: string }).forceReprocessRequestedAt
-      ).toBe("string");
-      expect(job.nextRunAt).not.toBeNull();
-      expect(job.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now());
+      // A forced refresh was requested, due now.
+      const [feed] = await db.select().from(feeds).where(eq(feeds.id, feedId));
+      expect(feed.refreshRequestedAt).not.toBeNull();
+      expect(feed.nextFetchAt!.getTime()).toBeLessThanOrEqual(Date.now());
     });
 
     it("handles feed where all entries have disappeared (no current entries)", async () => {

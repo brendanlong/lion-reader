@@ -1,18 +1,14 @@
 /**
  * Postgres-based job queue implementation.
  *
- * Uses a "one job per task" model where jobs are persistent scheduled tasks
- * rather than ephemeral run records. For example, each feed has exactly one
- * fetch_feed job that gets updated after each run.
+ * Singleton jobs are persistent scheduled tasks, one row each, updated after
+ * each run; one-time jobs are deleted once they run. Feed fetches aren't jobs:
+ * a feed's row is its own schedule (`feed/fetch-schedule.ts`).
  *
  * Uses row locking (SELECT FOR UPDATE SKIP LOCKED) for concurrent job claiming,
  * so two workers never claim the same job at once. A job still running past
  * {@link STALE_JOB_THRESHOLD_MS} can be claimed again, so every handler must be
  * idempotent.
- *
- * Job eligibility is data-driven: instead of an "enabled" flag, jobs are
- * claimed based on the actual data state. For example, feed jobs are only
- * claimed if the feed has active subscribers.
  *
  * See src/server/jobs/CLAUDE.md for the overall architecture.
  */
@@ -75,7 +71,6 @@ const storedObjectsPrefix = z.string().regex(/^uploads\/[0-9a-f-]{36}\/([0-9a-f-
 /**
  * Where a job type is claimed (see `createWorkerClaimJob` in worker.ts):
  *
- * - `feed`: the data-driven fetch_feed claim (only feeds with subscribers).
  * - `singleton`: exactly one row, seeded at worker start (see
  *   {@link SINGLETON_JOB_TYPES}).
  * - `one_time`: the generic due-job claim. Each row is a single task, deleted
@@ -84,7 +79,7 @@ const storedObjectsPrefix = z.string().regex(/^uploads\/[0-9a-f-]{36}\/([0-9a-f-
  * - `full_content`: the concurrency-capped {@link claimFullContentJob}. Also
  *   one-time.
  */
-type JobLane = "feed" | "singleton" | "one_time" | "full_content";
+type JobLane = "singleton" | "one_time" | "full_content";
 
 type JobDefinition =
   | {
@@ -113,21 +108,6 @@ type JobDefinition =
  * table (`JOB_HANDLERS` in worker.ts) must cover exactly these keys.
  */
 const JOB_DEFINITIONS = {
-  // `forceReprocessRequestedAt` is a one-shot request set by
-  // `scheduleFeedRefreshNow` (the interactive subscribe path forcing a refresh
-  // of a stale feed). Its presence makes the fetch reprocess and re-stamp
-  // visibility unconditionally so a brand-new subscriber is fanned out even when
-  // the feed hasn't changed. The value is the request time, used as an
-  // optimistic-concurrency token: the worker records it at claim and, on a
-  // successful run, consumes it via `finishJob({ consumeForceReprocess })` only
-  // if it hasn't changed since — a subscribe that re-arms the shared job
-  // mid-run bumps the token, so the consume leaves it in place and the fetch
-  // re-runs (covering the late subscriber) instead of dropping the request. A
-  // failed run keeps it so the retry re-forces.
-  fetch_feed: {
-    payload: z.object({ feedId: z.string(), forceReprocessRequestedAt: z.string().optional() }),
-    lane: "feed",
-  },
   // Renews all expiring WebSub subscriptions. Hourly: each run renews leases
   // expiring within two intervals (handlers/renew-websub.ts), so a daily
   // cadence would leave sub-day leases unrenewed for most of their life.
@@ -140,8 +120,8 @@ const JOB_DEFINITIONS = {
     lane: "singleton",
     intervalMs: MONITOR_FEED_HEALTH_INTERVAL_MS,
   },
-  // Daily retention cleanup of expired/revoked credentials and dead feed
-  // jobs. See src/server/services/retention.ts.
+  // Daily retention cleanup of expired and revoked credentials. See
+  // src/server/services/retention.ts.
   cleanup: { payload: emptyPayload, lane: "singleton", intervalMs: 24 * 60 * 60 * 1000 },
   // Daily self-healing sweep of the denormalized unread counters (issue
   // #1117), by the membership rules of #1846: the triggers should keep them
@@ -274,24 +254,6 @@ export interface FinishJobOptions {
   /** Null for a finished one-time job, which is deleted (see `JobLane`). */
   nextRunAt: Date | null;
   error?: string;
-  /**
-   * On a **successful** fetch_feed finish, consume the one-shot
-   * `forceReprocessRequestedAt` request (see {@link scheduleFeedRefreshNow}) with
-   * optimistic concurrency. Pass the token observed at claim (`claimedAt`, or
-   * `null` if the claimed job carried no request — an ordinary poll):
-   *
-   * - if the row's current `forceReprocessRequestedAt` still equals `claimedAt`,
-   *   the request is satisfied → it's removed and `nextRunAt` (normal cadence)
-   *   is used;
-   * - otherwise a request is pending that this run didn't satisfy (a subscribe
-   *   re-armed the shared job mid-run, or an ordinary poll finished while a
-   *   request landed) → it's left in place and `next_run_at` is set to now so
-   *   the forced refresh runs promptly.
-   *
-   * Ignored on a failed finish (the request is kept so the retry re-forces).
-   * Omit for non-fetch_feed jobs.
-   */
-  consumeForceReprocess?: { claimedAt: string | null };
 }
 
 /**
@@ -328,8 +290,8 @@ export async function createJobs<T extends JobType>(
 }
 
 /**
- * Claims the earliest-due one-time job; see {@link claimDueJob}. Feed,
- * singleton and full-content jobs have their own claims.
+ * Claims the earliest-due one-time job; see {@link claimDueJob}. Singleton
+ * and full-content jobs have their own claims.
  *
  * @returns The claimed job, or null if no jobs are available
  */
@@ -407,33 +369,12 @@ async function claimDueJob(
  * @returns The updated job, or null if it was or had been deleted
  */
 export async function finishJob(jobId: string, options: FinishJobOptions): Promise<Job | null> {
-  const { success, nextRunAt, error, consumeForceReprocess } = options;
+  const { success, nextRunAt, error } = options;
   if (nextRunAt === null) {
     await db.delete(jobs).where(eq(jobs.id, jobId));
     return null;
   }
   const now = new Date();
-
-  // On a successful fetch_feed finish, optimistically consume the one-shot
-  // forceReprocess request (see FinishJobOptions.consumeForceReprocess). The
-  // comparison and rewrite happen in one atomic UPDATE so a subscribe that
-  // re-armed the shared job mid-run can't be clobbered: if the token is
-  // unchanged we consume it and use the normal cadence; otherwise we leave the
-  // pending request and pull the next run to now. `IS NOT DISTINCT FROM` makes
-  // the null (ordinary-poll) case null-safe.
-  const claimedAt = consumeForceReprocess?.claimedAt ?? null;
-  const tokenMatches = sql`${jobs.payload} ->> 'forceReprocessRequestedAt' IS NOT DISTINCT FROM ${claimedAt}`;
-  const nextRunAtExpr = consumeForceReprocess
-    ? sql`CASE WHEN ${tokenMatches} THEN ${nextRunAt}::timestamptz ELSE ${now}::timestamptz END`
-    : nextRunAt;
-  // Only strip the token when this run actually claimed one (claimedAt not null)
-  // and it still matches — otherwise leave any pending request untouched.
-  const payloadUpdate =
-    consumeForceReprocess && claimedAt !== null
-      ? {
-          payload: sql`CASE WHEN ${tokenMatches} THEN ${jobs.payload} - 'forceReprocessRequestedAt' ELSE ${jobs.payload} END`,
-        }
-      : {};
 
   const [job] = await db
     .update(jobs)
@@ -442,7 +383,7 @@ export async function finishJob(jobId: string, options: FinishJobOptions): Promi
       lastRunAt: now,
       updatedAt: now,
       ...(success
-        ? { nextRunAt: nextRunAtExpr, lastError: null, consecutiveFailures: 0, ...payloadUpdate }
+        ? { nextRunAt, lastError: null, consecutiveFailures: 0 }
         : {
             nextRunAt,
             lastError: error ?? "Unknown error",
@@ -464,104 +405,6 @@ export function getJobPayload<T extends JobType>(job: Job, type: T): JobPayloads
     throw new Error(`Expected a ${type} job, got ${job.type}`);
   }
   return JOB_DEFINITIONS[type].payload.parse(job.payload) as JobPayloads[T];
-}
-
-/**
- * Ensures a job exists for a feed.
- * Idempotent - if a job already exists, updates next_run_at if not already set.
- *
- * In the data-driven model, job eligibility is determined by whether the feed
- * has active subscribers, not by an enabled flag. This function just ensures
- * the job row exists for tracking scheduling state.
- *
- * @param feedId The feed ID
- * @param nextRunAt When the job should run (default: now)
- * @returns The job (created or existing)
- */
-export async function ensureFeedJob(db: DbOrTx, feedId: string, nextRunAt?: Date): Promise<Job> {
-  const now = new Date();
-  const runAt = nextRunAt ?? now;
-  const id = generateUuidv7();
-
-  // Single upsert keyed on the partial unique index idx_jobs_feed_id
-  // (one fetch_feed row per feedId). The previous UPDATE-then-INSERT was
-  // check-then-act: two concurrent subscribes to the same feed could both find
-  // no row and both insert, creating duplicate fetch jobs that then fetched the
-  // feed twice every cycle forever (issue #952). ON CONFLICT makes this atomic.
-  //
-  // On conflict we keep an existing non-null next_run_at (don't disturb a feed
-  // that's already scheduled/backing off) but fill it in if it was null —
-  // matching the previous COALESCE(next_run_at, runAt) behavior.
-  const result = await db.execute<RawJobRow>(sql`
-    INSERT INTO ${jobs} (id, type, payload, next_run_at, created_at, updated_at)
-    VALUES (${id}, 'fetch_feed', ${JSON.stringify({ feedId })}::jsonb, ${runAt}, ${now}, ${now})
-    ON CONFLICT ((payload->>'feedId')) WHERE type = 'fetch_feed'
-    DO UPDATE SET
-      next_run_at = COALESCE(${jobs.nextRunAt}, ${runAt}),
-      updated_at = ${now}
-    RETURNING *
-  `);
-
-  return rowToJob(result.rows[0]);
-}
-
-/**
- * Moves a feed job's next run up to `runAt`, leaving one already due sooner.
- *
- * @returns The updated job, or null if the feed has none
- */
-export async function scheduleFeedJobBy(feedId: string, runAt: Date): Promise<Job | null> {
-  const result = await db.execute<RawJobRow>(sql`
-    UPDATE ${jobs}
-    SET
-      next_run_at = LEAST(COALESCE(${jobs.nextRunAt}, ${runAt}), ${runAt}),
-      updated_at = ${new Date()}
-    WHERE type = 'fetch_feed'
-      AND payload->>'feedId' = ${feedId}
-    RETURNING *
-  `);
-
-  return firstJob(result);
-}
-
-/**
- * Schedules an immediate, force-reprocess fetch of a feed.
- *
- * Used by the interactive subscribe path to refresh a stale feed before a
- * brand-new subscriber's entries are populated: it upserts the feed's single
- * `fetch_feed` job to run now (or sooner, if it was already overdue) and stamps
- * `forceReprocess` on the payload, so the worker fetches unconditionally,
- * re-stamps visibility, and fans out `user_entries` even when the feed hasn't
- * changed (see `handleFetchFeed`). Keeping it on the one per-feed job means
- * concurrent subscribes to the same feed coalesce into a single fetch (the same
- * single-flight guarantee `ensureFeedJob` relies on, issue #952), and it merges
- * cleanly with any pending scheduled poll. The worker consumes the flag on a
- * successful run.
- *
- * @param feedId The feed ID
- * @returns The upserted job
- */
-export async function scheduleFeedRefreshNow(db: DbOrTx, feedId: string): Promise<Job> {
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const id = generateUuidv7();
-
-  const result = await db.execute<RawJobRow>(sql`
-    INSERT INTO ${jobs} (id, type, payload, next_run_at, created_at, updated_at)
-    VALUES (${id}, 'fetch_feed', ${JSON.stringify({ feedId, forceReprocessRequestedAt: nowIso })}::jsonb, ${now}, ${now}, ${now})
-    ON CONFLICT ((payload->>'feedId')) WHERE type = 'fetch_feed'
-    DO UPDATE SET
-      -- Run now, or keep an already-earlier (overdue) time.
-      next_run_at = LEAST(COALESCE(${jobs.nextRunAt}, ${now}), ${now}),
-      -- Stamp/refresh the request token, preserving feedId and any other keys.
-      -- A later request overwrites an earlier one with a strictly greater time,
-      -- which the finish-time compare-and-swap uses to detect a mid-run re-arm.
-      payload = ${jobs.payload} || jsonb_build_object('forceReprocessRequestedAt', ${nowIso}::text),
-      updated_at = ${now}
-    RETURNING *
-  `);
-
-  return rowToJob(result.rows[0]);
 }
 
 /**
@@ -732,30 +575,4 @@ export async function claimSingletonJob(type: JobType): Promise<Job | null> {
     throw new Error(`${type} is not a singleton job type`);
   }
   return claimDueJob(() => sql`j.type = ${type}`);
-}
-
-/**
- * Claims a feed job for processing using data-driven eligibility.
- *
- * A feed job is eligible if:
- * - The feed has at least one active subscriber (subscription with no unsubscribed_at)
- * - The job's next_run_at <= now
- * - The job is not already running (or is stale)
- *
- * This ensures we only fetch feeds that users actually care about.
- *
- * @returns The claimed job, or null if no eligible feed jobs
- */
-export async function claimFeedJob(): Promise<Job | null> {
-  // EXISTS rather than JOIN + GROUP BY, which FOR UPDATE can't lock through.
-  return claimDueJob(
-    () => sql`
-      j.type = 'fetch_feed'
-      AND EXISTS (
-        SELECT 1 FROM subscriptions s
-        WHERE s.feed_id = (j.payload->>'feedId')::uuid
-          AND s.unsubscribed_at IS NULL
-      )
-    `
-  );
 }

@@ -217,7 +217,6 @@ const feedHealthEndpoints = {
    * Admin retry for any feed (no subscription check).
    *
    * Resets consecutiveFailures to 0 and sets nextFetchAt to now.
-   * Also updates the associated fetch_feed job to run immediately.
    */
   retryFeedFetch: adminProcedure
     .meta({
