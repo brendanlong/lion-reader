@@ -58,21 +58,14 @@ export function createMcpServer(user: User): Server {
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
     }
 
-    let result: unknown;
+    let text: string;
     try {
-      result = await tool.handler(db, user, args ?? {});
+      text = JSON.stringify(await tool.handler(db, user, args ?? {}), null, 2);
     } catch (error) {
       throw toolCallError(error, name, user.id);
     }
 
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(result, null, 2),
-        },
-      ],
-    };
+    return { content: [{ type: "text", text }] };
   });
 
   return server;

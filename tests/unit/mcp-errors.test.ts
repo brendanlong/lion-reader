@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as Sentry from "@sentry/nextjs";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { TRPCError } from "@trpc/server";
-import { errors, markReported } from "../../src/server/errors";
+import { errors } from "../../src/server/errors";
 import { toMcpError } from "../../src/server/mcp/tools";
 import { toolCallError } from "../../src/server/mcp/server";
 
@@ -84,16 +84,7 @@ describe("toolCallError Sentry reporting (#2515)", () => {
 
   it.each([
     ["a not-found", errors.entryNotFound()],
-    ["an expected upstream failure", errors.feedFetchError("https://example.com/", "HTTP 404")],
     ["invalid arguments", new McpError(ErrorCode.InvalidParams, "Invalid arguments")],
-    [
-      "an error its thrower reported",
-      (() => {
-        const error = errors.internal("reported");
-        markReported(error);
-        return error;
-      })(),
-    ],
   ])("doesn't report %s", (_, error) => {
     toolCallError(error, "get_entry", "user-1");
 

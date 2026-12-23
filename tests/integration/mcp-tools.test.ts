@@ -105,6 +105,23 @@ describe("MCP tool argument validation", () => {
     }
   });
 
+  it("answers a tool's client error over the protocol with its app code", async () => {
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await createMcpServer(await userRow(userId)).connect(serverTransport);
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(clientTransport);
+    try {
+      await expect(
+        client.callTool({ name: "get_entry", arguments: { entryId: crypto.randomUUID() } })
+      ).rejects.toMatchObject({
+        code: ErrorCode.InvalidParams,
+        data: { code: "ENTRY_NOT_FOUND" },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it("rejects malformed arguments with InvalidParams", async () => {
     await expect(callMcpTool("get_entry", userId, { entryId: "not-a-uuid" })).rejects.toThrow(
       McpError
