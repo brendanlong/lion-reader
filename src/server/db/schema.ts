@@ -23,8 +23,9 @@ import { temporalTimestamp } from "./temporal";
 import { SUBSCRIPTION_TYPES, type EntryType } from "@/lib/entry-types";
 import { PLAN_IDS } from "@/lib/plans";
 
-// Indexes and CHECK constraints aren't declared here: nothing reads them. See
-// migrations/schema.sql, and each one's migration for why it exists.
+// Indexes (beyond primary keys and unique()) and CHECK constraints aren't
+// declared here: nothing reads them. See migrations/schema.sql, and each one's
+// migration for why it exists.
 
 /**
  * Postgres citext (case-insensitive text). Behaves as a plain string in
