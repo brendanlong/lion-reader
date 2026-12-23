@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { trpc } from "@/lib/trpc/client";
 import { handleSubscriptionCreated } from "@/lib/cache/operations";
 import { clientPush } from "@/lib/navigation";
+import { withDefaultHttpsScheme } from "@/lib/url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
@@ -122,7 +123,7 @@ export function SubscribeContent() {
     }
 
     try {
-      const parsedUrl = new URL(value);
+      const parsedUrl = new URL(withDefaultHttpsScheme(value));
       if (!["http:", "https:"].includes(parsedUrl.protocol)) {
         setUrlError("URL must use http or https protocol");
         return false;
@@ -310,9 +311,12 @@ export function SubscribeContent() {
           >
             <Input
               id="url"
-              type="url"
+              type="text"
+              inputMode="url"
+              autoCapitalize="none"
+              spellCheck={false}
               label="Feed URL"
-              placeholder="https://example.com/feed.xml"
+              placeholder="example.com"
               value={url}
               onChange={(e) => {
                 setUrl(e.target.value);
