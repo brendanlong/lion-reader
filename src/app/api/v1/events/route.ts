@@ -29,6 +29,7 @@
  * keep delivering the user's events after a sign-out elsewhere (#1701).
  */
 
+import { appUpdateRequiredResponse } from "@/server/auth/android-app-version";
 import { authenticateRouteRequest } from "@/server/auth/route-auth";
 import { checkRedisHealth } from "@/server/redis/pubsub";
 import {
@@ -77,7 +78,8 @@ export async function GET(req: Request): Promise<Response> {
   // Browser sessions, or the first-party app's OAuth token for confirmed users
   // only (as on the tRPC procedures it can reach).
   const auth = await authenticateRouteRequest(req.headers);
-  if (!auth || (auth.credential === "app-token" && !auth.confirmed)) {
+  if (auth === "app_update_required") return appUpdateRequiredResponse();
+  if (auth === "unauthenticated" || (auth.credential === "app-token" && !auth.confirmed)) {
     return new Response(
       JSON.stringify({
         error: {

@@ -22,6 +22,7 @@ import {
 import { signupConfig } from "@/server/config/env";
 import { errors, getAppErrorCode, isClientError, wasReported } from "@/server/errors";
 import { hasAdminCredential } from "@/server/auth/admin-session";
+import { isAndroidAppUpdateRequired } from "@/server/auth/android-app-version";
 import { isSignupConfirmed } from "@/server/auth/confirmation";
 import { READER_SCOPES } from "@/server/auth/api-token";
 import { logger } from "@/lib/logger";
@@ -132,11 +133,15 @@ export function insufficientScopeError(requiredScopes: readonly OAuthScope[]): T
 
 /**
  * Middleware that enforces authentication.
- * Throws UNAUTHORIZED if no valid session exists.
+ * Throws UNAUTHORIZED if no valid session exists, and APP_UPDATE_REQUIRED to an
+ * app release the server no longer serves.
  */
 const authMiddleware = t.middleware(({ ctx, next }) => {
   if (!ctx.session || !ctx.sessionToken) {
     throw unauthenticatedError();
+  }
+  if (ctx.authType === "app_token" && isAndroidAppUpdateRequired(ctx.headers.get("user-agent"))) {
+    throw errors.appUpdateRequired();
   }
 
   return next({

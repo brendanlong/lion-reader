@@ -2,6 +2,7 @@ package com.lionreader.shared.account
 
 import com.lionreader.shared.api.ImportEbookRequest
 import com.lionreader.shared.sync.FakeServer
+import com.lionreader.shared.sync.UPDATE_REQUIRED_BODY
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,6 +30,16 @@ class SaveFileTest {
                    "data":{"httpStatus":429,"appErrorCode":"QUOTA_EXCEEDED"}}"""
 
         assertEquals(SaveOutcome.Retry(reason), connection.saveLink("https://example.com/a"))
+    }
+
+    @Test
+    fun aShareIsKeptForTheUpdatedAppWhenTheServerAsksForAnUpdate() = runTest {
+        server.saveError = HttpStatusCode.Forbidden to UPDATE_REQUIRED_BODY
+
+        assertEquals(
+            SaveOutcome.Retry("Update the app."),
+            connection.saveLink("https://example.com/a"),
+        )
     }
 
     @Test

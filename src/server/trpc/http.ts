@@ -5,6 +5,7 @@
 
 import { TRPCError } from "@trpc/server";
 import { maxUploadBodyBytes, UPLOAD_PATHS } from "@/lib/upload-limits";
+import { isAndroidAppUpdateRequired } from "@/server/auth/android-app-version";
 import { authenticateCredential, getBearerOrSessionCookie } from "@/server/auth/credential";
 import { usageLimitsConfig } from "@/server/config/env";
 import { errors } from "@/server/errors";
@@ -127,6 +128,12 @@ async function serveUpload(
     requireConfirmed: true,
   });
   if (!auth.ok) return reject(authError(auth.reason), onError);
+  if (
+    auth.credential.kind === "app_token" &&
+    isAndroidAppUpdateRequired(req.headers.get("user-agent"))
+  ) {
+    return reject(errors.appUpdateRequired(), onError);
+  }
 
   const maxBodyBytes = maxUploadBodyBytes(maxFileBytes);
   const tooLarge = () => errors.contentTooLarge("The upload", maxFileBytes);

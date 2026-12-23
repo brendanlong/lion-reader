@@ -62,6 +62,7 @@ import com.lionreader.app.ui.ReaderSceneStrategy
 import com.lionreader.app.ui.ScreenTransitions
 import com.lionreader.app.ui.SettingsScreen
 import com.lionreader.app.ui.SignInScreen
+import com.lionreader.app.ui.UpdateRequiredScreen
 import com.lionreader.app.ui.isDark
 import com.lionreader.shared.account.AccountSession
 import com.lionreader.shared.account.AccountStatus
@@ -198,6 +199,13 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun App() {
         val status by graph.accounts.accountStatus.collectAsStateWithLifecycle()
+        val updateRequired by graph.accounts.updateRequired.collectAsStateWithLifecycle()
+        if (updateRequired) {
+            // Nothing behind this screen can be reached to stop it.
+            LaunchedEffect(Unit) { graph.narrator.stop() }
+            UpdateRequiredScreen(onUpdate = { openAppUpdate() })
+            return
+        }
         when (val current = status) {
             AccountStatus.SignedOut -> {
                 val error by graph.accounts.signInError.collectAsStateWithLifecycle()

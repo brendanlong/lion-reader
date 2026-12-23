@@ -34,6 +34,9 @@ object ServerLimits {
 object AppErrorCodes {
     /** A link to save is a feed: subscribe to it instead. */
     const val URL_IS_FEED = "URL_IS_FEED"
+
+    /** The server no longer serves this version of the app: the user has to update it. */
+    const val APP_UPDATE_REQUIRED = "APP_UPDATE_REQUIRED"
 }
 
 /** The server's OAuth client for the app, and the redirects it accepts. */

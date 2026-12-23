@@ -314,6 +314,10 @@ with the release, after checking the version is higher than the last one
 For Play, upload the `.aab` from the run's artifact (a new personal developer
 account needs a closed test with testers for 14 days before production).
 
+To retire old releases, raise `MIN_ANDROID_VERSION_CODE`
+(`src/server/auth/android-app-version.ts`, which says when that's safe): the
+server then tells older apps to update.
+
 ### Trying R8 on a device
 
 CI builds the release variant on every pull request, so R8 errors show up

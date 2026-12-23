@@ -9,6 +9,7 @@ import { authenticateCredential, getBearerOrSessionCookie } from "@/server/auth/
 import { isSessionActive } from "@/server/auth/session";
 import { isAccessTokenActive } from "@/server/oauth/service";
 import { trackAndroidAppRequest } from "@/server/metrics/metrics";
+import { isAndroidAppUpdateRequired } from "@/server/auth/android-app-version";
 
 export interface RouteAuth {
   userId: string;
@@ -19,12 +20,20 @@ export interface RouteAuth {
   isCredentialActive: () => Promise<boolean>;
 }
 
-/** The request's user, or null when it has no valid credential. */
-export async function authenticateRouteRequest(headers: Headers): Promise<RouteAuth | null> {
+/**
+ * Why a request is refused: no valid credential, or the app's, from a release
+ * the server no longer serves (answer it with `appUpdateRequiredResponse`).
+ */
+export type RouteAuthRefusal = "unauthenticated" | "app_update_required";
+
+/** The request's user, or why it's refused. */
+export async function authenticateRouteRequest(
+  headers: Headers
+): Promise<RouteAuth | RouteAuthRefusal> {
   const auth = await authenticateCredential(getBearerOrSessionCookie(headers), {
     accept: ["session", "app_token"],
   });
-  if (!auth.ok) return null;
+  if (!auth.ok) return "unauthenticated";
 
   const { credential } = auth;
   const base = { userId: credential.user.id, confirmed: isSignupConfirmed(credential.user) };
@@ -32,7 +41,9 @@ export async function authenticateRouteRequest(headers: Headers): Promise<RouteA
     const sessionId = credential.session.session.id;
     return { ...base, credential: "session", isCredentialActive: () => isSessionActive(sessionId) };
   }
-  trackAndroidAppRequest(headers.get("user-agent"));
+  const userAgent = headers.get("user-agent");
+  trackAndroidAppRequest(userAgent);
+  if (isAndroidAppUpdateRequired(userAgent)) return "app_update_required";
   const tokenId = credential.oauthToken.tokenId;
   return {
     ...base,
