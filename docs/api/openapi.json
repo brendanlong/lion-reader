@@ -14469,7 +14469,9 @@
                               "timestamp",
                               "updatedAt",
                               "subscriptionIds",
-                              "tagLists"
+                              "tagLists",
+                              "score",
+                              "positions"
                             ],
                             "additionalProperties": false,
                             "title": "entry_state_changed"
@@ -14644,7 +14646,8 @@
                                   "customTitle",
                                   "subscribedAt",
                                   "unreadCount",
-                                  "tags"
+                                  "tags",
+                                  "fetchFullContent"
                                 ],
                                 "additionalProperties": false,
                                 "deprecated": true
@@ -14812,6 +14815,7 @@
                               "subscriptionId",
                               "timestamp",
                               "updatedAt",
+                              "row",
                               "subscription",
                               "feed"
                             ],
@@ -15099,8 +15103,8 @@
                                 ]
                               },
                               "fetchFullContent": {
-                                "deprecated": true,
-                                "type": "boolean"
+                                "type": "boolean",
+                                "deprecated": true
                               },
                               "timestamp": {
                                 "type": "string"
@@ -15112,8 +15116,10 @@
                             "required": [
                               "type",
                               "subscriptionId",
+                              "row",
                               "tags",
                               "customTitle",
+                              "fetchFullContent",
                               "timestamp",
                               "updatedAt"
                             ],

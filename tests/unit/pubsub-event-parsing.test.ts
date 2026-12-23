@@ -1,6 +1,6 @@
 /**
- * Redis events cross a rolling deploy: an SSE server must parse what the
- * previous release publishes, and vice versa.
+ * What the server-side Redis event schemas accept beyond the client ones: the
+ * fields only servers read, and the ones publishers may leave out.
  */
 
 import { describe, expect, it } from "vitest";
@@ -40,10 +40,6 @@ describe("parseUserEvent", () => {
         failed: 0,
         total: 1,
       },
-    ],
-    [
-      "subscription_updated without fetchFullContent",
-      { ...base, type: "subscription_updated", subscriptionId: "s", tags: [], customTitle: null },
     ],
     [
       "new_entry without counts or subscriptionIds",

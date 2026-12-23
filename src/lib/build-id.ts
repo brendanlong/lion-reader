@@ -11,6 +11,6 @@ export const BUILD_ID: string = process.env.NEXT_PUBLIC_BUILD_TIME ?? "";
  * counts as the same. Only later: while a canary deploy splits the machines, a
  * new page can reach an old server, and reloading would roll it back.
  */
-export function isNewerBuild(serverBuildId: string | undefined, clientBuildId: string): boolean {
+export function isNewerBuild(serverBuildId: string, clientBuildId: string): boolean {
   return !!serverBuildId && !!clientBuildId && serverBuildId > clientBuildId;
 }
