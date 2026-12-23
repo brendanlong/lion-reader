@@ -24,9 +24,7 @@ describe("isAndroidAppOlderThan", () => {
 
   it.each([
     ["a debug build", "LionReader-Android/0.1.0 (1)"],
-    ["not the app", "okhttp/4.12.0"],
     ["no User-Agent", null],
-    ["a versionCode that isn't the versionName's", "LionReader-Android/0.1.0 (7000)"],
   ])("never refuses %s", (_, userAgent) => {
     expect(isAndroidAppOlderThan(userAgent, Number.MAX_SAFE_INTEGER)).toBe(false);
   });

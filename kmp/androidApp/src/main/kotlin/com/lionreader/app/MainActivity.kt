@@ -201,6 +201,8 @@ class MainActivity : ComponentActivity() {
         val status by graph.accounts.accountStatus.collectAsStateWithLifecycle()
         val updateRequired by graph.accounts.updateRequired.collectAsStateWithLifecycle()
         if (updateRequired) {
+            // Nothing behind this screen can be reached to stop it.
+            LaunchedEffect(Unit) { graph.narrator.stop() }
             UpdateRequiredScreen(onUpdate = { openAppUpdate() })
             return
         }
