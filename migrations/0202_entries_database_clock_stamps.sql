@@ -1,6 +1,6 @@
 -- Stamps entries.updated_at and created_at from the database clock (migration 0199 says why).
 -- It slows every UPDATE of entries, including each poll's last_seen_at update,
--- which it doesn't stamp (write.fanout_one measured about 2x); #2504 looks into moving those off.
+-- which it doesn't stamp (write.fanout_one measured 1.7–2x); #2504 looks into moving those off.
 -- Its own migration: creating a trigger locks the table (migrations/CLAUDE.md).
 SET LOCAL lock_timeout = '5s';
 

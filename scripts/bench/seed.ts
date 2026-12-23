@@ -587,12 +587,16 @@ FROM (
 ) x;
 INSERT INTO user_entries (
   user_id, entry_id, read, starred, is_spam, published_or_fetched_at,
-  read_changed_at, starred_changed_at, created_at, updated_at, active_memberships
+  read_changed_at, starred_changed_at, created_at, updated_at, changed_at, active_memberships
 )
 SELECT x.user_id, x.entry_id, x.read, x.starred, x.is_spam, x.pof,
-       CASE WHEN x.read THEN x.read_at END, x.created_at, x.created_at,
-       CASE WHEN x.read THEN GREATEST(x.created_at, x.read_at) ELSE x.created_at END, 1
-FROM bench_ue x
+       CASE WHEN x.read THEN x.read_at END, x.created_at, x.created_at, x.updated_at,
+       GREATEST(x.updated_at, e.updated_at), 1
+FROM (
+  SELECT *, CASE WHEN read THEN GREATEST(created_at, read_at) ELSE created_at END AS updated_at
+  FROM bench_ue
+) x
+JOIN entries e ON e.id = x.entry_id
 ORDER BY x.user_id, x.pof;
 INSERT INTO subscription_entries (subscription_id, user_id, entry_id, published_or_fetched_at)
 SELECT x.subscription_id, x.user_id, x.entry_id, x.pof
@@ -665,6 +669,19 @@ UNION ALL SELECT 'keeps-up unread', count(*) FROM user_entries WHERE user_id = '
 // Main
 // ---------------------------------------------------------------------------
 
+const STAMP_TRIGGERS = [
+  ["entries", "entries_stamp_change_times_trigger"],
+  ["subscriptions", "subscriptions_stamp_change_times_trigger"],
+  ["tags", "tags_stamp_change_times_trigger"],
+  ["user_entries", "user_entries_changed_at_trigger"],
+];
+
+function toggleStampTriggers(action: "DISABLE" | "ENABLE"): string {
+  return STAMP_TRIGGERS.map(
+    ([table, trigger]) => `ALTER TABLE ${table} ${action} TRIGGER ${trigger};`
+  ).join("\n");
+}
+
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set (run `pnpm services` first)");
@@ -694,220 +711,227 @@ async function main(): Promise<void> {
 
   await step("functions", FUNCTIONS);
   await step("reset", RESET);
-  await step(
-    "plan users",
-    `CREATE TEMP TABLE bench_user AS
-     SELECT * FROM unnest($1::uuid[], $2::text[], $3::float8[], $4::float8[])
-       AS t(id, email, unread_frac, starred_frac)`,
-    [
-      plan.users.map((u) => userId(u.idx)),
-      plan.users.map((u) => userEmail(u.idx)),
-      plan.users.map((u) => u.unreadFrac),
-      plan.users.map((u) => u.starredFrac),
-    ]
-  );
-  await step(
-    "vocabulary",
-    `CREATE TEMP TABLE bench_word AS
-     SELECT ord::int AS rank, word FROM unnest($1::text[]) WITH ORDINALITY AS t(word, ord)`,
-    [vocabulary()]
-  );
-  const f = plan.feeds;
-  await step(
-    "plan feeds",
-    `
-CREATE TEMP TABLE bench_feed AS
-SELECT t.*, ${A} - t.minutes_ago * interval '1 minute' AS last_upd
-FROM unnest($1::uuid[], $2::feed_type[], $3::uuid[], $4::int[], $5::int[], $6::float8[], $7::text[],
-            $8::text[], $9::text[], $10::float8[], $11::text[], $12::text[], $13::int[], $14::int[],
-            $15::int[], $16::int[])
-  AS t(id, kind, user_id, n, cur, span_days, url, title, sender, spam_frac, guid_prefix,
-       alias_prefix, alias_count, alias_n, minutes_ago, web_idx)
-`,
-    [
-      f.map((x) => x.id),
-      f.map((x) => x.kind),
-      f.map((x) => (x.userIdx === null ? null : userId(x.userIdx))),
-      f.map((x) => x.n),
-      f.map((x) => x.current),
-      f.map((x) => x.spanDays),
-      f.map((x) => x.url),
-      f.map((x) => x.title),
-      f.map((x) => x.sender),
-      f.map((x) => x.spamFrac),
-      f.map((x) => x.guidPrefix),
-      f.map((x) => x.aliasPrefix),
-      f.map((x) => x.aliasCount),
-      f.map((x) => x.aliasN),
-      f.map((x) => x.lastUpdatedMinutesAgo),
-      f.map((x) => x.webIdx),
-    ]
-  );
-  const s = plan.subs;
-  await step(
-    "plan subscriptions",
-    `
-CREATE TEMP TABLE bench_sub AS
-SELECT t.*, ${A} - (800 + 200 * pg_temp.h(t.id::text)) * interval '1 day' AS subscribed_at
-FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::int[], $5::bool[], $6::float8[], $7::float8[], $8::text[])
-  AS t(id, user_id, feed_id, n, active, unread_frac, starred_frac, custom_title)
-`,
-    [
-      s.map((x) => x.id),
-      s.map((x) => userId(x.userIdx)),
-      s.map((x) => x.feedId),
-      s.map((x) => x.n),
-      s.map((x) => x.active),
-      s.map((x) => x.unreadFrac),
-      s.map((x) => x.starredFrac),
-      s.map((x) => x.customTitle),
-    ]
-  );
-  await step(
-    "plan tagging",
-    `CREATE TEMP TABLE bench_sub_tag AS
-     SELECT * FROM unnest($1::uuid[], $2::uuid[]) AS t(subscription_id, tag_id)`,
-    [
-      s.flatMap((x) => x.tagNumbers.map(() => x.id)),
-      s.flatMap((x) => x.tagNumbers.map((n) => tagId(x.userIdx, n))),
-    ]
-  );
+  // The seed writes its historical stamps itself: the triggers that stamp the
+  // database clock (migration 0199) would make every row "now".
+  await step("historical stamps", toggleStampTriggers("DISABLE"));
+  try {
+    await step(
+      "plan users",
+      `CREATE TEMP TABLE bench_user AS
+       SELECT * FROM unnest($1::uuid[], $2::text[], $3::float8[], $4::float8[])
+         AS t(id, email, unread_frac, starred_frac)`,
+      [
+        plan.users.map((u) => userId(u.idx)),
+        plan.users.map((u) => userEmail(u.idx)),
+        plan.users.map((u) => u.unreadFrac),
+        plan.users.map((u) => u.starredFrac),
+      ]
+    );
+    await step(
+      "vocabulary",
+      `CREATE TEMP TABLE bench_word AS
+       SELECT ord::int AS rank, word FROM unnest($1::text[]) WITH ORDINALITY AS t(word, ord)`,
+      [vocabulary()]
+    );
+    const f = plan.feeds;
+    await step(
+      "plan feeds",
+      `
+  CREATE TEMP TABLE bench_feed AS
+  SELECT t.*, ${A} - t.minutes_ago * interval '1 minute' AS last_upd
+  FROM unnest($1::uuid[], $2::feed_type[], $3::uuid[], $4::int[], $5::int[], $6::float8[], $7::text[],
+              $8::text[], $9::text[], $10::float8[], $11::text[], $12::text[], $13::int[], $14::int[],
+              $15::int[], $16::int[])
+    AS t(id, kind, user_id, n, cur, span_days, url, title, sender, spam_frac, guid_prefix,
+         alias_prefix, alias_count, alias_n, minutes_ago, web_idx)
+  `,
+      [
+        f.map((x) => x.id),
+        f.map((x) => x.kind),
+        f.map((x) => (x.userIdx === null ? null : userId(x.userIdx))),
+        f.map((x) => x.n),
+        f.map((x) => x.current),
+        f.map((x) => x.spanDays),
+        f.map((x) => x.url),
+        f.map((x) => x.title),
+        f.map((x) => x.sender),
+        f.map((x) => x.spamFrac),
+        f.map((x) => x.guidPrefix),
+        f.map((x) => x.aliasPrefix),
+        f.map((x) => x.aliasCount),
+        f.map((x) => x.aliasN),
+        f.map((x) => x.lastUpdatedMinutesAgo),
+        f.map((x) => x.webIdx),
+      ]
+    );
+    const s = plan.subs;
+    await step(
+      "plan subscriptions",
+      `
+  CREATE TEMP TABLE bench_sub AS
+  SELECT t.*, ${A} - (800 + 200 * pg_temp.h(t.id::text)) * interval '1 day' AS subscribed_at
+  FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::int[], $5::bool[], $6::float8[], $7::float8[], $8::text[])
+    AS t(id, user_id, feed_id, n, active, unread_frac, starred_frac, custom_title)
+  `,
+      [
+        s.map((x) => x.id),
+        s.map((x) => userId(x.userIdx)),
+        s.map((x) => x.feedId),
+        s.map((x) => x.n),
+        s.map((x) => x.active),
+        s.map((x) => x.unreadFrac),
+        s.map((x) => x.starredFrac),
+        s.map((x) => x.customTitle),
+      ]
+    );
+    await step(
+      "plan tagging",
+      `CREATE TEMP TABLE bench_sub_tag AS
+       SELECT * FROM unnest($1::uuid[], $2::uuid[]) AS t(subscription_id, tag_id)`,
+      [
+        s.flatMap((x) => x.tagNumbers.map(() => x.id)),
+        s.flatMap((x) => x.tagNumbers.map((n) => tagId(x.userIdx, n))),
+      ]
+    );
 
-  await step(
-    "users",
-    `INSERT INTO users (id, email, created_at, updated_at, tos_agreed_at, getting_started_at)
-     SELECT id, email, ${A} - interval '900 days', ${A}, ${A} - interval '900 days', ${A} - interval '900 days'
-     FROM bench_user ORDER BY email`
-  );
-  // The address `write.receive_email` mails.
-  await step(
-    "ingest address",
-    `INSERT INTO ingest_addresses (id, user_id, token, created_at) VALUES ($1, $2, $3, ${A} - interval '900 days')`,
-    [benchUuid("ingest:0"), userId(0), U0_INGEST_TOKEN]
-  );
-  await step(
-    "feeds",
-    `INSERT INTO feeds (id, url, title, site_url,
-                        last_fetched_at, last_entries_updated_at, next_fetch_at, created_at, updated_at)
-     SELECT id, url, title, replace(url, '/rss', ''),
-            CASE WHEN kind = 'web' THEN last_upd END, CASE WHEN kind = 'web' THEN last_upd END,
-            CASE WHEN kind = 'web' THEN last_upd + interval '1 hour' END,
-            ${A} - interval '1000 days', ${A}
-     FROM bench_feed WHERE kind = 'web' ORDER BY web_idx, id`
-  );
-  // Before entries: an email is owned by its subscription. The plan's email
-  // "feeds" are only its senders: an email subscription has no feed (#1846),
-  // and carries the sender's name.
-  await step(
-    "subscriptions",
-    `INSERT INTO subscriptions (id, user_id, feed_id, type, custom_title, email_sender,
-                                subscribed_at, created_at, updated_at)
-     SELECT s.id, s.user_id, CASE WHEN f.kind = 'web' THEN s.feed_id END, f.kind,
-            CASE WHEN f.kind = 'email' THEN COALESCE(s.custom_title, f.title) ELSE s.custom_title END,
-            f.sender, s.subscribed_at, s.subscribed_at, s.subscribed_at
-     FROM bench_sub s JOIN bench_feed f ON f.id = s.feed_id ORDER BY s.subscribed_at, s.id`
-  );
-  await step("paragraphs", PARAGRAPHS);
-  await step("entry plan", ENTRY_PLAN);
-  // Fresh whenever the benchmarks run, so a merge onto it populates the
-  // survivor rather than scheduling a refetch (`shouldRefetchOnSubscribe`).
-  await step(
-    "fresh merge target",
-    `UPDATE feeds SET stale_at = ${A} + interval '100 years' WHERE id = $1`,
-    [webFeedId(WEB.mergeTarget)]
-  );
-  await step("entries", ENTRIES);
-  // See `feedItem`.
-  const popular = await client.query<Parameters<typeof feedItem>[0] & { id: string }>(
-    `SELECT id, ${FEED_ITEM_COLUMNS} FROM entries WHERE owner_feed_id = $1`,
-    [webFeedId(WEB.popular)]
-  );
-  await step(
-    "popular feed hashes",
-    `UPDATE entries SET content_hash = v.hash
-     FROM unnest($1::uuid[], $2::text[]) AS v(id, hash) WHERE entries.id = v.id`,
-    [popular.rows.map((e) => e.id), popular.rows.map((e) => generateContentHash(feedItem(e)))]
-  );
-  const tagRows = plan.users.flatMap((u) =>
-    Array.from({ length: u.tags }, (_, k) => [tagId(u.idx, k + 1), userId(u.idx), tagName(k + 1)])
-  );
-  await step(
-    "tags",
-    `INSERT INTO tags (id, user_id, name, created_at, updated_at)
-     SELECT id, user_id, name, ${A} - interval '700 days', ${A} - interval '700 days'
-     FROM unnest($1::uuid[], $2::uuid[], $3::text[]) AS t(id, user_id, name)`,
-    [tagRows.map((r) => r[0]), tagRows.map((r) => r[1]), tagRows.map((r) => r[2])]
-  );
-  await step(
-    "subscription tags",
-    `INSERT INTO subscription_tags (subscription_id, tag_id, created_at)
-     SELECT subscription_id, tag_id, ${A} - interval '700 days' FROM bench_sub_tag`
-  );
-  const savedUsers = plan.users.filter((u) => u.saved > 0);
-  await step(
-    "saved subscriptions",
-    `INSERT INTO subscriptions (id, user_id, type, custom_title, subscribed_at, created_at, updated_at)
-     SELECT v.id, v.user_id, 'saved', 'Saved', ${A} - interval '1000 days', ${A}, ${A}
-     FROM unnest($1::uuid[], $2::uuid[]) AS v(id, user_id)`,
-    [savedUsers.map((u) => savedSubscriptionId(u.idx)), savedUsers.map((u) => userId(u.idx))]
-  );
-  await step("user_entries", USER_ENTRIES);
-  await step(
-    "collections",
-    `INSERT INTO subscriptions (id, user_id, type, custom_title, subscribed_at, created_at, updated_at)
-     SELECT v.sub, v.user_id, 'collection', v.title, ${A} - interval '30 days', ${A} - interval '30 days', ${A} - interval '30 days'
-     FROM unnest($1::uuid[], $2::uuid[], $3::text[]) AS v(sub, user_id, title)`,
-    [
-      Object.values(COLLECTIONS).map((c) => collectionSubscriptionId(c.userIdx, c.key)),
-      Object.values(COLLECTIONS).map((c) => userId(c.userIdx)),
-      Object.values(COLLECTIONS).map((c) => c.title),
-    ]
-  );
-  await step(
-    "collection tag",
-    `INSERT INTO subscription_tags (subscription_id, tag_id) VALUES ($1, $2)`,
-    [collectionSubscriptionId(0, COLLECTIONS.research.key), tagId(0, 1)]
-  );
-  await step(
-    "unsubscribes",
-    `UPDATE subscriptions s
-     SET unsubscribed_at = ${A} - (10 + 300 * pg_temp.h(s.id::text || ':u')) * interval '1 day',
-         updated_at = ${A} - (10 + 300 * pg_temp.h(s.id::text || ':u')) * interval '1 day'
-     FROM bench_sub b WHERE b.id = s.id AND NOT b.active`
-  );
-  await step("collection members", COLLECTION_ENTRIES);
-  await step(
-    "feed jobs",
-    `INSERT INTO jobs (id, type, payload, next_run_at, created_at, updated_at)
-     SELECT pg_temp.uuid7(${A} - interval '900 days', 'job:' || f.id), 'fetch_feed',
-            jsonb_build_object('feedId', f.id), f.last_upd + interval '1 hour',
-            ${A} - interval '900 days', f.last_upd
-     FROM bench_feed f
-     WHERE f.kind = 'web' AND EXISTS (SELECT 1 FROM bench_sub s WHERE s.feed_id = f.id AND s.active)`
-  );
-  // An assistant's scores on U0's newest 2,000 visible articles, ten values
-  // so most tie, and the reading list in an order (#2064).
-  await step(
-    "scores",
-    `UPDATE user_entries ue SET score = floor(10 * pg_temp.h(ue.entry_id::text || ':score'))
-     FROM (
-       SELECT entry_id FROM user_entries
-       WHERE user_id = '${userId(0)}' AND NOT is_spam AND (starred OR active_memberships > 0)
-       ORDER BY published_or_fetched_at DESC, entry_id DESC LIMIT 2000
-     ) n
-     WHERE ue.user_id = '${userId(0)}' AND ue.entry_id = n.entry_id`
-  );
-  await step(
-    "positions",
-    `UPDATE subscription_entries se SET position = n.position
-     FROM (
-       SELECT entry_id, row_number() OVER (ORDER BY published_or_fetched_at, entry_id) AS position
-       FROM subscription_entries
-       WHERE subscription_id = '${collectionSubscriptionId(0, COLLECTIONS.readingList.key)}'
-     ) n
-     WHERE se.subscription_id = '${collectionSubscriptionId(0, COLLECTIONS.readingList.key)}'
-       AND se.entry_id = n.entry_id`
-  );
+    await step(
+      "users",
+      `INSERT INTO users (id, email, created_at, updated_at, tos_agreed_at, getting_started_at)
+       SELECT id, email, ${A} - interval '900 days', ${A}, ${A} - interval '900 days', ${A} - interval '900 days'
+       FROM bench_user ORDER BY email`
+    );
+    // The address `write.receive_email` mails.
+    await step(
+      "ingest address",
+      `INSERT INTO ingest_addresses (id, user_id, token, created_at) VALUES ($1, $2, $3, ${A} - interval '900 days')`,
+      [benchUuid("ingest:0"), userId(0), U0_INGEST_TOKEN]
+    );
+    await step(
+      "feeds",
+      `INSERT INTO feeds (id, url, title, site_url,
+                          last_fetched_at, last_entries_updated_at, next_fetch_at, created_at, updated_at)
+       SELECT id, url, title, replace(url, '/rss', ''),
+              CASE WHEN kind = 'web' THEN last_upd END, CASE WHEN kind = 'web' THEN last_upd END,
+              CASE WHEN kind = 'web' THEN last_upd + interval '1 hour' END,
+              ${A} - interval '1000 days', ${A}
+       FROM bench_feed WHERE kind = 'web' ORDER BY web_idx, id`
+    );
+    // Before entries: an email is owned by its subscription. The plan's email
+    // "feeds" are only its senders: an email subscription has no feed (#1846),
+    // and carries the sender's name.
+    await step(
+      "subscriptions",
+      `INSERT INTO subscriptions (id, user_id, feed_id, type, custom_title, email_sender,
+                                  subscribed_at, created_at, updated_at)
+       SELECT s.id, s.user_id, CASE WHEN f.kind = 'web' THEN s.feed_id END, f.kind,
+              CASE WHEN f.kind = 'email' THEN COALESCE(s.custom_title, f.title) ELSE s.custom_title END,
+              f.sender, s.subscribed_at, s.subscribed_at, s.subscribed_at
+       FROM bench_sub s JOIN bench_feed f ON f.id = s.feed_id ORDER BY s.subscribed_at, s.id`
+    );
+    await step("paragraphs", PARAGRAPHS);
+    await step("entry plan", ENTRY_PLAN);
+    // Fresh whenever the benchmarks run, so a merge onto it populates the
+    // survivor rather than scheduling a refetch (`shouldRefetchOnSubscribe`).
+    await step(
+      "fresh merge target",
+      `UPDATE feeds SET stale_at = ${A} + interval '100 years' WHERE id = $1`,
+      [webFeedId(WEB.mergeTarget)]
+    );
+    await step("entries", ENTRIES);
+    // See `feedItem`.
+    const popular = await client.query<Parameters<typeof feedItem>[0] & { id: string }>(
+      `SELECT id, ${FEED_ITEM_COLUMNS} FROM entries WHERE owner_feed_id = $1`,
+      [webFeedId(WEB.popular)]
+    );
+    await step(
+      "popular feed hashes",
+      `UPDATE entries SET content_hash = v.hash
+       FROM unnest($1::uuid[], $2::text[]) AS v(id, hash) WHERE entries.id = v.id`,
+      [popular.rows.map((e) => e.id), popular.rows.map((e) => generateContentHash(feedItem(e)))]
+    );
+    const tagRows = plan.users.flatMap((u) =>
+      Array.from({ length: u.tags }, (_, k) => [tagId(u.idx, k + 1), userId(u.idx), tagName(k + 1)])
+    );
+    await step(
+      "tags",
+      `INSERT INTO tags (id, user_id, name, created_at, updated_at)
+       SELECT id, user_id, name, ${A} - interval '700 days', ${A} - interval '700 days'
+       FROM unnest($1::uuid[], $2::uuid[], $3::text[]) AS t(id, user_id, name)`,
+      [tagRows.map((r) => r[0]), tagRows.map((r) => r[1]), tagRows.map((r) => r[2])]
+    );
+    await step(
+      "subscription tags",
+      `INSERT INTO subscription_tags (subscription_id, tag_id, created_at)
+       SELECT subscription_id, tag_id, ${A} - interval '700 days' FROM bench_sub_tag`
+    );
+    const savedUsers = plan.users.filter((u) => u.saved > 0);
+    await step(
+      "saved subscriptions",
+      `INSERT INTO subscriptions (id, user_id, type, custom_title, subscribed_at, created_at, updated_at)
+       SELECT v.id, v.user_id, 'saved', 'Saved', ${A} - interval '1000 days', ${A}, ${A}
+       FROM unnest($1::uuid[], $2::uuid[]) AS v(id, user_id)`,
+      [savedUsers.map((u) => savedSubscriptionId(u.idx)), savedUsers.map((u) => userId(u.idx))]
+    );
+    await step("user_entries", USER_ENTRIES);
+    await step(
+      "collections",
+      `INSERT INTO subscriptions (id, user_id, type, custom_title, subscribed_at, created_at, updated_at)
+       SELECT v.sub, v.user_id, 'collection', v.title, ${A} - interval '30 days', ${A} - interval '30 days', ${A} - interval '30 days'
+       FROM unnest($1::uuid[], $2::uuid[], $3::text[]) AS v(sub, user_id, title)`,
+      [
+        Object.values(COLLECTIONS).map((c) => collectionSubscriptionId(c.userIdx, c.key)),
+        Object.values(COLLECTIONS).map((c) => userId(c.userIdx)),
+        Object.values(COLLECTIONS).map((c) => c.title),
+      ]
+    );
+    await step(
+      "collection tag",
+      `INSERT INTO subscription_tags (subscription_id, tag_id) VALUES ($1, $2)`,
+      [collectionSubscriptionId(0, COLLECTIONS.research.key), tagId(0, 1)]
+    );
+    await step(
+      "unsubscribes",
+      `UPDATE subscriptions s
+       SET unsubscribed_at = ${A} - (10 + 300 * pg_temp.h(s.id::text || ':u')) * interval '1 day',
+           updated_at = ${A} - (10 + 300 * pg_temp.h(s.id::text || ':u')) * interval '1 day'
+       FROM bench_sub b WHERE b.id = s.id AND NOT b.active`
+    );
+    await step("collection members", COLLECTION_ENTRIES);
+    await step(
+      "feed jobs",
+      `INSERT INTO jobs (id, type, payload, next_run_at, created_at, updated_at)
+       SELECT pg_temp.uuid7(${A} - interval '900 days', 'job:' || f.id), 'fetch_feed',
+              jsonb_build_object('feedId', f.id), f.last_upd + interval '1 hour',
+              ${A} - interval '900 days', f.last_upd
+       FROM bench_feed f
+       WHERE f.kind = 'web' AND EXISTS (SELECT 1 FROM bench_sub s WHERE s.feed_id = f.id AND s.active)`
+    );
+    // An assistant's scores on U0's newest 2,000 visible articles, ten values
+    // so most tie, and the reading list in an order (#2064).
+    await step(
+      "scores",
+      `UPDATE user_entries ue SET score = floor(10 * pg_temp.h(ue.entry_id::text || ':score'))
+       FROM (
+         SELECT entry_id FROM user_entries
+         WHERE user_id = '${userId(0)}' AND NOT is_spam AND (starred OR active_memberships > 0)
+         ORDER BY published_or_fetched_at DESC, entry_id DESC LIMIT 2000
+       ) n
+       WHERE ue.user_id = '${userId(0)}' AND ue.entry_id = n.entry_id`
+    );
+    await step(
+      "positions",
+      `UPDATE subscription_entries se SET position = n.position
+       FROM (
+         SELECT entry_id, row_number() OVER (ORDER BY published_or_fetched_at, entry_id) AS position
+         FROM subscription_entries
+         WHERE subscription_id = '${collectionSubscriptionId(0, COLLECTIONS.readingList.key)}'
+       ) n
+       WHERE se.subscription_id = '${collectionSubscriptionId(0, COLLECTIONS.readingList.key)}'
+         AND se.entry_id = n.entry_id`
+    );
+  } finally {
+    await step("database stamps", toggleStampTriggers("ENABLE"));
+  }
   await step("vacuum analyze", "VACUUM (ANALYZE)");
 
   const stats = await client.query<{ what: string; n: number }>(STATS);
