@@ -21,6 +21,7 @@ import {
   MAX_SAVE_COLLECTIONS,
 } from "@/lib/collections";
 import { ENTRY_TYPES } from "@/lib/entry-types";
+import { withDefaultHttpsScheme } from "@/lib/url";
 import { ENTRY_SORT_BYS, ENTRY_SORT_ORDERS } from "@/lib/entry-sort";
 import { MAX_ENTRIES_PAGE_SIZE } from "@/server/services/entries";
 import { MAX_ENTRY_SCORE_BATCH } from "@/server/services/entry-scores";
@@ -203,23 +204,22 @@ export const uploadIdempotencyKeySchema = z
 // URL Schemas
 // ============================================================================
 
-/**
- * URL validation schema for feed/subscription URLs.
- *
- * Validates:
- * - Required (non-empty)
- * - Max 2048 characters (reasonable URL limit)
- * - Valid URL format
- * - Must use http or https protocol
- */
+/** A URL to subscribe to or preview; a bare domain means `https://` (#2505). */
 export const feedUrlSchema = z
   .string()
   .min(1, "URL is required")
   .max(2048, "URL must be less than 2048 characters")
-  .url("Invalid URL format")
-  .refine((url) => url.startsWith("http://") || url.startsWith("https://"), {
-    message: "URL must use http or https protocol",
-  });
+  .describe("An http or https URL; one without a scheme means https")
+  .transform(withDefaultHttpsScheme)
+  .pipe(
+    z
+      .string()
+      .min(1, "URL is required")
+      .url("Invalid URL format")
+      .refine((url) => /^https?:\/\//i.test(url), {
+        message: "URL must use http or https protocol",
+      })
+  );
 
 // ============================================================================
 // AI Model Schemas

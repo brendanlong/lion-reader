@@ -160,6 +160,18 @@ describe("SubscribeContent discovery step", () => {
   });
 });
 
+describe("SubscribeContent input step", () => {
+  it("accepts a bare domain (#2505)", async () => {
+    const { callsFor } = renderWithTrpc(<SubscribeContent />, { handlers: discoveryHandlers() });
+
+    fireEvent.change(screen.getByLabelText(/feed url/i), { target: { value: "example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /preview feed/i }));
+
+    await screen.findByRole("heading", { name: /we found 2 feeds on this site/i });
+    expect(callsFor("feeds.preview")).toHaveLength(1);
+  });
+});
+
 describe("SubscribeContent at the plan's subscription limit", () => {
   it("says so and disables the form before anything is entered", async () => {
     const { callsFor } = renderWithTrpc(<SubscribeContent />, {
