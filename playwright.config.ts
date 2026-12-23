@@ -15,12 +15,28 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = process.env.E2E_PORT ? parseInt(process.env.E2E_PORT, 10) : 4983;
 const BASE_URL = `http://localhost:${PORT}`;
 
-// In CI, run against the production build (`pnpm build && pnpm build:server`
-// must have run first) so the deployed code path — next build output served by
-// dist/server.js with the compression wrapper — is what gets tested. Locally,
-// default to the dev server for fast iteration; set E2E_PRODUCTION=true to
-// test the production build locally instead.
-const useProductionBuild = !!process.env.CI || process.env.E2E_PRODUCTION === "true";
+// E2E_IMAGE names a production Docker image to test (CI builds it from the
+// Dockerfile), so e2e exercises exactly what ships. Without it, run the dev
+// server for fast iteration, or set E2E_PRODUCTION=true to test a host
+// production build (`pnpm build && pnpm build:server` first).
+const image = process.env.E2E_IMAGE;
+const useProductionBuild = !!image || process.env.E2E_PRODUCTION === "true";
+
+// Host networking reaches the test Postgres/Redis on localhost and serves on
+// PORT. `-e NAME` passes the variable through from the webServer env below.
+const imageCommand = [
+  "docker run --rm --network host",
+  ...[
+    "PORT",
+    "NODE_ENV",
+    "METRICS_ENABLED",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "ALLOW_PRIVATE_NETWORK_FETCH",
+  ].map((name) => `-e ${name}`),
+  image,
+  "node dist/server.js",
+].join(" ");
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -46,7 +62,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: useProductionBuild ? "pnpm start" : "pnpm dev:next",
+    command: image ? imageCommand : useProductionBuild ? "pnpm start" : "pnpm dev:next",
+    // docker run forwards SIGTERM to the server, which drains and exits, and
+    // --rm then removes the container; the default SIGKILL would orphan it.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 30_000 },
     url: `${BASE_URL}/api/health`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
