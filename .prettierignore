@@ -22,5 +22,5 @@ docs/api/openapi.json
 # Kotlin Multiplatform app (Gradle; its build dirs hold generated HTML/JSON)
 kmp/
 
-# Recorded pages, kept as the site served them
+# Recorded pages: reformatting would make them diverge from what the site serves
 tests/unit/fixtures/*.html

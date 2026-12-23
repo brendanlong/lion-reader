@@ -2,8 +2,8 @@
  * Feed discovery from HTML pages.
  * Parses HTML to find <link rel="alternate"> tags pointing to RSS/Atom/JSON feeds.
  *
- * Scans the whole document: YouTube channel pages put the link after
- * `</head>`, 50KB into a 2.5MB page (#2506).
+ * Scans the whole document: YouTube channel pages put the feed link after
+ * `</head>` (#2506).
  */
 
 import { createSaxParser } from "@/server/html/sax";
