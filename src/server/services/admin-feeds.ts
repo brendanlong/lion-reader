@@ -59,7 +59,7 @@ export async function listAdminFeeds(
     .from(subscriptions)
     .where(and(eq(subscriptions.feedId, feeds.id), isNull(subscriptions.unsubscribedAt)));
 
-  // Total entry count subquery
+  // Both subqueries are index-only scans of idx_entries_owner_feed_fetched (#2157).
   const totalEntryCountSq = db
     .select({ count: count().as("count") })
     .from(entries)

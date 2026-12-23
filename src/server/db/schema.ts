@@ -1,10 +1,8 @@
 import {
   bigint,
   boolean,
-  check,
   customType,
   foreignKey,
-  index,
   doublePrecision,
   integer,
   pgEnum,
@@ -16,7 +14,6 @@ import {
   text,
   timestamp,
   unique,
-  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -25,6 +22,10 @@ import { replaceNul } from "./nul";
 import { temporalTimestamp } from "./temporal";
 import { SUBSCRIPTION_TYPES, type EntryType } from "@/lib/entry-types";
 import { PLAN_IDS } from "@/lib/plans";
+
+// Indexes (beyond primary keys and unique()) and CHECK constraints aren't
+// declared here: nothing reads them. See migrations/schema.sql, and each one's
+// migration for why it exists.
 
 /**
  * Postgres citext (case-insensitive text). Behaves as a plain string in
@@ -92,100 +93,82 @@ const websubStateEnum = pgEnum("websub_state", ["pending", "active", "unsubscrib
  * Invites table - stores invite tokens for controlled signups.
  * Each invite is one-time use and expires after 7 days.
  */
-export const invites = pgTable(
-  "invites",
-  {
-    id: uuid("id").primaryKey(),
-    token: text("token").unique().notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    usedAt: timestamp("used_at", { withTimezone: true }),
-    usedByUserId: uuid("used_by_user_id").references((): AnyPgColumn => users.id, {
-      onDelete: "set null",
-    }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index("idx_invites_expires").on(table.expiresAt)]
-);
+export const invites = pgTable("invites", {
+  id: uuid("id").primaryKey(),
+  token: text("token").unique().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  usedByUserId: uuid("used_by_user_id").references((): AnyPgColumn => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * Users table - stores user accounts.
  * Primary key uses UUIDv7 for time-ordering and global uniqueness.
  */
-export const users = pgTable(
-  "users",
-  {
-    id: uuid("id").primaryKey(),
-    email: citext("email").unique().notNull(),
-    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
-    passwordHash: text("password_hash"), // null if OAuth-only (future)
-    inviteId: uuid("invite_id").references(() => invites.id, { onDelete: "set null" }),
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey(),
+  email: citext("email").unique().notNull(),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  passwordHash: text("password_hash"), // null if OAuth-only (future)
+  inviteId: uuid("invite_id").references(() => invites.id, { onDelete: "set null" }),
 
-    // Preferences
-    showSpam: boolean("show_spam").notNull().default(false), // Show spam entries from email feeds
+  // Preferences
+  showSpam: boolean("show_spam").notNull().default(false), // Show spam entries from email feeds
 
-    // AI settings (API keys are in user_api_keys)
-    summarizationModel: text("summarization_model"), // provider:model ref for summaries (legacy: bare Anthropic ID)
-    summarizationMaxWords: integer("summarization_max_words"), // Override SUMMARIZATION_MAX_WORDS
-    summarizationPrompt: text("summarization_prompt"), // Custom summarization prompt
+  // AI settings (API keys are in user_api_keys)
+  summarizationModel: text("summarization_model"), // provider:model ref for summaries (legacy: bare Anthropic ID)
+  summarizationMaxWords: integer("summarization_max_words"), // Override SUMMARIZATION_MAX_WORDS
+  summarizationPrompt: text("summarization_prompt"), // Custom summarization prompt
 
-    // Signup confirmation: each records when the user accepted the agreement
-    tosAgreedAt: timestamp("tos_agreed_at", { withTimezone: true }),
-    privacyPolicyAgreedAt: timestamp("privacy_policy_agreed_at", { withTimezone: true }),
-    notEuAgreedAt: timestamp("not_eu_agreed_at", { withTimezone: true }),
+  // Signup confirmation: each records when the user accepted the agreement
+  tosAgreedAt: timestamp("tos_agreed_at", { withTimezone: true }),
+  privacyPolicyAgreedAt: timestamp("privacy_policy_agreed_at", { withTimezone: true }),
+  notEuAgreedAt: timestamp("not_eu_agreed_at", { withTimezone: true }),
 
-    // Denormalized most-recent activity timestamp (updated fire-and-forget on
-    // session validation, see updateLastActiveAt). Kept on the user row so the
-    // admin "last active" view survives session retention cleanup, which deletes
-    // expired sessions (the previous MAX(sessions.last_active_at) source).
-    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+  // Denormalized most-recent activity timestamp (updated fire-and-forget on
+  // session validation, see updateLastActiveAt). Kept on the user row so the
+  // admin "last active" view survives session retention cleanup, which deletes
+  // expired sessions (the previous MAX(sessions.last_active_at) source).
+  lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
 
-    // The plan granted by an admin or, at signup, the instance's default plan.
-    // The column default covers rows from before plans and the previous
-    // release's inserts. The user's quotas come from the higher of this and
-    // `billingPlan` (`services/plans.ts`).
-    plan: text("plan", { enum: PLAN_IDS }).notNull().default("unlimited"),
-    // The plan the user's Stripe subscriptions pay for, null for none. Written
-    // only by `syncCustomerBilling` from Stripe's state, so admin changes and
-    // billing never overwrite each other.
-    billingPlan: text("billing_plan", { enum: PLAN_IDS }),
-    stripeCustomerId: text("stripe_customer_id").unique("users_stripe_customer_id_unique"),
+  // The plan granted by an admin or, at signup, the instance's default plan.
+  // The column default covers rows from before plans and the previous
+  // release's inserts. The user's quotas come from the higher of this and
+  // `billingPlan` (`services/plans.ts`).
+  plan: text("plan", { enum: PLAN_IDS }).notNull().default("unlimited"),
+  // The plan the user's Stripe subscriptions pay for, null for none. Written
+  // only by `syncCustomerBilling` from Stripe's state, so admin changes and
+  // billing never overwrite each other.
+  billingPlan: text("billing_plan", { enum: PLAN_IDS }),
+  stripeCustomerId: text("stripe_customer_id").unique("users_stripe_customer_id_unique"),
 
-    // Trigger-maintained unread counters (spam excluded; rules in migration
-    // 0133, kept by `apply_unread_memberships` / `recompute_list_counters`):
-    // starred = starred unread articles; uncategorized = distinct unread
-    // articles in untagged active subscriptions other than saved; all =
-    // visible unread articles. Saved is the saved subscription's count.
-    starredUnreadCount: integer("starred_unread_count").notNull().default(0),
-    uncategorizedUnreadCount: integer("uncategorized_unread_count").notNull().default(0),
-    allUnreadCount: integer("all_unread_count").notNull().default(0),
+  // Trigger-maintained unread counters (spam excluded; rules in migration
+  // 0133, kept by `apply_unread_memberships` / `recompute_list_counters`):
+  // starred = starred unread articles; uncategorized = distinct unread
+  // articles in untagged active subscriptions other than saved; all =
+  // visible unread articles. Saved is the saved subscription's count.
+  starredUnreadCount: integer("starred_unread_count").notNull().default(0),
+  uncategorizedUnreadCount: integer("uncategorized_unread_count").notNull().default(0),
+  allUnreadCount: integer("all_unread_count").notNull().default(0),
 
-    // Opaque Google Reader user id / userProfileId (issue #1117, migration 0097).
-    // Drawn from the shared greader_id_seq; DB-assigned via a sequence default, so
-    // inserts omit it. Never reversed, so no index.
-    greaderUserId: bigint("greader_user_id", { mode: "bigint" })
-      .notNull()
-      .default(sql`nextval('greader_id_seq'::regclass)`),
+  // Opaque Google Reader user id / userProfileId (issue #1117, migration 0097).
+  // Drawn from the shared greader_id_seq; DB-assigned via a sequence default, so
+  // inserts omit it. Never reversed, so no index.
+  greaderUserId: bigint("greader_user_id", { mode: "bigint" })
+    .notNull()
+    .default(sql`nextval('greader_id_seq'::regclass)`),
 
-    // When the Getting Started saved article was inserted for this user (issue
-    // #1397). Set once and never cleared, so unstarring or deleting the article
-    // doesn't bring it back.
-    gettingStartedAt: timestamp("getting_started_at", { withTimezone: true }),
+  // When the Getting Started saved article was inserted for this user (issue
+  // #1397). Set once and never cleared, so unstarring or deleting the article
+  // doesn't bring it back.
+  gettingStartedAt: timestamp("getting_started_at", { withTimezone: true }),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    // Supports the admin user list "most recent activity" sort + keyset cursor.
-    index("idx_users_last_active_at").on(table.lastActiveAt.desc().nullsLast(), table.id.desc()),
-    // Drives the backfill_getting_started job's "who still needs one" scan.
-    // Partial, so it drains to empty once every user has been covered.
-    index("idx_users_getting_started_pending")
-      .on(table.id)
-      .where(sql`getting_started_at IS NULL`),
-    check("users_plan_known", sql`${table.plan} IN ('free', 'paid', 'unlimited')`),
-    check("users_billing_plan_known", sql`${table.billingPlan} IN ('free', 'paid', 'unlimited')`),
-  ]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * A user's own API key for an AI provider (see `@/lib/ai/providers`), which
@@ -208,62 +191,54 @@ export const userApiKeys = pgTable(
  * Sessions table - stores user sessions.
  * Token is stored as SHA-256 hash (never raw).
  */
-export const sessions = pgTable(
-  "sessions",
-  {
-    id: uuid("id").primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    tokenHash: text("token_hash").unique().notNull(), // SHA-256 of session token
+export const sessions = pgTable("sessions", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").unique().notNull(), // SHA-256 of session token
 
-    // Scopes restricting this session. NULL = full access (a normal browser
-    // login). A non-NULL array marks a restricted session (e.g. the Google
-    // Reader compat API mints one with ['reader:full-access']); validateSession
-    // rejects such sessions for full-access use unless the caller opts in.
-    scopes: text("scopes").array(),
+  // Scopes restricting this session. NULL = full access (a normal browser
+  // login). A non-NULL array marks a restricted session (e.g. the Google
+  // Reader compat API mints one with ['reader:full-access']); validateSession
+  // rejects such sessions for full-access use unless the caller opts in.
+  scopes: text("scopes").array(),
 
-    userAgent: text("user_agent"),
-    ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  ipAddress: text("ip_address"),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    lastActiveAt: timestamp("last_active_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index("idx_sessions_user").on(table.userId)]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  lastActiveAt: timestamp("last_active_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * API tokens table - for extension and third-party integrations.
  * Tokens are scoped to specific permissions (e.g., 'saved:write' for saving articles).
  * Token is stored as SHA-256 hash (never raw), similar to sessions.
  */
-export const apiTokens = pgTable(
-  "api_tokens",
-  {
-    id: uuid("id").primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    tokenHash: text("token_hash").unique().notNull(), // SHA-256 of API token
+export const apiTokens = pgTable("api_tokens", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").unique().notNull(), // SHA-256 of API token
 
-    // Scopes define what this token can do (e.g., ['saved:write'])
-    scopes: text("scopes")
-      .array()
-      .notNull()
-      .default(sql`'{}'`),
+  // Scopes define what this token can do (e.g., ['saved:write'])
+  scopes: text("scopes")
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
 
-    // Optional name for user to identify the token
-    name: text("name"),
+  // Optional name for user to identify the token
+  name: text("name"),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  },
-  (table) => [index("idx_api_tokens_user").on(table.userId)]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});
 
 export const EMAIL_TOKEN_PURPOSES = ["verify_email", "reset_password"] as const;
 export type EmailTokenPurpose = (typeof EMAIL_TOKEN_PURPOSES)[number];
@@ -272,26 +247,16 @@ export type EmailTokenPurpose = (typeof EMAIL_TOKEN_PURPOSES)[number];
  * Single-use links we email (`src/server/auth/email-token.ts`). Token is stored
  * as SHA-256 hash (never raw), like sessions.
  */
-export const emailTokens = pgTable(
-  "email_tokens",
-  {
-    id: uuid("id").primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    purpose: text("purpose", { enum: EMAIL_TOKEN_PURPOSES }).notNull(),
-    tokenHash: text("token_hash").unique().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  },
-  (table) => [
-    index("idx_email_tokens_user").on(table.userId),
-    check(
-      "email_tokens_purpose_known",
-      sql`${table.purpose} IN ('verify_email', 'reset_password')`
-    ),
-  ]
-);
+export const emailTokens = pgTable("email_tokens", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  purpose: text("purpose", { enum: EMAIL_TOKEN_PURPOSES }).notNull(),
+  tokenHash: text("token_hash").unique().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 // ============================================================================
 // DISCORD API-TOKEN LINKS
@@ -307,17 +272,13 @@ export const emailTokens = pgTable(
  * token is deleted; revocation/expiry is checked at resolve time. OAuth-based
  * links live in `oauthAccounts` instead. One link per Discord user.
  */
-export const discordApiTokenLinks = pgTable(
-  "discord_api_token_links",
-  {
-    discordId: text("discord_id").primaryKey(),
-    tokenId: uuid("token_id")
-      .notNull()
-      .references(() => apiTokens.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index("idx_discord_api_token_links_token").on(table.tokenId)]
-);
+export const discordApiTokenLinks = pgTable("discord_api_token_links", {
+  discordId: text("discord_id").primaryKey(),
+  tokenId: uuid("token_id")
+    .notNull()
+    .references(() => apiTokens.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 // ============================================================================
 // OAUTH ACCOUNTS
@@ -384,31 +345,23 @@ export const oauthClients = pgTable("oauth_clients", {
  * Codes are single-use and expire after ~10 minutes.
  * PKCE with S256 is required.
  */
-export const oauthAuthorizationCodes = pgTable(
-  "oauth_authorization_codes",
-  {
-    id: uuid("id").primaryKey(),
-    codeHash: text("code_hash").unique().notNull(), // SHA-256 hash of code
-    clientId: text("client_id").notNull(), // References oauth_clients.client_id
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    redirectUri: text("redirect_uri").notNull(),
-    scopes: text("scopes").array().notNull(),
-    codeChallenge: text("code_challenge").notNull(), // PKCE S256 hash
-    codeChallengeMethod: text("code_challenge_method").notNull().default("S256"),
-    resource: text("resource"), // RFC 8707 resource indicator
-    state: text("state"), // Client-provided state for CSRF
-    usedAt: timestamp("used_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  },
-  (table) => [
-    index("idx_oauth_auth_codes_user").on(table.userId),
-    index("idx_oauth_auth_codes_expires").on(table.expiresAt),
-    check("oauth_auth_codes_pkce_s256", sql`${table.codeChallengeMethod} = 'S256'`),
-  ]
-);
+export const oauthAuthorizationCodes = pgTable("oauth_authorization_codes", {
+  id: uuid("id").primaryKey(),
+  codeHash: text("code_hash").unique().notNull(), // SHA-256 hash of code
+  clientId: text("client_id").notNull(), // References oauth_clients.client_id
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  scopes: text("scopes").array().notNull(),
+  codeChallenge: text("code_challenge").notNull(), // PKCE S256 hash
+  codeChallengeMethod: text("code_challenge_method").notNull().default("S256"),
+  resource: text("resource"), // RFC 8707 resource indicator
+  state: text("state"), // Client-provided state for CSRF
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 /**
  * One authorization: an authorization-code exchange or a Wallabag password
@@ -416,93 +369,63 @@ export const oauthAuthorizationCodes = pgTable(
  * ON DELETE CASCADE, and it belongs to its consent grant the same way, so
  * revoking is deleting the grant (or the consent) and the whole chain goes.
  */
-export const oauthTokenGrants = pgTable(
-  "oauth_token_grants",
-  {
-    id: uuid("id").primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    // Null only for the Wallabag password grant, which has no consent screen.
-    consentGrantId: uuid("consent_grant_id").references(() => oauthConsentGrants.id, {
-      onDelete: "cascade",
-    }),
-    clientId: text("client_id").notNull(),
-    scopes: text("scopes").array().notNull(),
-    resource: text("resource"), // RFC 8707 audience
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    // On the grant, not its tokens: those are reaped within days of expiring.
-    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  },
-  (table) => [
-    index("idx_oauth_token_grants_user_client").on(table.userId, table.clientId),
-    index("idx_oauth_token_grants_consent").on(table.consentGrantId),
-    check(
-      "oauth_token_grants_consent_unless_wallabag",
-      sql`${table.consentGrantId} IS NOT NULL OR ${table.clientId} = 'wallabag'`
-    ),
-  ]
-);
+export const oauthTokenGrants = pgTable("oauth_token_grants", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  // Null only for the Wallabag password grant, which has no consent screen.
+  consentGrantId: uuid("consent_grant_id").references(() => oauthConsentGrants.id, {
+    onDelete: "cascade",
+  }),
+  clientId: text("client_id").notNull(),
+  scopes: text("scopes").array().notNull(),
+  resource: text("resource"), // RFC 8707 audience
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // On the grant, not its tokens: those are reaped within days of expiring.
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});
 
 /**
  * OAuth access tokens table - short-lived tokens (~1 hour).
  * Used to authenticate API requests.
  */
-export const oauthAccessTokens = pgTable(
-  "oauth_access_tokens",
-  {
-    id: uuid("id").primaryKey(),
-    tokenHash: text("token_hash").unique().notNull(), // SHA-256 hash of token
-    clientId: text("client_id").notNull(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    grantId: uuid("grant_id")
-      .notNull()
-      .references(() => oauthTokenGrants.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  },
-  (table) => [
-    index("idx_oauth_access_tokens_user").on(table.userId),
-    index("idx_oauth_access_tokens_client").on(table.clientId),
-    index("idx_oauth_access_tokens_expires").on(table.expiresAt),
-    index("idx_oauth_access_tokens_grant").on(table.grantId),
-  ]
-);
+export const oauthAccessTokens = pgTable("oauth_access_tokens", {
+  id: uuid("id").primaryKey(),
+  tokenHash: text("token_hash").unique().notNull(), // SHA-256 hash of token
+  clientId: text("client_id").notNull(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  grantId: uuid("grant_id")
+    .notNull()
+    .references(() => oauthTokenGrants.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});
 
 /**
  * OAuth refresh tokens table - longer-lived tokens (~30 days).
  * Supports token rotation for security.
  */
-export const oauthRefreshTokens = pgTable(
-  "oauth_refresh_tokens",
-  {
-    id: uuid("id").primaryKey(),
-    tokenHash: text("token_hash").unique().notNull(), // SHA-256 hash of token
-    clientId: text("client_id").notNull(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    grantId: uuid("grant_id")
-      .notNull()
-      .references(() => oauthTokenGrants.id, { onDelete: "cascade" }),
-    accessTokenId: uuid("access_token_id").references(() => oauthAccessTokens.id, {
-      onDelete: "set null",
-    }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  },
-  (table) => [
-    index("idx_oauth_refresh_tokens_user").on(table.userId),
-    index("idx_oauth_refresh_tokens_client").on(table.clientId),
-    index("idx_oauth_refresh_tokens_expires").on(table.expiresAt),
-    index("idx_oauth_refresh_tokens_access").on(table.accessTokenId),
-    index("idx_oauth_refresh_tokens_grant").on(table.grantId),
-  ]
-);
+export const oauthRefreshTokens = pgTable("oauth_refresh_tokens", {
+  id: uuid("id").primaryKey(),
+  tokenHash: text("token_hash").unique().notNull(), // SHA-256 hash of token
+  clientId: text("client_id").notNull(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  grantId: uuid("grant_id")
+    .notNull()
+    .references(() => oauthTokenGrants.id, { onDelete: "cascade" }),
+  accessTokenId: uuid("access_token_id").references(() => oauthAccessTokens.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});
 
 /**
  * OAuth consent grants table - a user's approval of a client, which Connected
@@ -521,10 +444,7 @@ export const oauthConsentGrants = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [
-    unique("uq_oauth_consent_user_client").on(table.userId, table.clientId),
-    index("idx_oauth_consent_grants_client").on(table.clientId),
-  ]
+  (table) => [unique("uq_oauth_consent_user_client").on(table.userId, table.clientId)]
 );
 
 // ============================================================================
@@ -535,71 +455,67 @@ export const oauthConsentGrants = pgTable(
  * Feeds table - web feeds' canonical data and fetch state, shared by every
  * subscriber (#1846: only web subscriptions have a feed).
  */
-export const feeds = pgTable(
-  "feeds",
-  {
-    id: uuid("id").primaryKey(),
-    url: text("url").unique(),
+export const feeds = pgTable("feeds", {
+  id: uuid("id").primaryKey(),
+  url: text("url").unique(),
 
-    // Metadata from feed
-    title: text("title"),
-    description: text("description"),
-    siteUrl: text("site_url"),
+  // Metadata from feed
+  title: text("title"),
+  description: text("description"),
+  siteUrl: text("site_url"),
 
-    // Fetch state
-    etag: text("etag"),
-    lastModifiedHeader: text("last_modified_header"),
-    bodyHash: text("body_hash"), // SHA-256 hash of raw feed body for change detection
-    // Database clock (`databaseNow`): compared with entries.pushed_at.
-    lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true }),
-    // The last poll that changed the feed's current entries (new, updated,
-    // removed, or seen again). entries.last_seen_at matches it for entries
-    // currently in the feed.
-    lastEntriesUpdatedAt: timestamp("last_entries_updated_at", { withTimezone: true }),
-    // Informational copy of the schedule for display surfaces (feed stats,
-    // broken feeds, admin). The authoritative value is jobs.next_run_at —
-    // job claiming never reads this column, and the two can drift.
-    nextFetchAt: timestamp("next_fetch_at", { withTimezone: true }),
-    // When the last poll's entries stop counting as current for a new
-    // subscriber: the next poll by the feed's own cadence, ignoring the WebSub
-    // backup interval (`NextFetchResult.staleAt`, `shouldRefetchOnSubscribe`).
-    staleAt: timestamp("stale_at", { withTimezone: true }),
-    // Scheduling hints the feed declares (RSS <ttl>, sy:updatePeriod/Frequency),
-    // kept so fetches that skip parsing (304, unchanged body) still honor them.
-    ttlMinutes: integer("ttl_minutes"),
-    syndicationUpdatePeriod: text("syndication_update_period"),
-    syndicationUpdateFrequency: integer("syndication_update_frequency"),
+  // Fetch state
+  etag: text("etag"),
+  lastModifiedHeader: text("last_modified_header"),
+  bodyHash: text("body_hash"), // SHA-256 hash of raw feed body for change detection
+  // Database clock (`databaseNow`): compared with entries.pushed_at.
+  lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true }),
+  // The last poll that changed the feed's current entries (new, updated,
+  // removed, or seen again). entries.last_seen_at matches it for entries
+  // currently in the feed.
+  lastEntriesUpdatedAt: timestamp("last_entries_updated_at", { withTimezone: true }),
+  // Informational copy of the schedule for display surfaces (feed stats,
+  // broken feeds, admin). The authoritative value is jobs.next_run_at —
+  // job claiming never reads this column, and the two can drift.
+  nextFetchAt: timestamp("next_fetch_at", { withTimezone: true }),
+  // When the last poll's entries stop counting as current for a new
+  // subscriber: the next poll by the feed's own cadence, ignoring the WebSub
+  // backup interval (`NextFetchResult.staleAt`, `shouldRefetchOnSubscribe`).
+  staleAt: timestamp("stale_at", { withTimezone: true }),
+  // Scheduling hints the feed declares (RSS <ttl>, sy:updatePeriod/Frequency),
+  // kept so fetches that skip parsing (304, unchanged body) still honor them.
+  ttlMinutes: integer("ttl_minutes"),
+  syndicationUpdatePeriod: text("syndication_update_period"),
+  syndicationUpdateFrequency: integer("syndication_update_frequency"),
 
-    // Error tracking
-    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
-    lastError: text("last_error"),
+  // Error tracking
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  lastError: text("last_error"),
 
-    // WebSub support
-    hubUrl: text("hub_url"), // WebSub hub URL discovered from feed
-    selfUrl: text("self_url"), // Canonical feed URL (topic URL)
-    websubActive: boolean("websub_active").notNull().default(false), // Whether WebSub is currently active
+  // WebSub support
+  hubUrl: text("hub_url"), // WebSub hub URL discovered from feed
+  selfUrl: text("self_url"), // Canonical feed URL (topic URL)
+  websubActive: boolean("websub_active").notNull().default(false), // Whether WebSub is currently active
 
-    // Fetch statistics
-    lastFetchEntryCount: integer("last_fetch_entry_count"), // Number of entries in the last successful fetch
-    lastFetchSizeBytes: integer("last_fetch_size_bytes"), // Size of HTTP response body in bytes
+  // Fetch statistics
+  lastFetchEntryCount: integer("last_fetch_entry_count"), // Number of entries in the last successful fetch
+  lastFetchSizeBytes: integer("last_fetch_size_bytes"), // Size of HTTP response body in bytes
 
-    // Redirect tracking - wait period before applying permanent redirects
-    redirectUrl: text("redirect_url"), // URL we're being redirected to (301/308)
-    redirectFirstSeenAt: timestamp("redirect_first_seen_at", { withTimezone: true }), // When redirect was first observed
+  // Redirect tracking - wait period before applying permanent redirects
+  redirectUrl: text("redirect_url"), // URL we're being redirected to (301/308)
+  redirectFirstSeenAt: timestamp("redirect_first_seen_at", { withTimezone: true }), // When redirect was first observed
 
-    // Google Reader feed stream id (issue #1117, migration 0097). Clients see
-    // subscriptions' stream ids, never a feed's, but every feed takes one from
-    // the shared greader_id_seq, so the saved subscription could keep its old
-    // saved feed's. DB-assigned via a sequence default, so inserts omit it.
-    greaderStreamId: bigint("greader_stream_id", { mode: "bigint" })
-      .notNull()
-      .default(sql`nextval('greader_id_seq'::regclass)`),
+  // Google Reader feed stream id (issue #1117, migration 0097). Clients see
+  // subscriptions' stream ids, never a feed's, but every feed takes one from
+  // the shared greader_id_seq, so the saved subscription could keep its old
+  // saved feed's. DB-assigned via a sequence default, so inserts omit it.
+  greaderStreamId: bigint("greader_stream_id", { mode: "bigint" })
+    .notNull()
+    .default(sql`nextval('greader_id_seq'::regclass)`),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [uniqueIndex("idx_feeds_greader_stream_id").on(table.greaderStreamId)]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 // ============================================================================
 // ENTRIES (shared canonical data)
@@ -701,48 +617,6 @@ export const entries = pgTable(
   (table) => [
     // Unique constraint on owner feed + guid
     unique("uq_entries_owner_feed_guid").on(table.ownerFeedId, table.guid),
-    // A poll's fanout (owner_feed_id = $1 AND id = ANY(...)), the feeds delete
-    // cascade and account deletion's archived-page read.
-    index("idx_entries_owner_feed").on(table.ownerFeedId, table.id),
-    // The feed stats and admin feeds pages' per-feed COUNT(*) and MIN(fetched_at)
-    // as an index-only scan; idx_entries_owner_feed would read one heap page per
-    // entry (#2157).
-    index("idx_entries_owner_feed_fetched").on(table.ownerFeedId, table.fetchedAt),
-    // Unique global Google Reader item id; backs the greader_item_id -> UUID
-    // reverse lookup (resolveGreaderItems) with an index seek.
-    uniqueIndex("idx_entries_greader_item_id").on(table.greaderItemId),
-    // Email and saved owners (#1846, migration 0137): every lookup by owner
-    // (dedup, saved-by-URL, List-Unsubscribe) and the owner's delete cascade,
-    // partial on the owner being set.
-    uniqueIndex("uq_entries_owner_subscription_guid")
-      .on(table.ownerSubscriptionId, table.guid)
-      .where(sql`owner_subscription_id IS NOT NULL`),
-    uniqueIndex("uq_entries_owner_user_guid")
-      .on(table.ownerUserId, table.guid)
-      .where(sql`owner_user_id IS NOT NULL`),
-    // The pushed arm of currentEntryIdsSql. Partial: only WebSub feeds' entries
-    // are ever pushed.
-    index("idx_entries_owner_feed_pushed")
-      .on(table.ownerFeedId, table.pushedAt)
-      .where(sql`type = 'web' AND pushed_at IS NOT NULL`),
-    check(
-      "entries_owner_matches_type",
-      sql`(type = 'web') = (owner_feed_id IS NOT NULL) AND (type = 'email') = (owner_subscription_id IS NOT NULL) AND (type = 'saved') = (owner_user_id IS NOT NULL)`
-    ),
-    // Expression indexes (Drizzle can't express these, created via raw SQL):
-    // - uq_entries_owner_feed_guid_canonical: UNIQUE (owner_feed_id, regexp_replace(guid, '^https?://', 'https://'))
-    //   WHERE type = 'web'. Enforces src/server/feed/guid-identity.ts at the DB (#1535). Migration 0109.
-    // - idx_entries_web_guid_canonical: (regexp_replace(guid, '^https?://', 'https://')) WHERE type = 'web'
-    //   Finds an entry's twins in other feeds for the redirect-merge dedup (#1861). Migration 0125,
-    //   with the statistics object entries_guid_canonical_stats on the same expression, without
-    //   which the planner doesn't pick it.
-    //
-    // Type-specific check constraints (created via raw SQL in migrations):
-    // - entries_spam_only_email: spam fields only for email entries
-    // - entries_unsubscribe_only_email: unsubscribe fields only for email entries
-    // - entries_saved_metadata_only_saved: site_name/image_url only for saved entries
-    // - entries_last_seen_only_fetched: last_seen_at only on web entries (migration 0153)
-    // - entries_type_not_collection: no entry is a collection (migration 0121)
   ]
 );
 
@@ -754,42 +628,28 @@ export const entries = pgTable(
  * Tags table - user-defined tags for organizing subscriptions.
  * Each tag belongs to a single user.
  */
-export const tags = pgTable(
-  "tags",
-  {
-    id: uuid("id").primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    color: text("color"), // hex color for UI (e.g., "#ff6b6b")
-    // Distinct unread, non-spam articles in the tag's active subscriptions
-    // (`apply_unread_memberships` / `recompute_list_counters`).
-    unreadCount: integer("unread_count").notNull().default(0),
+export const tags = pgTable("tags", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  color: text("color"), // hex color for UI (e.g., "#ff6b6b")
+  // Distinct unread, non-spam articles in the tag's active subscriptions
+  // (`apply_unread_memberships` / `recompute_list_counters`).
+  unreadCount: integer("unread_count").notNull().default(0),
 
-    // Opaque Google Reader folder sortid (issue #1117, migration 0097). Drawn
-    // from the shared greader_id_seq; DB-assigned via a sequence default, so
-    // inserts omit it. Never reversed, so no index.
-    greaderSortid: bigint("greader_sortid", { mode: "bigint" })
-      .notNull()
-      .default(sql`nextval('greader_id_seq'::regclass)`),
+  // Opaque Google Reader folder sortid (issue #1117, migration 0097). Drawn
+  // from the shared greader_id_seq; DB-assigned via a sequence default, so
+  // inserts omit it. Never reversed, so no index.
+  greaderSortid: bigint("greader_sortid", { mode: "bigint" })
+    .notNull()
+    .default(sql`nextval('greader_id_seq'::regclass)`),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }), // Soft delete for sync tracking
-  },
-  (table) => [
-    // Each user can only have one *live* tag with a given name, ignoring case. Partial on
-    // deleted_at IS NULL so a soft-deleted (tombstoned) tag doesn't block reusing
-    // its name — otherwise "News" → delete → "News" failed forever (issue #952).
-    uniqueIndex("uq_tags_user_lower_name")
-      .on(table.userId, sql`lower(${table.name})`)
-      .where(sql`deleted_at IS NULL`),
-    // Index for listing tags by user
-    // Index for sync queries
-    index("idx_tags_updated_at").on(table.userId, table.updatedAt),
-  ]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }), // Soft delete for sync tracking
+});
 
 /**
  * Subscription tags junction table - links subscriptions to tags.
@@ -807,11 +667,7 @@ export const subscriptionTags = pgTable(
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [
-    primaryKey({ columns: [table.subscriptionId, table.tagId] }),
-    // Index for finding all subscriptions with a given tag
-    index("idx_subscription_tags_tag").on(table.tagId),
-  ]
+  (table) => [primaryKey({ columns: [table.subscriptionId, table.tagId] })]
 );
 
 // ============================================================================
@@ -866,25 +722,6 @@ export const subscriptions = pgTable(
   (table) => [
     // Unique constraint on user + feed
     unique("uq_subscriptions_user_feed").on(table.userId, table.feedId),
-    index("idx_subscriptions_feed").on(table.feedId),
-    uniqueIndex("idx_subscriptions_greader_stream_id").on(table.greaderStreamId),
-    uniqueIndex("uq_subscriptions_id_user").on(table.id, table.userId),
-    // Active collections' names are unique per user ignoring case (#1846).
-    uniqueIndex("uq_subscriptions_user_collection_name")
-      .on(table.userId, sql`lower(${table.customTitle})`)
-      .where(sql`type = 'collection' AND unsubscribed_at IS NULL`),
-    // Only web subscriptions have a feed, and every other one has its own
-    // name (#1846).
-    check("subscriptions_feed_iff_web", sql`(type = 'web') = (feed_id IS NOT NULL)`),
-    check("subscriptions_named_unless_web", sql`type = 'web' OR custom_title IS NOT NULL`),
-    // One saved subscription per user (#1846).
-    uniqueIndex("uq_subscriptions_saved_user")
-      .on(table.userId)
-      .where(sql`type = 'saved'`),
-    // One email subscription per user and sender (#1846).
-    uniqueIndex("uq_subscriptions_user_email_sender")
-      .on(table.userId, table.emailSender)
-      .where(sql`type = 'email'`),
   ]
 );
 
@@ -960,14 +797,7 @@ export const userEntries = pgTable(
     // after every scored one. Memberships and tag rows carry copies.
     score: doublePrecision("score"),
   },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.entryId] }),
-    // For joins from entries table
-    index("idx_user_entries_entry_id").on(table.entryId),
-    // Delta sync's keyset.
-    index("idx_user_entries_changed_at").on(table.userId, table.changedAt, table.entryId),
-    // Partial indexes defined in migration (can't express WHERE clause in drizzle)
-  ]
+  (table) => [primaryKey({ columns: [table.userId, table.entryId] })]
 );
 
 /**
@@ -1005,13 +835,6 @@ export const subscriptionEntries = pgTable(
       columns: [table.subscriptionId, table.userId],
       foreignColumns: [subscriptions.id, subscriptions.userId],
     }).onDelete("cascade"),
-    index("idx_subscription_entries_read_timeline").on(
-      table.subscriptionId,
-      table.read,
-      table.publishedOrFetchedAt.desc(),
-      table.entryId.desc()
-    ),
-    index("idx_subscription_entries_user_entry").on(table.userId, table.entryId),
   ]
 );
 
@@ -1059,11 +882,7 @@ export const entryTombstones = pgTable(
       .notNull()
       .default(sql`now()`),
   },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.entryId] }),
-    index("idx_entry_tombstones_user_deleted_at").on(table.userId, table.deletedAt),
-    index("idx_entry_tombstones_deleted_at").on(table.deletedAt),
-  ]
+  (table) => [primaryKey({ columns: [table.userId, table.entryId] })]
 );
 
 // ============================================================================
@@ -1163,43 +982,23 @@ export const visibleEntries = pgView("visible_entries", {
  * Note: Job eligibility is determined by data state (e.g., feeds with active subscribers),
  * not by an enabled flag. The job table tracks scheduling state only.
  */
-export const jobs = pgTable(
-  "jobs",
-  {
-    id: uuid("id").primaryKey(),
-    type: text("type").notNull(), // a JobType (see JobPayloads in src/server/jobs/queue.ts)
-    payload: nulSafeJsonb("payload").notNull().default({}).$type<Record<string, unknown>>(),
+export const jobs = pgTable("jobs", {
+  id: uuid("id").primaryKey(),
+  type: text("type").notNull(), // a JobType (see JobPayloads in src/server/jobs/queue.ts)
+  payload: nulSafeJsonb("payload").notNull().default({}).$type<Record<string, unknown>>(),
 
-    // Scheduling state
-    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
-    runningSince: timestamp("running_since", { withTimezone: true }), // NULL = not running
+  // Scheduling state
+  nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+  runningSince: timestamp("running_since", { withTimezone: true }), // NULL = not running
 
-    // Tracking
-    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
-    lastError: text("last_error"),
-    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  // Tracking
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    // Index for polling: claim queries filter on type + next_run_at <= now
-    // and order by next_run_at (restored by migration 0074)
-    index("idx_jobs_polling").on(table.type, table.nextRunAt),
-    // One fetch_feed job per feed: makes ensureFeedJob's INSERT ... ON CONFLICT
-    // idempotent so concurrent subscribes can't create duplicate fetch jobs
-    // (issue #952). Also serves feedId lookups.
-    uniqueIndex("idx_jobs_feed_id")
-      .on(sql`(${table.payload}->>'feedId')`)
-      .where(sql`type = 'fetch_feed'`),
-    // One row per singleton job type, which seedSingletonJobs relies on.
-    uniqueIndex("jobs_singleton_type_unique")
-      .on(table.type)
-      .where(
-        sql`type IN ('renew_websub', 'monitor_feed_health', 'cleanup', 'reconcile_membership_counters', 'backfill_getting_started')`
-      ),
-  ]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 // ============================================================================
 // WEBSUB SUBSCRIPTIONS
@@ -1237,8 +1036,6 @@ export const websubSubscriptions = pgTable(
   (table) => [
     // Unique constraint on feed + hub to prevent duplicate subscriptions
     unique("uq_websub_subscriptions_feed_hub").on(table.feedId, table.hubUrl),
-    // Index for finding expiring subscriptions that need renewal
-    index("idx_websub_expiring").on(table.expiresAt),
   ]
 );
 
@@ -1321,25 +1118,18 @@ export const entrySummaries = pgTable(
  * Each user can have multiple ingest addresses (up to their plan's limit).
  * Email format: {token}@{INGEST_EMAIL_DOMAIN}
  */
-export const ingestAddresses = pgTable(
-  "ingest_addresses",
-  {
-    id: uuid("id").primaryKey(), // UUIDv7
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+export const ingestAddresses = pgTable("ingest_addresses", {
+  id: uuid("id").primaryKey(), // UUIDv7
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
 
-    token: citext("token").unique().notNull(), // Random token for the email address
-    label: text("label"), // User-provided name for the address
+  token: citext("token").unique().notNull(), // Random token for the email address
+  label: text("label"), // User-provided name for the address
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }), // Soft delete, rejects future emails
-  },
-  (table) => [
-    // For listing addresses by user
-    index("idx_ingest_addresses_user").on(table.userId),
-  ]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }), // Soft delete, rejects future emails
+});
 
 /**
  * Blocked senders table - stores senders that the user has blocked.
@@ -1365,8 +1155,6 @@ export const blockedSenders = pgTable(
   (table) => [
     // Unique constraint: one block per (user, sender)
     unique("uq_blocked_senders_user_email").on(table.userId, table.senderEmail),
-    // For listing blocked senders by user
-    index("idx_blocked_senders_user").on(table.userId),
   ]
 );
 
@@ -1404,43 +1192,34 @@ export interface OpmlImportFeedData {
  * OPML imports table - tracks asynchronous OPML import jobs.
  * Allows returning immediately to the user while processing feeds in the background.
  */
-export const opmlImports = pgTable(
-  "opml_imports",
-  {
-    id: uuid("id").primaryKey(), // UUIDv7
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+export const opmlImports = pgTable("opml_imports", {
+  id: uuid("id").primaryKey(), // UUIDv7
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
 
-    // Status: pending (queued), processing (job running), completed (done), failed (job error)
-    status: text("status").notNull().default("pending"), // 'pending' | 'processing' | 'completed' | 'failed'
+  // Status: pending (queued), processing (job running), completed (done), failed (job error)
+  status: text("status").notNull().default("pending"), // 'pending' | 'processing' | 'completed' | 'failed'
 
-    // Counts
-    totalFeeds: integer("total_feeds").notNull(),
-    importedCount: integer("imported_count").notNull().default(0),
-    skippedCount: integer("skipped_count").notNull().default(0),
-    failedCount: integer("failed_count").notNull().default(0),
+  // Counts
+  totalFeeds: integer("total_feeds").notNull(),
+  importedCount: integer("imported_count").notNull().default(0),
+  skippedCount: integer("skipped_count").notNull().default(0),
+  failedCount: integer("failed_count").notNull().default(0),
 
-    // The parsed OPML feeds to import
-    feedsData: nulSafeJsonb("feeds_data").$type<OpmlImportFeedData[]>().notNull(),
+  // The parsed OPML feeds to import
+  feedsData: nulSafeJsonb("feeds_data").$type<OpmlImportFeedData[]>().notNull(),
 
-    // Results for each feed (populated as import progresses)
-    results: nulSafeJsonb("results").$type<OpmlImportFeedResult[]>().notNull().default([]),
+  // Results for each feed (populated as import progresses)
+  results: nulSafeJsonb("results").$type<OpmlImportFeedResult[]>().notNull().default([]),
 
-    // Error message if the job itself failed
-    error: text("error"),
+  // Error message if the job itself failed
+  error: text("error"),
 
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    completedAt: timestamp("completed_at", { withTimezone: true }),
-  },
-  (table) => [
-    // For listing imports by user
-    index("idx_opml_imports_user").on(table.userId),
-    // For finding pending imports
-    index("idx_opml_imports_status").on(table.status),
-  ]
-);
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+});
 
 // ============================================================================
 // TYPE EXPORTS

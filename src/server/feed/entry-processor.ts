@@ -724,6 +724,7 @@ export async function createUserEntriesForFeed(
                e.is_spam, ${linksReadSql(previousLastFetchedAt)} AS read,
                e.guid, e.owner_feed_id
         FROM subscriptions s
+        -- idx_entries_owner_feed (owner_feed_id, id) serves this join.
         INNER JOIN entries e ON e.owner_feed_id = s.feed_id
         WHERE s.feed_id = ${feedId}::uuid
           AND s.unsubscribed_at IS NULL
