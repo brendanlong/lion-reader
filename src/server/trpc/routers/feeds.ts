@@ -14,21 +14,10 @@ import {
 } from "../trpc";
 import { OAUTH_SCOPES } from "@/server/oauth/utils";
 import { feedUrlSchema } from "../validation";
-import {
-  fetchUrl,
-  isHtmlContent,
-  readResponseWithSizeLimit,
-  FEED_FETCH_TIMEOUT_MS,
-  ACCEPT_ENCODING,
-} from "@/server/http/fetch";
-import { fetchWithSsrfProtection } from "@/server/http/ssrf";
-import { usageLimitsConfig } from "@/server/config/env";
 import { stripHtml } from "@/server/html/strip-html";
-import { detectFeedType, parseFeedAsync } from "@/server/feed/parser";
-import { discoverFeeds, getCommonFeedUrls, type DiscoveredFeed } from "@/server/feed/discovery";
 import { type ParsedEntry } from "@/server/feed/types";
 import { pluginRegistry, getFeedHooks, type FeedHooks } from "@/server/plugins";
-import { resolveFeedAtUrl, transformPageUrlToFeed } from "@/server/services/feed-resolution";
+import { discoverFeedsAtUrl, resolveFeedAtUrl } from "@/server/services/feed-resolution";
 
 // ============================================================================
 // Constants
@@ -38,16 +27,6 @@ import { resolveFeedAtUrl, transformPageUrlToFeed } from "@/server/services/feed
  * Maximum number of sample entries to return in preview.
  */
 const MAX_SAMPLE_ENTRIES = 5;
-
-/**
- * Timeout for checking common paths during discovery (5 seconds per path).
- */
-const DISCOVERY_PATH_TIMEOUT_MS = 5000;
-
-/**
- * Maximum number of common paths to check concurrently.
- */
-const MAX_CONCURRENT_PATH_CHECKS = 5;
 
 // ============================================================================
 // Output Schemas
@@ -138,92 +117,6 @@ function toSampleEntry(
 }
 
 /**
- * Tries to fetch a URL and determine if it's a valid feed.
- * Returns the discovered feed info if it is, or null if not.
- *
- * @param url - The URL to check
- * @param timeoutMs - Timeout for the fetch request
- * @returns DiscoveredFeed if valid feed, null otherwise
- */
-async function tryFetchAsFeed(
-  url: string,
-  timeoutMs: number = DISCOVERY_PATH_TIMEOUT_MS
-): Promise<DiscoveredFeed | null> {
-  try {
-    const response = await fetchWithSsrfProtection(url, {
-      headers: {
-        Accept:
-          "application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml, */*",
-        "Accept-Encoding": ACCEPT_ENCODING,
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-      redirect: "follow",
-    });
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const text = await readResponseWithSizeLimit(response, usageLimitsConfig.maxFeedSizeBytes, url);
-    const feedType = detectFeedType(text);
-
-    if (feedType === "unknown") {
-      return null;
-    }
-
-    // Try to parse to get the title
-    try {
-      const parsed = await parseFeedAsync(text);
-      return {
-        url,
-        type: feedType,
-        title: parsed.title || undefined,
-      };
-    } catch {
-      // Could detect type but couldn't parse - still return it
-      return {
-        url,
-        type: feedType,
-        title: undefined,
-      };
-    }
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Checks common feed paths on a domain concurrently.
- * Returns all discovered feeds.
- *
- * @param baseUrl - The base URL to check paths from
- * @returns Array of discovered feeds from common paths
- */
-async function checkCommonPaths(baseUrl: string): Promise<DiscoveredFeed[]> {
-  const pathUrls = getCommonFeedUrls(baseUrl);
-  const discovered: DiscoveredFeed[] = [];
-
-  // Process in batches to limit concurrency
-  for (let i = 0; i < pathUrls.length; i += MAX_CONCURRENT_PATH_CHECKS) {
-    const batch = pathUrls.slice(i, i + MAX_CONCURRENT_PATH_CHECKS);
-    const results = await Promise.all(batch.map((url) => tryFetchAsFeed(url)));
-
-    for (const result of results) {
-      if (result) {
-        discovered.push(result);
-      }
-    }
-
-    // If we found feeds, we can stop checking more paths
-    if (discovered.length > 0) {
-      break;
-    }
-  }
-
-  return discovered;
-}
-
-/**
  * Output schema for discovered feed.
  */
 const discoveredFeedSchema = z.object({
@@ -241,9 +134,10 @@ export const feedsRouter = createTRPCRouter({
    * Preview the feed a URL resolves to (`resolveFeedAtUrl`, as subscribing
    * does) without saving anything.
    *
-   * Requires a confirmed account: it triggers outbound fetches, so anonymous
-   * access would be a free scanning/amplification primitive. Also uses the
-   * strict "expensive" rate limit. Open to the native app's token (it previews
+   * Requires a confirmed account: it triggers outbound fetches (up to the
+   * site's common feed paths), so anonymous access would be a free
+   * scanning/amplification primitive. Also uses the strict "expensive" rate
+   * limit. Open to the native app's token (it previews
    * a shared link that turned out to be a feed before subscribing).
    *
    * @param url - The feed URL (or HTML page with feed discovery)
@@ -299,21 +193,11 @@ export const feedsRouter = createTRPCRouter({
     }),
 
   /**
-   * Discover feeds from a URL.
+   * Every feed a URL could mean (`discoverFeedsAtUrl`; preview and subscribe
+   * take the first).
    *
-   * This procedure:
-   * 1. First tries to parse the URL as a feed directly
-   * 2. If not a feed, fetches the page and looks for <link rel="alternate"> tags
-   * 3. Also checks common feed paths on the same domain
-   * 4. Returns all discovered feeds with title, type, and URL
-   * 5. Deduplicates by URL
-   *
-   * Session-only, confirmed, and on the strict "expensive" rate limit: it fans
-   * out several outbound fetches, so it's a stronger scanning/amplification
-   * primitive than `preview`, and no token client needs it.
-   *
-   * @param url - The URL to discover feeds from
-   * @returns Array of discovered feeds
+   * Confirmed and on the strict "expensive" rate limit, as `preview` is.
+   * Session-only because only the web form uses it.
    */
   discover: expensiveConfirmedProtectedProcedure
     .meta({
@@ -336,67 +220,10 @@ export const feedsRouter = createTRPCRouter({
       })
     )
     .query(async ({ input }) => {
-      const inputUrl = input.url;
-      const seenUrls = new Set<string>();
-      const allFeeds: DiscoveredFeed[] = [];
-
-      // Check if a plugin provides a feed builder URL for this hostname
-      const hostname = new URL(inputUrl).hostname;
-      const feedBuilderUrl = pluginRegistry.findByHostname(hostname)?.feedBuilderUrl ?? null;
-
-      /**
-       * Helper to add a feed to results, deduplicating by URL.
-       */
-      function addFeed(feed: DiscoveredFeed): void {
-        if (!seenUrls.has(feed.url)) {
-          seenUrls.add(feed.url);
-          allFeeds.push(feed);
-        }
-      }
-
-      // Step 1: Check if a plugin maps this page URL to a known feed
-      const pluginFeedUrl = await transformPageUrlToFeed(inputUrl);
-      if (pluginFeedUrl) {
-        const pluginFeed = await tryFetchAsFeed(pluginFeedUrl, FEED_FETCH_TIMEOUT_MS);
-        if (pluginFeed) {
-          addFeed(pluginFeed);
-          return { feeds: allFeeds, feedBuilderUrl };
-        }
-      }
-
-      // Step 2: Try to fetch and parse the URL as a feed directly
-      const directFeed = await tryFetchAsFeed(inputUrl, FEED_FETCH_TIMEOUT_MS);
-      if (directFeed) {
-        addFeed(directFeed);
-        // If it's a valid feed, return it directly (no need to check other sources)
-        return { feeds: allFeeds, feedBuilderUrl };
-      }
-
-      // Step 3: Fetch the URL and try to discover feeds from HTML
-      try {
-        const { text: content, contentType, finalUrl } = await fetchUrl(inputUrl);
-
-        if (isHtmlContent(contentType, content)) {
-          // Resolve relative hrefs against the URL the HTML actually came from,
-          // not the one we asked for — a redirect can change host and path.
-          const htmlFeeds = discoverFeeds(content, finalUrl);
-          for (const feed of htmlFeeds) {
-            addFeed(feed);
-          }
-        }
-      } catch {
-        // If we can't fetch the page, we'll just check common paths
-      }
-
-      // Step 4: Check common feed paths on the domain
-      // Only do this if we haven't found any feeds yet
-      if (allFeeds.length === 0) {
-        const pathFeeds = await checkCommonPaths(inputUrl);
-        for (const feed of pathFeeds) {
-          addFeed(feed);
-        }
-      }
-
-      return { feeds: allFeeds, feedBuilderUrl };
+      const hostname = new URL(input.url).hostname;
+      return {
+        feeds: await discoverFeedsAtUrl(input.url),
+        feedBuilderUrl: pluginRegistry.findByHostname(hostname)?.feedBuilderUrl ?? null,
+      };
     }),
 });

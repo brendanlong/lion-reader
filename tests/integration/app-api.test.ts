@@ -148,7 +148,7 @@ describe("app token authentication", () => {
     const userId = await createUser();
     const token = await appToken(userId);
     expect((await rest(token, "GET", "/users/me/sessions")).status).toBe(403);
-    // Discovery fans out more fetches than a preview; the app doesn't need it.
+    // Discovery is session-only: the app doesn't need it.
     expect((await rest(token, "GET", "/feeds/discover?url=https://example.com/")).status).toBe(403);
   });
 
