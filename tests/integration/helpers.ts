@@ -144,11 +144,17 @@ export async function createTestFeed(
 // Subscriptions
 // ============================================================================
 
+/** The database stamps `subscribed_at`, `created_at` and `updated_at` (migration 0199). */
+type SubscriptionOverrides = Omit<
+  Partial<typeof subscriptions.$inferInsert>,
+  "subscribedAt" | "createdAt" | "updatedAt"
+>;
+
 /** Subscribes `userId` to the web feed `feedId`. Returns the subscription id. */
 export async function createTestSubscription(
   userId: string,
   feedId: string,
-  overrides: Partial<typeof subscriptions.$inferInsert> = {}
+  overrides: SubscriptionOverrides = {}
 ): Promise<string> {
   const subscriptionId = overrides.id ?? generateUuidv7();
   const now = new Date();
@@ -172,7 +178,7 @@ export async function createTestSubscription(
  */
 export async function createTestEmailSubscription(
   userId: string,
-  overrides: Partial<typeof subscriptions.$inferInsert> = {}
+  overrides: SubscriptionOverrides = {}
 ): Promise<string> {
   const subscriptionId = overrides.id ?? generateUuidv7();
   const emailSender = overrides.emailSender ?? `sender-${subscriptionId}@example.com`;
@@ -422,7 +428,11 @@ export async function createWatchingSubscription(userId: string, feedId: string)
 // Tags
 // ============================================================================
 
-export interface CreateTestTagOptions extends Partial<typeof tags.$inferInsert> {
+/** The database stamps `created_at` and `updated_at` (migration 0199). */
+export interface CreateTestTagOptions extends Omit<
+  Partial<typeof tags.$inferInsert>,
+  "createdAt" | "updatedAt"
+> {
   /** Subscriptions to put under the tag, via `subscription_tags` rows. */
   subscriptionIds?: string[];
 }

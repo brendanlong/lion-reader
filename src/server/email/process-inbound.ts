@@ -263,7 +263,7 @@ export async function processInboundEmail(
       .onConflictDoUpdate({
         target: [subscriptions.userId, subscriptions.emailSender],
         targetWhere: sql`${subscriptions.type} = 'email'`,
-        set: { unsubscribedAt: null, updatedAt: now },
+        set: { unsubscribedAt: null, subscribedAt: now, updatedAt: now },
         setWhere: isNotNull(subscriptions.unsubscribedAt),
       })
       .returning();

@@ -124,11 +124,10 @@ describe("database-clock change stamps (#2215)", () => {
     expect(isAfter(entry.createdAt, before)).toBe(true);
     expect(entry.updatedAt.equals(entry.createdAt)).toBe(true);
 
-    const tagId = await createTestTag(userId, { createdAt: epoch, updatedAt: epoch });
     const [tag] = await db
-      .select({ createdAt: sql`${tags.createdAt}`.mapWith(parseTimestamptz) })
-      .from(tags)
-      .where(eq(tags.id, tagId));
+      .insert(tags)
+      .values({ id: generateUuidv7(), userId, name: "Stamped", createdAt: epoch, updatedAt: epoch })
+      .returning({ createdAt: sql`${tags.createdAt}`.mapWith(parseTimestamptz) });
     expect(isAfter(tag.createdAt, before)).toBe(true);
 
     const subscriptionId = await createTestSubscription(userId, feedId, {

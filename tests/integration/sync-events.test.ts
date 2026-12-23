@@ -464,12 +464,7 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/sub-update.xml" });
 
-      const earlyDate = new Date("2024-01-01");
-      const subId = await createTestSubscription(userId, feedId, {
-        subscribedAt: earlyDate,
-        createdAt: earlyDate,
-        updatedAt: earlyDate,
-      });
+      const subId = await createTestSubscription(userId, feedId);
 
       const cursorResult = await createCaller(await createAuthContext(userId)).sync.cursors();
 
@@ -496,12 +491,7 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const feedId = await createTestFeed({ url: "https://example.com/sub-delete.xml" });
 
-      const earlyDate = new Date("2024-01-01");
-      const subId = await createTestSubscription(userId, feedId, {
-        subscribedAt: earlyDate,
-        createdAt: earlyDate,
-        updatedAt: earlyDate,
-      });
+      const subId = await createTestSubscription(userId, feedId);
 
       const cursorResult = await createCaller(await createAuthContext(userId)).sync.cursors();
 
@@ -549,12 +539,9 @@ describe("sync.events", () => {
 
     it("returns tag_updated for property changes", async () => {
       const userId = await createTestUser();
-      const earlyDate = new Date("2024-01-01");
       const tagId = await createTestTag(userId, {
         name: "Old Name",
         color: "#000000",
-        createdAt: earlyDate,
-        updatedAt: earlyDate,
       });
 
       const cursorResult = await createCaller(await createAuthContext(userId)).sync.cursors();
@@ -578,11 +565,8 @@ describe("sync.events", () => {
 
     it("returns tag_deleted for soft-deleted tag", async () => {
       const userId = await createTestUser();
-      const earlyDate = new Date("2024-01-01");
       const tagId = await createTestTag(userId, {
         name: "To Delete",
-        createdAt: earlyDate,
-        updatedAt: earlyDate,
       });
 
       const cursorResult = await createCaller(await createAuthContext(userId)).sync.cursors();
@@ -614,21 +598,15 @@ describe("sync.events", () => {
       const userId = await createTestUser();
       const baseCursor = new Date("2020-01-01").toISOString();
 
-      // Create tags at different times
+      // Create tags one after another
       const tag1Id = await createTestTag(userId, {
         name: "First",
-        createdAt: new Date("2024-06-01"),
-        updatedAt: new Date("2024-06-01"),
       });
       const tag2Id = await createTestTag(userId, {
         name: "Second",
-        createdAt: new Date("2024-06-02"),
-        updatedAt: new Date("2024-06-02"),
       });
       const tag3Id = await createTestTag(userId, {
         name: "Third",
-        createdAt: new Date("2024-06-03"),
-        updatedAt: new Date("2024-06-03"),
       });
 
       const result = await createCaller(await createAuthContext(userId)).sync.events({
@@ -1350,7 +1328,9 @@ describe("sync.events", () => {
         held.release();
       }
 
-      // The insert waited for the change, so its stamp sorts after it.
+      // The insert waited for the change, so its stamp sorts after it. (Its
+      // GREATEST with the entry's stamp only matters for a stamp ahead of the
+      // clock, which no write here can produce.)
       const [{ refetchedAt }] = await db
         .select({ refetchedAt: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) })
         .from(entries)
