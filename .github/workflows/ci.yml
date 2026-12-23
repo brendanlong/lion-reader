@@ -498,7 +498,11 @@ jobs:
           tags: lion-reader:e2e
           build-args: NEXT_PUBLIC_APP_URL=http://localhost:4983
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Saved only from master: PR runs read master's cache, and per-PR
+          # saves (~1 GB each) would push other caches out of the repo's
+          # quota. mode=max keeps the deps and native-builder stages, which
+          # is what makes a source-only build skip pnpm install and cargo.
+          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max' || '' }}
 
       - name: Run e2e tests
         run: pnpm test:e2e
