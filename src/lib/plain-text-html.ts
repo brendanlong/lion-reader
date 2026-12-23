@@ -55,11 +55,12 @@ function linkifyAndEscape(text: string): string {
  * URLs.
  *
  * Shared by every source whose upstream hands us prose as plain text rather
- * than HTML — YouTube video descriptions, LinkedIn post bodies, Threads posts —
- * so all of them render identically. Returns "" for blank input.
+ * than HTML, so all of them render identically. Accepts CRLF line endings
+ * (MIME text bodies use them). Returns "" for blank input.
  */
 export function plainTextToHtml(text: string): string {
   return text
+    .replace(/\r\n?/g, "\n")
     .split(/\n{2,}/)
     .map((block) => linkifyAndEscape(block.trim()).replace(/\n/g, "<br>"))
     .filter((block) => block.length > 0)

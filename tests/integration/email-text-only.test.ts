@@ -18,7 +18,7 @@ describe("text-only inbound email", () => {
     for (const id of userIds) await db.delete(users).where(eq(users.id, id));
   });
 
-  it("keeps its paragraph breaks and <url> links through entries.get", async () => {
+  it("keeps its CRLF paragraph breaks and <url> links through entries.get", async () => {
     const userId = await createTestUser();
     userIds.push(userId);
     const token = `token-${generateUuidv7()}`;
@@ -29,7 +29,8 @@ describe("text-only inbound email", () => {
       from: { address: `plain-${generateUuidv7()}@example.com`, name: "Plain" },
       subject: "Plain text",
       messageId: `<${generateUuidv7()}@example.com>`,
-      text: "Hello all,\n\nRead it here: <https://example.com/post>\n\n- one\n- two\n",
+      // MIME text bodies use CRLF line endings.
+      text: "Hello all,\r\n\r\nRead it here: <https://example.com/post>\r\n\r\n- one\r\n- two\r\n",
       headers: {},
     });
     expect(result.success).toBe(true);
