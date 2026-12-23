@@ -37,7 +37,7 @@ const generateInputSchema = z.object({
    * Controls which content version to summarize:
    * - `true`: Summarize full content (error if not fetched yet)
    * - `false`: Summarize feed content only
-   * - `undefined`/omitted: Return cached summary if available, otherwise summarize feed content
+   * - `undefined`/omitted: Full content if it has been fetched, otherwise feed content
    */
   useFullContent: z.boolean().optional(),
   /**

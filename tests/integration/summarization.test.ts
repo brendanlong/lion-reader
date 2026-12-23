@@ -22,6 +22,7 @@ import { createCaller } from "../../src/server/trpc/root";
 import { getAppErrorCode } from "../../src/server/errors";
 import { DEFAULT_SUMMARIZATION_MODELS } from "../../src/lib/summarization/constants";
 import { PLAN_LIMITS } from "../../src/lib/plans";
+import { CURRENT_PROMPT_VERSION } from "../../src/server/services/summarization";
 import {
   createAuthContext,
   createTestEntry,
@@ -323,6 +324,54 @@ describe("summarization.generate regenerate bypasses the cache", () => {
 
     await expectProviderFailure(caller.summarization.generate({ entryId, regenerate: true }));
   });
+});
+
+/**
+ * One rule for every caller (#2514): pick the content (full content when the
+ * caller asks for it, or doesn't say and it has been fetched), and serve its
+ * stored summary unless an older built-in prompt made it. The web always sends
+ * `useFullContent`; the native app never does.
+ */
+describe("summarization.generate replaces a summary from an older prompt version", () => {
+  afterEach(() => {
+    providerAnswer = PROVIDER_REFUSAL;
+  });
+
+  it.each([
+    { useFullContent: undefined, fullContent: false, summarizes: "feed" },
+    { useFullContent: undefined, fullContent: true, summarizes: "full" },
+    { useFullContent: false, fullContent: true, summarizes: "feed" },
+    { useFullContent: true, fullContent: true, summarizes: "full" },
+  ] as const)(
+    "useFullContent $useFullContent, full content fetched: $fullContent",
+    async ({ useFullContent, fullContent, summarizes }) => {
+      providerAnswer = { status: 200, type: "", message: "Fresh summary" };
+      const userId = await createTestUser({ emailPrefix: "summ" });
+      createdUserIds.push(userId);
+      const contentHash = `hash-${generateUuidv7()}`;
+      const fullContentHash = `full-hash-${generateUuidv7()}`;
+      const entryId = await createVisibleEntry(userId, contentHash, {
+        ...(fullContent ? { fullContentHash } : {}),
+      });
+      const summarizedHash = summarizes === "full" ? fullContentHash : contentHash;
+      await createTestEntrySummary(userId, summarizedHash, "<p>Old summary</p>", {
+        modelId: DEFAULT_SUMMARIZATION_MODELS.anthropic,
+        promptVersion: CURRENT_PROMPT_VERSION - 1,
+      });
+
+      const caller = createCaller(await createAuthContext(userId));
+      const result = await caller.summarization.generate({ entryId, useFullContent });
+
+      expect(result.cached).toBe(false);
+      expect(result.summary).toContain("Fresh summary");
+      const rows = await db.select().from(entrySummaries).where(eq(entrySummaries.userId, userId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        contentHash: summarizedHash,
+        promptVersion: CURRENT_PROMPT_VERSION,
+      });
+    }
+  );
 });
 
 /**

@@ -353,8 +353,7 @@ interface GetEntrySummaryParams {
    * Which content version to summarize:
    * - `true`: full content (error if not fetched yet)
    * - `false`: feed content only
-   * - `undefined`: any cached summary, preferring full content's, otherwise
-   *   feed content
+   * - `undefined`: full content if it has been fetched, otherwise feed content
    */
   useFullContent?: boolean;
   /** Skip the cache and generate again (the user clicked "Regenerate"). */
@@ -440,16 +439,11 @@ export async function getEntrySummary(
   // Fetch the entry with the same visibility rule the entry list applies
   const entry = await getOwnedEntryRawContent(db, userId, params.entryId);
 
+  const useFullContent =
+    params.useFullContent ?? Boolean(entry.fullContentCleaned && entry.fullContentHash);
   let sourceContent: string;
   let contentHash: string;
-  /**
-   * The `(userId, contentHash)` row the `undefined` branch already looked up,
-   * carried forward so the generation path below doesn't re-run the
-   * byte-identical query.
-   */
-  let cachedFeedSummary: { record: typeof entrySummaries.$inferSelect | undefined } | undefined;
-
-  if (params.useFullContent === true) {
+  if (useFullContent) {
     if (!entry.fullContentCleaned) {
       throw errors.validation("Full content has not been fetched for this entry");
     }
@@ -458,44 +452,18 @@ export async function getEntrySummary(
     }
     sourceContent = entry.fullContentCleaned;
     contentHash = entry.fullContentHash;
-  } else if (params.useFullContent === false) {
-    sourceContent = entry.contentCleaned || entry.contentOriginal || "";
-    contentHash = entry.contentHash;
   } else {
-    // Return whichever cached summary exists, preferring full content's.
-    // `regenerate` means the caller explicitly asked to skip the cache, so
-    // don't serve (or even look up) a stored summary here — fall through to
-    // generating from feed content.
-    if (!params.regenerate && entry.fullContentHash) {
-      const fullRecord = await selectSummary(entry.fullContentHash);
-      if (fullRecord?.summaryText) {
-        return toCachedResult(fullRecord);
-      }
-    }
-
-    const feedRecord = await selectSummary(entry.contentHash);
-    if (!params.regenerate && feedRecord?.summaryText) {
-      return toCachedResult(feedRecord);
-    }
-
-    // No usable cached summary — generate from feed content
     sourceContent = entry.contentCleaned || entry.contentOriginal || "";
     contentHash = entry.contentHash;
-    cachedFeedSummary = { record: feedRecord };
   }
-
-  const summaryRecord = cachedFeedSummary
-    ? cachedFeedSummary.record
-    : await selectSummary(contentHash);
 
   // Serve the stored summary unless a built-in prompt change made it stale or
   // the caller asked to regenerate.
-  if (
-    summaryRecord?.summaryText &&
-    summaryRecord.promptVersion === CURRENT_PROMPT_VERSION &&
-    !params.regenerate
-  ) {
-    return toCachedResult(summaryRecord);
+  if (!params.regenerate) {
+    const summaryRecord = await selectSummary(contentHash);
+    if (summaryRecord?.summaryText && summaryRecord.promptVersion === CURRENT_PROMPT_VERSION) {
+      return toCachedResult(summaryRecord);
+    }
   }
 
   // Summarize what the reader sees: sanitized the way the read path sanitizes
