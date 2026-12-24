@@ -67,14 +67,14 @@ export function SubscribeContent() {
   const [selectedFeedUrl, setSelectedFeedUrl] = useState<string | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [feedBuilderUrl, setFeedBuilderUrl] = useState<string | null>(null);
-  // Preview of a *discovered* feed runs outside `previewQuery` (see
-  // handleSelectFeed), so it needs its own pending/error state.
+  // Previews run outside `previewQuery` (see handleSelectFeed), so they need
+  // their own pending/error state.
   const [isPreviewingSelection, setIsPreviewingSelection] = useState(false);
   const [selectionError, setSelectionError] = useState<string | null>(null);
 
   const utils = trpc.useUtils();
 
-  // Preview query - only runs when we explicitly call refetch
+  // Never fetches itself: handleSelectFeed fills its cache entry.
   const previewQuery = trpc.feeds.preview.useQuery(
     { url: selectedFeedUrl || url },
     {
@@ -145,77 +145,6 @@ export function SubscribeContent() {
     setSelectionError(null);
   }, []);
 
-  /**
-   * Checks if an error indicates we should try discovery
-   */
-  const shouldTryDiscovery = useCallback((error: { message: string }): boolean => {
-    const message = error.message.toLowerCase();
-    return (
-      message.includes("no feeds found") ||
-      message.includes("failed to parse feed") ||
-      message.includes("invalid feed format")
-    );
-  }, []);
-
-  const handlePreview = async () => {
-    if (!validateUrl(url)) {
-      return;
-    }
-
-    // Reset state
-    resetDiscoveryState();
-
-    // First, try to preview directly
-    const result = await previewQuery.refetch();
-
-    if (result.data) {
-      // Direct preview succeeded
-      setStep("preview");
-      return;
-    }
-
-    // If preview failed, check if we should try discovery
-    if (result.error && shouldTryDiscovery(result.error)) {
-      // Try discovery
-      const discoverResult = await discoverQuery.refetch();
-
-      if (discoverResult.data && discoverResult.data.feeds.length > 0) {
-        // Found feeds via discovery
-        setDiscoveredFeeds(discoverResult.data.feeds);
-        setFeedBuilderUrl(discoverResult.data.feedBuilderUrl ?? null);
-        setStep("discovery");
-        return;
-      }
-
-      // No feeds found anywhere
-      setDiscoveryError(
-        "We couldn't find any feeds at this URL. Please check the URL and try again, or enter a direct feed URL."
-      );
-    }
-    // If preview failed for other reasons (network error, etc.), the error will be shown via previewQuery.error
-  };
-
-  // When the field was pre-filled from a shared URL, auto-run the preview once
-  // so the user lands straight on the feed preview / discovery step. The ref
-  // guard keeps this from firing again as they edit the field afterwards.
-  const autoPreviewedRef = useRef(false);
-  // It waits for the plan, so a user at the limit sees that instead.
-  const planSettled = !planQuery.isPending;
-  useEffect(() => {
-    if (
-      !autoPreviewedRef.current &&
-      sharedUrl &&
-      step === "input" &&
-      planSettled &&
-      !atSubscriptionLimit
-    ) {
-      autoPreviewedRef.current = true;
-      void handlePreview();
-    }
-    // handlePreview is intentionally excluded — this runs once, guarded by the ref.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedUrl, step, planSettled, atSubscriptionLimit]);
-
   const handleSelectFeed = async (feedUrl: string) => {
     setSelectedFeedUrl(feedUrl);
     setSelectionError(null);
@@ -239,6 +168,54 @@ export function SubscribeContent() {
     }
   };
 
+  const handlePreview = async () => {
+    if (!validateUrl(url)) {
+      return;
+    }
+
+    resetDiscoveryState();
+
+    // One discovery: the URL itself if it's a feed, else the feeds its page
+    // lists, else any at the site's common paths. A failure shows as
+    // discoverQuery.error.
+    const { data } = await discoverQuery.refetch();
+    if (!data) return;
+
+    const [onlyFeed, ...others] = data.feeds;
+    if (!onlyFeed) {
+      setDiscoveryError(
+        "We couldn't find any feeds at this URL. Please check the URL and try again, or enter a direct feed URL."
+      );
+    } else if (others.length === 0) {
+      await handleSelectFeed(onlyFeed.url);
+    } else {
+      setDiscoveredFeeds(data.feeds);
+      setFeedBuilderUrl(data.feedBuilderUrl ?? null);
+      setStep("discovery");
+    }
+  };
+
+  // When the field was pre-filled from a shared URL, auto-run the preview once
+  // so the user lands straight on the feed preview / discovery step. The ref
+  // guard keeps this from firing again as they edit the field afterwards.
+  const autoPreviewedRef = useRef(false);
+  // It waits for the plan, so a user at the limit sees that instead.
+  const planSettled = !planQuery.isPending;
+  useEffect(() => {
+    if (
+      !autoPreviewedRef.current &&
+      sharedUrl &&
+      step === "input" &&
+      planSettled &&
+      !atSubscriptionLimit
+    ) {
+      autoPreviewedRef.current = true;
+      void handlePreview();
+    }
+    // handlePreview is intentionally excluded — this runs once, guarded by the ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedUrl, step, planSettled, atSubscriptionLimit]);
+
   const handleSubscribe = () => {
     subscribeMutation.mutate({ url: previewQuery.data?.feed.url ?? selectedFeedUrl ?? url });
   };
@@ -258,7 +235,7 @@ export function SubscribeContent() {
   const formatDate = (date: Date) =>
     new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
 
-  const isLoading = previewQuery.isFetching || discoverQuery.isFetching || isPreviewingSelection;
+  const isLoading = discoverQuery.isFetching || isPreviewingSelection;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-4 sm:p-6">
@@ -288,14 +265,12 @@ export function SubscribeContent() {
             </Alert>
           )}
 
-          {/* Show preview error only if it's not a "should try discovery" type error */}
-          {previewQuery.error && !shouldTryDiscovery(previewQuery.error) && (
+          {selectionError && (
             <Alert variant="error" className="mb-4">
-              {previewQuery.error.message}
+              {selectionError}
             </Alert>
           )}
 
-          {/* Show discover error if fetch itself failed */}
           {discoverQuery.error && (
             <Alert variant="error" className="mb-4">
               {discoverQuery.error.message}

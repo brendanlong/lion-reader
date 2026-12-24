@@ -249,10 +249,7 @@ export const errors = {
       url,
     }),
 
-  /**
-   * A URL's content isn't a feed. The subscribe page matches the "Failed to
-   * parse feed" prefix to fall back to discovery.
-   */
+  /** A URL's content isn't a feed. */
   parseError: () =>
     createError(
       "PARSE_ERROR",
