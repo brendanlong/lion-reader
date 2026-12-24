@@ -66,8 +66,7 @@ function planWith(subscriptions: number, limit: number | null) {
 }
 
 /**
- * Handlers for the standard flow: the site URL is HTML (preview fails with the
- * message that triggers discovery), discovery finds two feeds, and previewing
+ * Handlers for the standard flow: the site URL lists two feeds, and previewing
  * either of them succeeds.
  */
 function discoveryHandlers(overrides: ProcedureHandlers = {}): ProcedureHandlers {
@@ -78,7 +77,7 @@ function discoveryHandlers(overrides: ProcedureHandlers = {}): ProcedureHandlers
       const { url } = input as { url: string };
       if (url === FEED_URL) return preview(FEED_URL, "Example Blog");
       if (url === OTHER_FEED_URL) return preview(OTHER_FEED_URL, "Example Comments");
-      throw new Error("No feeds found at this URL");
+      throw new Error(`Unexpected preview of ${url}`);
     },
     "feeds.discover": () => ({
       feeds: [
@@ -143,7 +142,7 @@ describe("SubscribeContent discovery step", () => {
         "feeds.preview": (input: never) => {
           const { url } = input as { url: string };
           if (url === FEED_URL) throw new Error("Feed server returned 500");
-          throw new Error("No feeds found at this URL");
+          throw new Error(`Unexpected preview of ${url}`);
         },
       }),
     });
@@ -192,6 +191,20 @@ describe("SubscribeContent input step", () => {
     expect(await screen.findByRole("heading", { name: "Example Blog" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^subscribe$/i })).toBeInTheDocument();
     expect(callsFor("feeds.discover")).toHaveLength(1);
+  });
+
+  it("goes Back from a single feed's preview to the URL input, not an empty chooser", async () => {
+    renderWithTrpc(<SubscribeContent />, {
+      handlers: discoveryHandlers({
+        "feeds.discover": discoverFinding({ url: FEED_URL, type: "rss", title: "Example Blog" }),
+      }),
+    });
+    submitUrl(SITE_URL);
+    await screen.findByRole("heading", { name: "Example Blog" });
+
+    fireEvent.click(screen.getByRole("button", { name: /^back$/i }));
+
+    expect(await screen.findByLabelText(/feed url/i)).toBeInTheDocument();
   });
 
   it("says so when the URL leads to no feed", async () => {
