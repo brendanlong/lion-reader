@@ -29,6 +29,7 @@ import { KeyboardShortcutsProvider } from "@/components/keyboard/KeyboardShortcu
 import { NarrationControlsImpl } from "@/components/narration/NarrationControls";
 import { useNarration } from "@/components/narration/useNarration";
 import { useEntryNarration } from "@/components/narration/useEntryNarration";
+import { useNumberedHtml } from "@/components/entries/reader-paragraphs";
 import { htmlToClientNarration } from "@/lib/narration/client-paragraph-ids";
 import { END_OF_ARTICLE } from "@/lib/narration/paragraph-map";
 import { renderWithTrpc, stubMemoryLocalStorage } from "../../../utils/component-test-helpers";
@@ -342,6 +343,7 @@ describe("the narrated article's HTML", () => {
 
   function EntryHarness() {
     const contentRef = useRef<HTMLDivElement>(null);
+    const contentHtml = useNumberedHtml(SPARSE_HTML);
     const narration = useEntryNarration({
       contentRef,
       articleId: "entry-1",
@@ -358,7 +360,7 @@ describe("the narrated article's HTML", () => {
         <div
           ref={contentRef}
           data-testid="article"
-          dangerouslySetInnerHTML={{ __html: narration.contentHtml ?? "" }}
+          dangerouslySetInnerHTML={{ __html: contentHtml ?? "" }}
         />
       </>
     );

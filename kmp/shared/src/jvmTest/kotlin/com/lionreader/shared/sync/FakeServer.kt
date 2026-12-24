@@ -22,11 +22,15 @@ import com.lionreader.shared.api.ImportedCollection
 import com.lionreader.shared.api.ImportedEbook
 import com.lionreader.shared.api.LionReaderApi
 import com.lionreader.shared.api.MarkReadRequest
+import com.lionreader.shared.api.ReadingPositionResponse
 import com.lionreader.shared.api.SAVED_TYPE
 import com.lionreader.shared.api.SaveArticleRequest
 import com.lionreader.shared.api.SaveArticleResponse
 import com.lionreader.shared.api.SavedArticle
 import com.lionreader.shared.api.ServerLimits
+import com.lionreader.shared.api.ServerReadingPosition
+import com.lionreader.shared.api.SetReadingPositionRequest
+import com.lionreader.shared.api.SetReadingPositionResponse
 import com.lionreader.shared.api.SetStarredRequest
 import com.lionreader.shared.api.Subscription
 import com.lionreader.shared.api.SubscriptionPage
@@ -128,6 +132,16 @@ class FakeServer {
     val requests = mutableListOf<HttpRequestData>()
     val markReadRequests = mutableListOf<MarkReadRequest>()
     val starRequests = mutableListOf<SetStarredRequest>()
+
+    /** The user's reading positions, by entry id. */
+    val readingPositions = mutableMapOf<String, ServerReadingPosition>()
+    val readingPositionRequests = mutableListOf<Pair<String, SetReadingPositionRequest>>()
+
+    /** Status to answer reading position writes with instead of applying them. */
+    var positionWriteFailure: HttpStatusCode? = null
+
+    /** Runs while a reading position write is in flight (before the server answers). */
+    var duringPositionWrite: (suspend () -> Unit)? = null
 
     /** Status to answer state writes with instead of applying them. */
     var stateWriteFailure: HttpStatusCode? = null
@@ -407,6 +421,41 @@ class FakeServer {
                         SaveArticleResponse.serializer(),
                         SaveArticleResponse(SavedArticle("s-1", "Saved")),
                     )
+                }
+            }
+            path.startsWith("/entries/") && path.endsWith("/reading-position") -> {
+                val id = path.removePrefix("/entries/").removeSuffix("/reading-position")
+                val failure = positionWriteFailure.takeIf { request.method == HttpMethod.Put }
+                when {
+                    id !in entries -> respond("{}", HttpStatusCode.NotFound, jsonHeaders)
+                    failure != null -> respond("{}", failure, jsonHeaders)
+                    request.method == HttpMethod.Put -> {
+                        val body = body(request, SetReadingPositionRequest.serializer())
+                        readingPositionRequests += id to body
+                        duringPositionWrite?.invoke()
+                        // Last writer wins by when the reader was there (the clocks agree here).
+                        val stored = readingPositions[id]
+                        if (
+                            stored == null ||
+                                parseMillis(body.changedAt) > parseMillis(stored.updatedAt)
+                        ) {
+                            readingPositions[id] =
+                                ServerReadingPosition(
+                                    body.element,
+                                    body.fingerprint,
+                                    body.changedAt,
+                                )
+                        }
+                        json(
+                            SetReadingPositionResponse.serializer(),
+                            SetReadingPositionResponse(readingPositions.getValue(id)),
+                        )
+                    }
+                    else ->
+                        json(
+                            ReadingPositionResponse.serializer(),
+                            ReadingPositionResponse(readingPositions[id]),
+                        )
                 }
             }
             path == "/entries/mark-read" -> {
