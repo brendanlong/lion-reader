@@ -21,13 +21,15 @@ export interface DiscoveredFeed {
 }
 
 /**
- * Known feed MIME types and their corresponding feed types.
+ * Known feed MIME types and their corresponding feed types. Plain
+ * `application/json` isn't one: WordPress advertises its REST API with it, so
+ * every WordPress page would list a bogus feed. Generic XML stays, since older
+ * sites label their RSS with it.
  */
 const FEED_MIME_TYPES: Record<string, DiscoveredFeed["type"]> = {
   "application/rss+xml": "rss",
   "application/atom+xml": "atom",
   "application/feed+json": "json",
-  "application/json": "json",
   "application/xml": "unknown",
   "text/xml": "unknown",
 };

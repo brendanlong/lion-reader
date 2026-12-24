@@ -121,12 +121,11 @@ describe("SubscribeContent discovery step", () => {
     expect(screen.getByRole("button", { name: /^subscribe$/i })).toBeInTheDocument();
     expect(screen.getByText(FEED_URL)).toBeInTheDocument();
 
-    // The preview after selection was fetched for the selected feed, not the
-    // page URL we started from.
+    // Only the selected feed is previewed, never the page URL we started from.
     const previewCalls = callsFor("feeds.preview").map(
       (call) => (call.input as { url: string }).url
     );
-    expect(previewCalls).toEqual([SITE_URL, FEED_URL]);
+    expect(previewCalls).toEqual([FEED_URL]);
   });
 
   it("previews the feed the user actually clicked when several were discovered", async () => {
@@ -160,15 +159,66 @@ describe("SubscribeContent discovery step", () => {
   });
 });
 
+/** Enters `value` and presses Preview Feed. */
+function submitUrl(value: string): void {
+  fireEvent.change(screen.getByLabelText(/feed url/i), { target: { value } });
+  fireEvent.click(screen.getByRole("button", { name: /preview feed/i }));
+}
+
+/** `feeds.discover` finding exactly `feeds`. */
+function discoverFinding(...feeds: { url: string; type: string; title: string }[]) {
+  return () => ({ feeds, feedBuilderUrl: null });
+}
+
 describe("SubscribeContent input step", () => {
   it("accepts a bare domain (#2505)", async () => {
     const { callsFor } = renderWithTrpc(<SubscribeContent />, { handlers: discoveryHandlers() });
 
-    fireEvent.change(screen.getByLabelText(/feed url/i), { target: { value: "example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: /preview feed/i }));
+    submitUrl("example.com");
 
     await screen.findByRole("heading", { name: /we found 2 feeds on this site/i });
-    expect(callsFor("feeds.preview")).toHaveLength(1);
+    expect(callsFor("feeds.discover")).toHaveLength(1);
+  });
+
+  it("goes straight to the preview when the URL leads to one feed", async () => {
+    const { callsFor } = renderWithTrpc(<SubscribeContent />, {
+      handlers: discoveryHandlers({
+        "feeds.discover": discoverFinding({ url: FEED_URL, type: "rss", title: "Example Blog" }),
+      }),
+    });
+
+    submitUrl(SITE_URL);
+
+    expect(await screen.findByRole("heading", { name: "Example Blog" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^subscribe$/i })).toBeInTheDocument();
+    expect(callsFor("feeds.discover")).toHaveLength(1);
+  });
+
+  it("says so when the URL leads to no feed", async () => {
+    const { callsFor } = renderWithTrpc(<SubscribeContent />, {
+      handlers: discoveryHandlers({ "feeds.discover": discoverFinding() }),
+    });
+
+    submitUrl(SITE_URL);
+
+    expect(await screen.findByText(/couldn't find any feeds/i)).toBeInTheDocument();
+    expect(callsFor("feeds.preview")).toEqual([]);
+  });
+
+  it("shows a failed preview's error without discovering again", async () => {
+    const { callsFor } = renderWithTrpc(<SubscribeContent />, {
+      handlers: discoveryHandlers({
+        "feeds.discover": discoverFinding({ url: FEED_URL, type: "rss", title: "Example Blog" }),
+        "feeds.preview": () => {
+          throw new Error("Failed to parse feed");
+        },
+      }),
+    });
+
+    submitUrl(SITE_URL);
+
+    expect(await screen.findByText("Failed to parse feed")).toBeInTheDocument();
+    expect(callsFor("feeds.discover")).toHaveLength(1);
   });
 });
 
