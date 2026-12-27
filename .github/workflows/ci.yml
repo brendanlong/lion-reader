@@ -183,19 +183,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/cargo-native.sh clippy --workspace --all-targets -- -D warnings
 
-      # The stage is just `apk add rust` plus the check, so this costs a pull
-      # and no cargo build. Without it, a base-image bump that moves Alpine's
-      # rustc off the pin is green here and red in the deploy build.
-      - name: Check the pin still matches the image's rustc
-        if: ${{ !cancelled() }}
-        run: docker build --target rust-base .
-
-      # Installs the pnpm version package.json names; a malformed
-      # packageManager fails here rather than in the deploy build.
-      - name: Check the base stage installs pnpm
-        if: ${{ !cancelled() }}
-        run: docker build --target base .
-
   unit-tests:
     name: Unit Tests
     runs-on: ubuntu-latest
@@ -492,42 +479,35 @@ jobs:
       - name: Make the PDF converter executable
         run: chmod +x native/pdf/lion-reader-pdf
 
-      # Next's webpack cache, which makes `next build` mostly incremental.
-      # Saved only from master (below): PR runs can read master's caches but
-      # not each other's, so per-PR saves would only push other caches out of
-      # the repo's quota.
-      # Keyed on the lockfile so dependency bumps start fresh instead of the
-      # cache growing forever across restores.
-      - name: Restore Next.js build cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .next/cache
-          key: next-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: next-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-
       # Headless runs only use the headless shell, so skip the full Chrome.
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
-      # Build the production server so e2e exercises the deployed code path
-      # (next build + node dist/server.js with the compression wrapper), not
-      # the dev server. playwright.config.ts switches to `pnpm start` when CI
-      # is set. The database URLs are only validated at build time, not used.
-      - name: Build production server
-        run: pnpm build && pnpm build:server
-        env:
-          DATABASE_URL: postgresql://lionreader:lionreader@localhost:5432/lionreader_test
-          REDIS_URL: redis://localhost:6379
+      # e2e runs against the production image (playwright.config.ts starts it
+      # when E2E_IMAGE is set), so a Dockerfile, standalone-trace or musl
+      # break fails here instead of in the deploy. The tests themselves still
+      # run on the host, which is why this job also installs deps and the
+      # native modules. The app URL must match Playwright's port.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Save Next.js build cache
-        if: github.ref == 'refs/heads/master'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Build the production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          path: .next/cache
-          key: next-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          context: .
+          load: true
+          tags: lion-reader:e2e
+          build-args: NEXT_PUBLIC_APP_URL=http://localhost:4983
+          cache-from: type=gha
+          # Saved only from master: PR runs read master's cache, and per-PR
+          # saves (~1 GB each) would push other caches out of the repo's
+          # quota. mode=max keeps the deps and native-builder stages, which
+          # is what makes a source-only build skip pnpm install and cargo.
+          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max' || '' }}
 
       - name: Run e2e tests
         run: pnpm test:e2e
+        env:
+          E2E_IMAGE: lion-reader:e2e
 
       - name: Upload Playwright report
         if: failure()
