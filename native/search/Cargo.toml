@@ -5,8 +5,7 @@ edition = "2024"
 license = "MIT"
 publish = false
 
-# The search service: its own process and Fly app (fly.search.toml), not part
-# of the app image, so native/build.mjs skips it. README.md says why it exists.
+# The search service, its own Fly app: README.md.
 
 [dependencies]
 tantivy = "0.27"

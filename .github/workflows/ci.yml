@@ -183,6 +183,34 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/cargo-native.sh clippy --workspace --all-targets -- -D warnings
 
+  # The e2e job builds the app's image; the search service's (fly.search.toml)
+  # is otherwise first built by its deploy.
+  search-image:
+    name: Search Service Image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the search image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: search
+          load: true
+          tags: lion-reader-search:ci
+          cache-from: type=gha,scope=search
+          # Saved only from master, as in the e2e job's build.
+          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,mode=max,scope=search' || '' }}
+
+      - name: Check that the service starts
+        run: |
+          docker run -d -p 7700:7700 -e SEARCH_INDEX_DIR=/tmp/index \
+            -e SEARCH_LISTEN=0.0.0.0:7700 -e SEARCH_SERVICE_TOKEN="$(openssl rand -hex 32)" \
+            lion-reader-search:ci
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:7700/health
+
   unit-tests:
     name: Unit Tests
     runs-on: ubuntu-latest

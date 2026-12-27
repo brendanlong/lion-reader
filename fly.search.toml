@@ -19,12 +19,13 @@ primary_region = "sjc"
   # IPv4 too, which Fly's health check uses.
   SEARCH_LISTEN = "[::]:7700"
 
-# The index, rebuilt from Postgres by the sync on an empty volume. One machine:
-# a second would only add uptime, at twice the cost.
+# The index, rebuilt from Postgres by the sync on an empty volume, so it needs
+# no snapshots. One machine: a second would only add uptime, at twice the cost.
 [mounts]
   source = "search_index"
   destination = "/data"
   initial_size = "3gb"
+  scheduled_snapshots = false
 
 [[vm]]
   memory = "512mb"

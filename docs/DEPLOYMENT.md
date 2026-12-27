@@ -185,9 +185,9 @@ flyctl deploy --config fly.search.toml --ha=false
 flyctl tokens create deploy -a lion-reader-search
 ```
 
-After that, the deploy workflow redeploys it when a merge changes what its
-image is built from. The index can always be rebuilt from Postgres, so the
-volume needs no backups.
+After that, the deploy workflow redeploys it whenever what its image is built
+from differs from what's running. The index can always be rebuilt from
+Postgres, so the volume has no snapshots.
 
 ---
 

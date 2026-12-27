@@ -125,7 +125,8 @@ RUN --mount=type=cache,id=cargo-registry,target=/root/.cargo/registry \
     cp native/target/release/lion-reader-search /usr/local/bin/lion-reader-search
 
 # The Alpine release rust-base's Node image is built on, so the binary finds
-# the musl and libgcc it was linked against.
+# the musl and libgcc it was linked against. Dependabot ignores this tag: move
+# it with the Node tags' -alpine suffix.
 FROM alpine:3.24 AS search
 
 RUN apk add --no-cache libgcc

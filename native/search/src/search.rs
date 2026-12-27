@@ -49,6 +49,10 @@ use crate::schema::{ANALYZER, Fields, OwnerKind, id_term, owner_key};
 /// fewer documents than the term's own posting list.
 const FILTER_DRIVEN_MAX_RATIO: f64 = 1.0;
 
+/// The deepest result a request may reach (`offset + limit`): each query
+/// collects that many hits per segment.
+pub const MAX_RESULTS: usize = 1000;
+
 #[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
@@ -656,9 +660,10 @@ mod tests {
         let queries = ["alpha", "kilo", "alpha bravo", "india juliet", "the lima"];
         // A selective filter (one feed), a broad one, every owner kind, feeds
         // with floors (batch 2 onwards of feed 0; batch 3 of feed 7), extra
-        // ids alone, and extra ids alongside owners, some of them theirs.
+        // ids alone, extra ids alongside owners, some of them theirs, and
+        // extra ids below a feed's floor.
         let floor = |batch: u64| Uuid::from_u64_pair(batch, 0);
-        let filters: [Filter; 6] = [
+        let filters: [Filter; 7] = [
             (vec![3], vec![], None, vec![], vec![]),
             (vec![0, 1, 2, 4, 5, 6], vec![8], Some(10), vec![], vec![]),
             (vec![7], vec![9], Some(11), vec![], vec![]),
@@ -671,6 +676,7 @@ mod tests {
             ),
             (vec![], vec![], None, vec![], some_ids(3)),
             (vec![1, 2], vec![], None, vec![], some_ids(3)),
+            (vec![0], vec![], None, vec![(0, floor(2))], some_ids(1)),
         ];
         for query in queries {
             for (feeds, subs, user, floors, entry_ids) in &filters {

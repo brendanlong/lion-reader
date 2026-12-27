@@ -1,8 +1,4 @@
-//! Lion Reader's full-text search service: a Tantivy index of entries, synced
-//! from Postgres by the app, answering owner-filtered BM25 top-k queries over a
-//! private HTTP API. The app re-checks visibility in Postgres for every hit, so
-//! a stale or wrong document here can cost a result but never show a user an
-//! entry they can't see.
+//! Lion Reader's full-text search service (README.md).
 //!
 //! Configuration (environment):
 //! - `SEARCH_INDEX_DIR`: index directory, created if missing.
@@ -50,18 +46,18 @@ struct AppState {
 
 type Shared = Arc<AppState>;
 
-struct AppError(anyhow::Error);
+struct AppError(StatusCode, anyhow::Error);
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        eprintln!("error: {:#}", self.0);
-        (StatusCode::INTERNAL_SERVER_ERROR, self.0.to_string()).into_response()
+        eprintln!("error: {:#}", self.1);
+        (self.0, self.1.to_string()).into_response()
     }
 }
 
 impl<E: Into<anyhow::Error>> From<E> for AppError {
     fn from(err: E) -> Self {
-        AppError(err.into())
+        AppError(StatusCode::INTERNAL_SERVER_ERROR, err.into())
     }
 }
 
@@ -190,15 +186,15 @@ async fn upsert(
 ) -> Result<Json<WriteResponse>, AppError> {
     let response = tokio::task::spawn_blocking(move || -> anyhow::Result<WriteResponse> {
         let started = std::time::Instant::now();
-        let fields = state.fields;
-        let mut writer = state.writer.lock().expect("writer lock");
-        for entry in &request.entries {
-            // Replaces any earlier version: deletes apply to documents added
-            // before them, so this one survives.
-            writer.delete_term(schema::id_term(&fields, &entry.id));
-            writer.add_document(schema::to_document(&fields, entry))?;
-        }
-        commit(&state, &mut writer, request.payload)?;
+        write_and_commit(&state, request.payload, |writer, fields| {
+            for entry in &request.entries {
+                // Replaces any earlier version: deletes apply to documents
+                // added before them, so this one survives.
+                writer.delete_term(schema::id_term(fields, &entry.id));
+                writer.add_document(schema::to_document(fields, entry))?;
+            }
+            Ok(())
+        })?;
         Ok(WriteResponse {
             written: request.entries.len(),
             micros: started.elapsed().as_micros(),
@@ -214,11 +210,12 @@ async fn delete(
 ) -> Result<Json<WriteResponse>, AppError> {
     let response = tokio::task::spawn_blocking(move || -> anyhow::Result<WriteResponse> {
         let started = std::time::Instant::now();
-        let mut writer = state.writer.lock().expect("writer lock");
-        for id in &request.ids {
-            writer.delete_term(schema::id_term(&state.fields, id));
-        }
-        commit(&state, &mut writer, request.payload)?;
+        write_and_commit(&state, request.payload, |writer, fields| {
+            for id in &request.ids {
+                writer.delete_term(schema::id_term(fields, id));
+            }
+            Ok(())
+        })?;
         Ok(WriteResponse {
             written: request.ids.len(),
             micros: started.elapsed().as_micros(),
@@ -228,27 +225,56 @@ async fn delete(
     Ok(Json(response))
 }
 
-fn commit(
+/// Stages `write` and commits it with `payload` (or the current payload when
+/// that's `None`). A failed write, or a panic in an earlier one, has its
+/// staged operations rolled back, so a later commit carries only its own.
+fn write_and_commit(
     state: &AppState,
-    writer: &mut IndexWriter<TantivyDocument>,
     payload: Option<String>,
+    write: impl FnOnce(&mut IndexWriter<TantivyDocument>, &Fields) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    let mut current = state.payload.lock().expect("payload lock");
-    let payload = payload.or_else(|| current.clone());
-    let mut prepared = writer.prepare_commit()?;
-    if let Some(payload) = &payload {
-        prepared.set_payload(payload);
+    let mut writer = match state.writer.lock() {
+        Ok(writer) => writer,
+        Err(poisoned) => {
+            let mut writer = poisoned.into_inner();
+            writer.rollback()?;
+            state.writer.clear_poison();
+            writer
+        }
+    };
+    let result = write(&mut writer, &state.fields).and_then(|()| {
+        // The writer lock orders commits, so the payload lock is held only to
+        // read and swap the value, never across the commit.
+        let payload = payload.or_else(|| state.payload.lock().expect("payload lock").clone());
+        let mut prepared = writer.prepare_commit()?;
+        if let Some(payload) = &payload {
+            prepared.set_payload(payload);
+        }
+        prepared.commit()?;
+        *state.payload.lock().expect("payload lock") = payload;
+        state.reader.reload()?;
+        Ok(())
+    });
+    if result.is_err() {
+        writer.rollback()?;
     }
-    prepared.commit()?;
-    *current = payload;
-    state.reader.reload()?;
-    Ok(())
+    result
 }
 
 async fn search_handler(
     State(state): State<Shared>,
     Json(request): Json<search::SearchRequest>,
 ) -> Result<Json<search::SearchResponse>, AppError> {
+    if request
+        .offset
+        .checked_add(request.limit)
+        .is_none_or(|window| window > search::MAX_RESULTS)
+    {
+        return Err(AppError(
+            StatusCode::BAD_REQUEST,
+            anyhow::anyhow!("offset + limit must be at most {}", search::MAX_RESULTS),
+        ));
+    }
     let response = tokio::task::spawn_blocking(move || {
         let searcher = state.reader.searcher();
         let mut analyzer = state
