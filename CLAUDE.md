@@ -55,7 +55,7 @@ Without `docker compose` or the shared dev databases, **don't hand-roll Postgres
 - **Types**: Explicit types everywhere; use Zod for runtime validation
 - **Queries**: Avoid N+1 queries; use joins or batch fetching
 - **DRY**: Deduplicate logic that must stay in sync; don't merge code that merely looks similar but serves independent purposes. A value that must agree in several places (a lifetime, a length cap, a cookie-and-Redis TTL) is one named constant every use imports, not repeated literals like `30 * 24 * 60 * 60`; where the uses share a language, share the constant instead of testing that copies match.
-- Don't create barrel files, prefer direct imports within our code
+- Don't create barrel files, prefer direct imports within our code: barrels made unused code hard to find
 - **Eventual consistency is the default**: caches may be briefly stale if they converge, in-flight requests may finish after a revocation, and overlapping runs of idempotent jobs are fine. Never re-check under a lock that something you just verified is still true (e.g. the password hash before minting tokens): the state can change right after the second check too. Do guard against permanent wrong state, like a token that outlives its revocation.
 
 ## Tests (all languages)
@@ -108,7 +108,7 @@ Prefer SAX-style parsing unless the algorithm requires a DOM. Parse once and pas
 
 - Feeds (RSS/Atom/OPML): the native `@lion-reader/feed-parser` behind `src/server/feed/streaming/`; request paths use the `*Async` forms, background jobs the sync ones.
 - XML generation (OPML export): `fast-xml-parser`
-- HTML extraction: htmlparser2 (streaming)
+- HTML extraction: `createSaxParser` from `src/server/html/sax` (streaming htmlparser2 with a bounded nesting depth; lint blocks importing htmlparser2 anywhere else in `src/`)
 - DOM required: `linkedom`. Article extraction is the native `@lion-reader/readability`.
 - A DOM that must number elements exactly as the browser does: `src/lib/narration/parse-html.ts` (parse5 first; it says why). Nothing else needs it.
 - PDF: the `native/pdf` helper (pdf_oxide), spawned per file by `src/server/file/pdf-to-markdown.ts`. Never parse PDFs in-process (SECURITY.md §12).
