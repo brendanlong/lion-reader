@@ -24,7 +24,7 @@ export async function recordEntryTombstones(
     .values(entryIds.map((entryId) => ({ userId, entryId })))
     .onConflictDoUpdate({
       target: [entryTombstones.userId, entryTombstones.entryId],
-      set: { deletedAt: sql`now()` },
+      set: { deletedAt: sql`clock_timestamp()` },
     });
 }
 

@@ -1464,6 +1464,13 @@
       "when": 1794701304002,
       "tag": "0204_sync_search_index_job",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1794700804003,
+      "tag": "0205_entry_tombstones_clock_timestamp",
+      "breakpoints": true
     }
   ]
 }

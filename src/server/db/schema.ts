@@ -890,10 +890,12 @@ export const entryTombstones = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     entryId: uuid("entry_id").notNull(),
-    // Microsecond precision: this is the deletions sync cursor.
+    // Microsecond precision: this is the deletions sync cursor. Stamped with
+    // clock_timestamp(), not now(), so it's never earlier than the moment its
+    // transaction showed up in pg_stat_activity (services/search-index-sync.ts).
     deletedAt: temporalTimestamp("deleted_at")
       .notNull()
-      .default(sql`now()`),
+      .default(sql`clock_timestamp()`),
   },
   (table) => [primaryKey({ columns: [table.userId, table.entryId] })]
 );

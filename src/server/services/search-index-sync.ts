@@ -15,6 +15,11 @@
  * ({@link readHorizon}): those transactions' rows are stamped later, so the
  * cursor never needs to re-read anything.
  *
+ * Only transactions of roles whose activity this role can see hold the
+ * horizon back: an admin's psql transaction that writes entries isn't seen,
+ * and a change it commits behind the cursor stays out of the index until the
+ * entry next changes.
+ *
  * Entries deleted without a tombstone (cascades from account and subscription
  * deletion) stay in the index until a reconciliation removes them. They never
  * reach a user: SECURITY.md §7.
@@ -48,6 +53,9 @@ export const MAX_BATCH_TEXT_BYTES = 16 * 1024 * 1024;
  */
 export const MAX_TEXT_CHARS = 300_000;
 
+/** Ids per delete request, far under the service's body limit. */
+const DELETE_CHUNK_IDS = 50_000;
+
 const NO_ENTRY_ID = "00000000-0000-0000-0000-000000000000";
 
 const cursorSchema = z.object({
@@ -80,24 +88,29 @@ export interface SearchSyncResult {
   deleted: number;
   /** Whether every change before the horizon has been sent. */
   caughtUp: boolean;
+  /**
+   * How far the horizon was behind the database clock: how long the oldest
+   * open transaction had been open. A large value means the sync is stalled.
+   */
+  horizonLagMs: number;
 }
 
 /**
  * The time before which every stamped row has committed: when the oldest open
  * transaction in this database started, or now. Row stamps are at or after
  * their transaction's start (`clock_timestamp()` triggers, `now()`
- * defaults). Only transactions of roles whose activity this role can see
- * count, which is every connection the app makes.
+ * stamps).
  */
-async function readHorizon(db: DbOrTx): Promise<string> {
-  const { rows } = await db.execute<{ horizon: string }>(sql`
-    SELECT LEAST(now(), (
+async function readHorizon(db: DbOrTx): Promise<{ horizon: string; lagMs: number }> {
+  const { rows } = await db.execute<{ horizon: string; lag_ms: number }>(sql`
+    SELECT horizon, (extract(epoch FROM now() - horizon) * 1000)::float8 AS lag_ms
+    FROM (SELECT LEAST(now(), (
       SELECT min(xact_start) FROM pg_stat_activity
       WHERE datname = current_database()
         AND backend_type = 'client backend'
         AND pid <> pg_backend_pid()
-    )) AS horizon`);
-  return parseTimestamptz(rows[0].horizon).toString();
+    )) AS horizon) h`);
+  return { horizon: parseTimestamptz(rows[0].horizon).toString(), lagMs: rows[0].lag_ms };
 }
 
 /** Splits `entries` into consecutive groups of at most {@link MAX_UPSERT_BYTES} of JSON. */
@@ -167,13 +180,18 @@ export async function syncSearchIndex(
   options: SearchSyncOptions
 ): Promise<SearchSyncResult> {
   const deadline = performance.now() + options.budgetMs;
-  const horizon = await readHorizon(db);
+  const { horizon, lagMs } = await readHorizon(db);
   let { payload } = await client.status();
   // A fresh index needs no tombstone older than its first read.
   const cursor: SyncCursor = payload
     ? cursorSchema.parse(JSON.parse(payload))
     : { entries: null, tombstones: horizon };
-  const result: SearchSyncResult = { upserted: 0, deleted: 0, caughtUp: false };
+  const result: SearchSyncResult = {
+    upserted: 0,
+    deleted: 0,
+    caughtUp: false,
+    horizonLagMs: lagMs,
+  };
 
   const commit = async (write: (expected: string | null, next: string) => Promise<unknown>) => {
     const next = JSON.stringify(cursor);
@@ -216,16 +234,18 @@ export async function syncSearchIndex(
       SELECT entry_id FROM entry_tombstones
       WHERE deleted_at >= ${cursor.tombstones}::timestamptz
         AND deleted_at < ${horizon}::timestamptz`);
-    if (tombstones.length > 0) {
-      cursor.tombstones = horizon;
+    // The cursor moves past the tombstones with the last chunk.
+    for (let start = 0; start < tombstones.length; start += DELETE_CHUNK_IDS) {
+      const chunk = tombstones.slice(start, start + DELETE_CHUNK_IDS);
+      if (start + DELETE_CHUNK_IDS >= tombstones.length) cursor.tombstones = horizon;
       await commit((expected, next) =>
         client.delete(
-          tombstones.map((row) => row.entry_id),
+          chunk.map((row) => row.entry_id),
           expected,
           next
         )
       );
-      result.deleted = tombstones.length;
+      result.deleted += chunk.length;
     }
   } catch (error) {
     if (!(error instanceof SearchPayloadConflictError)) throw error;

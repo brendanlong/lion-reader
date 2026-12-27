@@ -775,7 +775,7 @@ ALTER TABLE ONLY public.entry_summaries ALTER COLUMN summary_text SET COMPRESSIO
 CREATE TABLE public.entry_tombstones (
     user_id uuid NOT NULL,
     entry_id uuid NOT NULL,
-    deleted_at timestamp with time zone DEFAULT now() NOT NULL
+    deleted_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 );
 
 CREATE SEQUENCE public.greader_id_seq
