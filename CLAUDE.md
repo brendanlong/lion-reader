@@ -108,7 +108,7 @@ Prefer SAX-style parsing unless the algorithm requires a DOM. Parse once and pas
 
 - Feeds (RSS/Atom/OPML): the native `@lion-reader/feed-parser` behind `src/server/feed/streaming/`; request paths use the `*Async` forms, background jobs the sync ones.
 - XML generation (OPML export): `fast-xml-parser`
-- HTML extraction: `createSaxParser` from `src/server/html/sax` (streaming htmlparser2 with a bounded nesting depth; lint blocks importing htmlparser2 anywhere else)
+- HTML extraction: `createSaxParser` from `src/server/html/sax` (streaming htmlparser2 with a bounded nesting depth; lint blocks importing htmlparser2 anywhere else in `src/`)
 - DOM required: `linkedom`. Article extraction is the native `@lion-reader/readability`.
 - A DOM that must number elements exactly as the browser does: `src/lib/narration/parse-html.ts` (parse5 first; it says why). Nothing else needs it.
 - PDF: the `native/pdf` helper (pdf_oxide), spawned per file by `src/server/file/pdf-to-markdown.ts`. Never parse PDFs in-process (SECURITY.md §12).
