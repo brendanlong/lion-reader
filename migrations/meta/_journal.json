@@ -1422,6 +1422,27 @@
       "when": 1794787204000,
       "tag": "0203_feeds_fetch_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1794873604000,
+      "tag": "0204_feeds_schedule_repair",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1794960004000,
+      "tag": "0205_delete_fetch_feed_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1795046404000,
+      "tag": "0206_drop_idx_jobs_feed_id",
+      "breakpoints": true
     }
   ]
 }
