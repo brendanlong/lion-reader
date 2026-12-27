@@ -493,3 +493,18 @@ export const storageConfig = {
    */
   publicUrlBase: process.env.STORAGE_PUBLIC_URL_BASE,
 };
+
+/**
+ * The search service (`native/search`). Search is off unless both are set.
+ * Read lazily so tests can set the env after import.
+ */
+export const searchServiceConfig = {
+  /** Its base URL, e.g. `http://lion-reader-search.internal:7700`. */
+  get url() {
+    return process.env.SEARCH_SERVICE_URL || undefined;
+  },
+  /** The bearer token the service requires (`SEARCH_SERVICE_TOKEN` on both apps). */
+  get token() {
+    return process.env.SEARCH_SERVICE_TOKEN || undefined;
+  },
+};

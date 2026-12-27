@@ -74,6 +74,10 @@ kill_timeout = 30
   ALLOWED_SIGNUP_PROVIDERS = "apple,google,discord,email"
   ALLOWED_PUBLIC_SIGNUP_PROVIDERS = "apple,google,discord,email"
 
+  # lionreader.com only. The search service (fly.search.toml), over the private
+  # network; used once SEARCH_SERVICE_TOKEN is set too.
+  SEARCH_SERVICE_URL = "http://lion-reader-search.internal:7700"
+
   # lionreader.com only. The hosted instance is not offered to EU users: require the not-in-the-EU
   # certification at signup and show the "not available in the EU" notice. Unset
   # (the default) on self-hosted instances, which take on no EU obligation.

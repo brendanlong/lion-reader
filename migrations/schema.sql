@@ -1334,6 +1334,8 @@ CREATE INDEX idx_entries_owner_feed_fetched ON public.entries USING btree (owner
 
 CREATE INDEX idx_entries_search_vector ON public.entries USING gin (search_vector);
 
+CREATE INDEX idx_entries_updated_at_id ON public.entries USING btree (updated_at, id);
+
 CREATE INDEX idx_entries_web_guid_canonical ON public.entries USING btree (regexp_replace(guid, '^https?://'::text, 'https://'::text)) WHERE (type = 'web'::public.feed_type);
 
 CREATE INDEX idx_entry_sightings_feed_last_seen ON public.entry_sightings USING btree (feed_id, last_seen_at);
@@ -1440,7 +1442,7 @@ CREATE INDEX idx_users_last_active_at ON public.users USING btree (last_active_a
 
 CREATE INDEX idx_websub_expiring ON public.websub_subscriptions USING btree (expires_at);
 
-CREATE UNIQUE INDEX jobs_singleton_type_unique ON public.jobs USING btree (type) WHERE (type = ANY (ARRAY['renew_websub'::text, 'monitor_feed_health'::text, 'cleanup'::text, 'reconcile_membership_counters'::text, 'backfill_getting_started'::text]));
+CREATE UNIQUE INDEX jobs_singleton_type_unique ON public.jobs USING btree (type) WHERE (type = ANY (ARRAY['renew_websub'::text, 'monitor_feed_health'::text, 'cleanup'::text, 'reconcile_membership_counters'::text, 'backfill_getting_started'::text, 'sync_search_index'::text]));
 
 CREATE UNIQUE INDEX uq_entries_owner_feed_guid_canonical ON public.entries USING btree (owner_feed_id, regexp_replace(guid, '^https?://'::text, 'https://'::text)) WHERE (type = 'web'::public.feed_type);
 
