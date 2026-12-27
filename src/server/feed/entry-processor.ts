@@ -9,7 +9,7 @@
 import { createHash } from "crypto";
 import { eq, and, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { db as dbType } from "../db";
-import { entries, userEntries, type Entry, type NewEntry } from "../db/schema";
+import { entries, entrySightings, userEntries, type Entry, type NewEntry } from "../db/schema";
 import { generateUuidv7 } from "../../lib/uuidv7";
 import { publishFeedEvent, publishUserEvent } from "../redis/pubsub";
 import type { NewEntryListDataSource } from "@/lib/events/schemas";
@@ -150,11 +150,11 @@ export function currentEntryIdsSql(
 ): SQL {
   const stamped = sql`last_seen_at >= ${feed.lastEntriesUpdatedAt}`;
   return sql`
-    SELECT id FROM entries
-    WHERE owner_feed_id = ${feedId}::uuid AND type = 'web' AND ${stamped}
+    SELECT entry_id FROM entry_sightings
+    WHERE feed_id = ${feedId}::uuid AND ${stamped}
     UNION ALL
-    SELECT id FROM entries
-    WHERE owner_feed_id = ${feedId}::uuid AND type = 'web' AND pushed_at > ${feed.lastFetchedAt}
+    SELECT entry_id FROM entry_sightings
+    WHERE feed_id = ${feedId}::uuid AND pushed_at > ${feed.lastFetchedAt}
       AND (${stamped}) IS NOT TRUE`;
 }
 
@@ -328,7 +328,6 @@ function entryContentColumns(parsedEntry: ParsedEntry, contentHash: string, feed
  * @param contentHash - Pre-computed content hash
  * @param fetchedAt - Timestamp when the entry was fetched
  * @param feedUrl - The URL of the feed (for feed-specific cleaning)
- * @param pushed - Whether a WebSub push delivered it (`ProcessEntriesOptions.pushed`)
  * @returns The created entry, or null if the feed already has an entry with this
  *   guid (a concurrent run of the same feed inserted it first)
  */
@@ -338,8 +337,7 @@ export async function createEntry(
   parsedEntry: ParsedEntry,
   contentHash: string,
   fetchedAt: Date,
-  feedUrl?: string,
-  pushed = false
+  feedUrl?: string
 ): Promise<Entry | null> {
   const guid = deriveGuid(parsedEntry);
   const publishedAt = clampPublishedAt(parsedEntry.pubDate, fetchedAt);
@@ -352,9 +350,6 @@ export async function createEntry(
     ...entryContentColumns(parsedEntry, contentHash, feedUrl),
     publishedAt,
     fetchedAt,
-    // Tracks visibility on subscription (see processEntries)
-    lastSeenAt: pushed ? null : fetchedAt,
-    pushedAt: pushed ? fetchedAt : null,
   };
 
   const [entry] = await db.insert(entries).values(newEntry).onConflictDoNothing().returning();
@@ -418,7 +413,7 @@ const existingEntryColumns = {
   id: entries.id,
   guid: entries.guid,
   contentHash: entries.contentHash,
-  lastSeenAt: entries.lastSeenAt,
+  lastSeenAt: entrySightings.lastSeenAt,
 };
 
 async function loadExistingEntry(
@@ -429,6 +424,7 @@ async function loadExistingEntry(
   const [existing] = await db
     .select(existingEntryColumns)
     .from(entries)
+    .leftJoin(entrySightings, eq(entrySightings.entryId, entries.id))
     .where(and(eq(entries.ownerFeedId, feedId), inArray(entries.guid, guidMatchCandidates(guid))))
     .limit(1);
   if (!existing) {
@@ -472,6 +468,7 @@ async function loadExistingEntries(
       ? await db
           .select(existingEntryColumns)
           .from(entries)
+          .leftJoin(entrySightings, eq(entrySightings.entryId, entries.id))
           .where(and(eq(entries.ownerFeedId, feedId), inArray(entries.guid, [...guidsToCheck])))
       : [];
 
@@ -532,8 +529,7 @@ async function processEntryWithCache(
   fetchedAt: Date,
   existingEntriesMap: Map<string, CachedEntryInfo>,
   feedUrl: string | undefined,
-  previousLastFetchedAt: Date | null | undefined,
-  pushed: boolean
+  previousLastFetchedAt: Date | null | undefined
 ): Promise<ProcessedEntry> {
   const guid = deriveGuid(parsedEntry);
   const guidKey = canonicalGuid(guid);
@@ -555,8 +551,7 @@ async function processEntryWithCache(
       parsedEntry,
       contentHash,
       fetchedAt,
-      feedUrl,
-      pushed
+      feedUrl
     );
 
     if (entry) {
@@ -565,7 +560,7 @@ async function processEntryWithCache(
         id: entry.id,
         guid,
         contentHash,
-        lastSeenAt: entry.lastSeenAt,
+        lastSeenAt: null,
       });
 
       return {
@@ -642,6 +637,7 @@ async function processEntryWithCache(
  */
 async function updateEntriesLastSeenAt(
   db: typeof dbType,
+  feedId: string,
   entryIds: string[],
   lastSeenAt: Date
 ): Promise<void> {
@@ -653,7 +649,13 @@ async function updateEntriesLastSeenAt(
   const BATCH_SIZE = 1000;
   for (let i = 0; i < entryIds.length; i += BATCH_SIZE) {
     const batch = entryIds.slice(i, i + BATCH_SIZE);
-    await db.update(entries).set({ lastSeenAt }).where(inArray(entries.id, batch));
+    await db
+      .insert(entrySightings)
+      .values(batch.map((entryId) => ({ entryId, feedId, lastSeenAt })))
+      .onConflictDoUpdate({
+        target: entrySightings.entryId,
+        set: { lastSeenAt: sql`excluded.last_seen_at` },
+      });
   }
 }
 
@@ -664,13 +666,20 @@ async function updateEntriesLastSeenAt(
  */
 async function updateEntriesPushedAt(
   db: typeof dbType,
+  feedId: string,
   entryIds: string[],
   pushedAt: Date
 ): Promise<void> {
   if (entryIds.length === 0) {
     return;
   }
-  await db.update(entries).set({ pushedAt }).where(inArray(entries.id, entryIds));
+  await db
+    .insert(entrySightings)
+    .values(entryIds.map((entryId) => ({ entryId, feedId, pushedAt })))
+    .onConflictDoUpdate({
+      target: entrySightings.entryId,
+      set: { pushedAt: sql`excluded.pushed_at` },
+    });
 }
 
 /**
@@ -900,8 +909,7 @@ export async function processEntries(
         fetchedAt,
         existingEntriesMap,
         feedUrl,
-        previousLastFetchedAt,
-        pushed
+        previousLastFetchedAt
       );
       results.push(result);
 
@@ -973,13 +981,9 @@ export async function processEntries(
   // Update lastSeenAt for all entries in this fetch
   // The timestamp used here should match feeds.lastEntriesUpdatedAt
   if (pushed) {
-    await updateEntriesPushedAt(
-      db,
-      results.filter((r) => !r.isNew).map((r) => r.id),
-      fetchedAt
-    );
+    await updateEntriesPushedAt(db, feedId, allEntryIds, fetchedAt);
   } else if (shouldUpdateVisibility) {
-    await updateEntriesLastSeenAt(db, allEntryIds, fetchedAt);
+    await updateEntriesLastSeenAt(db, feedId, allEntryIds, fetchedAt);
   }
 
   // Fan out user_entries for ALL entries in this fetch, not just the ones that
