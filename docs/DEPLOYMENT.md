@@ -161,6 +161,34 @@ buckets (lionreader.com's are Tigris, in `terraform/tigris.tf`):
 
 Set the `STORAGE_*` variables as `.env.example` describes.
 
+## Search Service
+
+Full-text search runs in its own Fly app, `lion-reader-search`
+([`native/search`](../native/search/README.md), configured by `fly.search.toml`):
+one machine with a volume holding the index, reachable only on the
+organization's private network. One-time setup:
+
+```bash
+flyctl apps create lion-reader-search
+
+# The shared secret every request but /health carries. Staged on the app,
+# which reads it once it talks to the service.
+TOKEN="$(openssl rand -hex 32)"
+flyctl secrets set -a lion-reader-search SEARCH_SERVICE_TOKEN="$TOKEN"
+flyctl secrets set -a lion-reader --stage SEARCH_SERVICE_TOKEN="$TOKEN"
+
+# One machine (--ha=false), and its volume, created on this first deploy.
+flyctl deploy --config fly.search.toml --ha=false
+
+# For the deploy workflow: add as FLY_SEARCH_API_TOKEN in the `production`
+# environment (FLY_API_TOKEN can only deploy lion-reader).
+flyctl tokens create deploy -a lion-reader-search
+```
+
+After that, the deploy workflow redeploys it when a merge changes what its
+image is built from. The index can always be rebuilt from Postgres, so the
+volume needs no backups.
+
 ---
 
 ## Configuring Secrets
@@ -428,11 +456,13 @@ These rules apply whatever the zone is hosted on:
 
 For the app, worker and Discord machines, price the sizes in `fly.toml`.
 
-| Resource        | Size                | Estimated Cost |
-| --------------- | ------------------- | -------------- |
-| Postgres        | shared-cpu-8x, 2GB  | ~$15.55/month  |
-| Postgres volume | 40GB                | ~$6/month      |
-| PG WAL backups  | Tigris (base + WAL) | ~$1/month      |
-| Redis (Upstash) | Pay-as-you-go       | ~$0-5/month    |
+| Resource        | Size                 | Estimated Cost |
+| --------------- | -------------------- | -------------- |
+| Postgres        | shared-cpu-8x, 2GB   | ~$15.55/month  |
+| Postgres volume | 40GB                 | ~$6/month      |
+| PG WAL backups  | Tigris (base + WAL)  | ~$1/month      |
+| Redis (Upstash) | Pay-as-you-go        | ~$0-5/month    |
+| Search service  | shared-cpu-1x, 512MB | ~$3/month      |
+| Search volume   | 3GB                  | ~$0.45/month   |
 
 Costs vary by usage. Check [fly.io/docs/about/pricing](https://fly.io/docs/about/pricing/) for current rates.

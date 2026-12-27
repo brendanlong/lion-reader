@@ -1,0 +1,18 @@
+[package]
+name = "lion-reader-search"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# The search service: its own process and Fly app (fly.search.toml), not part
+# of the app image, so native/build.mjs skips it. README.md says why it exists.
+
+[dependencies]
+tantivy = "0.27"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde"] }
+anyhow = "1"

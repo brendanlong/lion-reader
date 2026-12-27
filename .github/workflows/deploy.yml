@@ -81,3 +81,47 @@ jobs:
             --build-arg NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  # The search service (fly.search.toml) is its own app with one machine, so a
+  # deploy restarts it and search is briefly unavailable: deploy only when the
+  # merged change touched what its image is built from.
+  deploy-search:
+    name: Deploy search service
+    runs-on: ubuntu-latest
+    # FLY_SEARCH_API_TOKEN is a deploy token for the lion-reader-search app
+    # (`fly tokens create deploy -a lion-reader-search`); FLY_API_TOKEN is
+    # scoped to lion-reader. Same gate as the deploy job above.
+    environment: production
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The parent, to see what the merge changed.
+          fetch-depth: 2
+
+      - name: Check whether the search image changed
+        id: changed
+        # A manual run always deploys. Otherwise compare with the first parent:
+        # master moves by merge (or squash) commits, so that's the whole PR.
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
+             ! git diff --quiet HEAD^1 HEAD -- native/search native/Cargo.toml native/Cargo.lock \
+               rust-toolchain.toml Dockerfile fly.search.toml; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Fly.io CLI
+        if: steps.changed.outputs.deploy == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      - name: Deploy to Fly.io
+        if: steps.changed.outputs.deploy == 'true'
+        run: flyctl deploy --remote-only --config fly.search.toml
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_SEARCH_API_TOKEN }}

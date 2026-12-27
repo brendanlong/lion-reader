@@ -1,0 +1,45 @@
+# Fly.io configuration for the search service (native/search), its own app.
+# IMPORTANT: Before editing, read docs/references/fly-toml.md for valid options.
+# Setup and deploys: docs/DEPLOYMENT.md "Search Service".
+#
+# Private only: no [http_service] or [[services]], so Fly allocates no public
+# IP and the proxy never routes to it. The app and worker reach it over the
+# organization's private network at lion-reader-search.internal:7700.
+
+app = "lion-reader-search"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "search"
+
+[env]
+  SEARCH_INDEX_DIR = "/data/index"
+  # The IPv6 wildcard takes the private network's connections, and on Linux
+  # IPv4 too, which Fly's health check uses.
+  SEARCH_LISTEN = "[::]:7700"
+
+# The index, rebuilt from Postgres by the sync on an empty volume. One machine:
+# a second would only add uptime, at twice the cost.
+[mounts]
+  source = "search_index"
+  destination = "/data"
+  initial_size = "3gb"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
+
+[[restart]]
+  policy = "always"
+
+[checks]
+  [checks.health]
+    type = "http"
+    port = 7700
+    grace_period = "30s"
+    interval = "15s"
+    timeout = "5s"
+    method = "GET"
+    path = "/health"

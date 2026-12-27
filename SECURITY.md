@@ -213,6 +213,12 @@ fetches user-influenced URLs and must never be usable to reach internal services
   the user as well as the list id: Uncategorized's list id is the user's id, and a
   tag id from the request must never reach another user's rows (`listRowsOf`).
 - AI summaries are keyed `(user_id, content_hash)`.
+- **The search service (`native/search`) holds every user's entry text and never
+  decides visibility**: callers pass the owners a user's subscriptions cover (and
+  the ids of entries they see through no active owner) and re-check every hit
+  against `visible_entries`, so a stale or wrong document costs a result, never
+  shows one. It has no public address (`fly.search.toml`), and every route but
+  `/health` needs `SEARCH_SERVICE_TOKEN`.
 
 ## 8. Companion APIs (Wallabag, Google Reader, MCP, save extensions, Discord bot)
 
