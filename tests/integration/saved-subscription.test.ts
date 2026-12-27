@@ -64,9 +64,7 @@ async function cleanup(): Promise<void> {
 async function setup() {
   const userId = await createTestUser();
   const feedId = await createTestFeed({ title: "Source" });
-  const webId = await createTestSubscription(userId, feedId, {
-    updatedAt: new Date("2026-01-01T00:00:00Z"),
-  });
+  const webId = await createTestSubscription(userId, feedId);
   await createTestEntry(feedId, { userIds: [userId] });
   const subscriptionId = await createTestSavedSubscription(userId);
   await createTestEntry(userId, { type: "saved", userIds: [userId] });

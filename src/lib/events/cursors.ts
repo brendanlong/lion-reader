@@ -6,10 +6,9 @@
  * type, and are sent to the sync.events endpoint to catch up on missed changes.
  *
  * The entries cursor is a keyset: a `(timestamp, entryId)` pair rather than a
- * bare timestamp. `markAllEntriesRead` (and the subscribe-time insert) stamp one
- * identical timestamp onto every affected `user_entries` row, so a catch-up over
- * a large mark-all-read produces hundreds of rows sharing that exact timestamp.
- * A timestamp-only cursor advanced past that group with a strict `>` would drop
+ * bare timestamp. Rows can share a timestamp (rows written by older releases,
+ * or separate transactions stamped in the same microsecond), and a
+ * timestamp-only cursor advanced past a tied group with a strict `>` would drop
  * every remaining tied row permanently; carrying the entry id lets the sync page
  * *within* a tied-timestamp group (keyset pagination, same as `listEntries`).
  */
@@ -122,16 +121,11 @@ function entryEventAfterId(event: SyncEvent): string {
     case "entry_state_changed":
       return event.entryId;
     case "mark_all_read":
-      // Advancing to the largest marked id skips every row the mark-all-read
-      // stamped at this timestamp (no catch-up re-delivery) while keeping the
-      // cursor *inside* the tied-timestamp group — skipping the whole group
-      // would also drop an unrelated entry written in the same millisecond,
-      // whose UUIDv7 id sorts above every earlier-created marked entry (#1102).
-      // That ordering comes from the UUIDv7 millisecond timestamp prefix (our
-      // generator has no intra-ms counter — sub-timestamp bits are random), so
-      // a marked entry *created in the same millisecond* as the mark-all-read
-      // can still randomly out-sort the newcomer; that residual is covered by
-      // the entries.list invalidation the event also triggers.
+      // Each marked row has its own stamp, at or below the event's. The
+      // largest id keeps the cursor inside that timestamp, so an unrelated row
+      // tied with it and sorting above every marked id is still delivered
+      // (#1102); the entries.list invalidation the event triggers covers a tie
+      // that sorts below.
       return event.entryId;
     default:
       throw new Error(`${event.type} does not advance the entries cursor`);

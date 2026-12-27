@@ -4,10 +4,15 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { Temporal } from "temporal-polyfill";
 import { db } from "../../src/server/db";
 import { entries, feeds } from "../../src/server/db/schema";
-import { persistFullContentResult } from "../../src/server/services/full-content";
+import {
+  persistFullContentResult,
+  type FetchFullContentResult,
+} from "../../src/server/services/full-content";
+import { parseTimestamptz } from "../../src/server/db/temporal";
 import { createTestEntry, createTestFeed } from "./helpers";
 
 const created = new Date("2026-01-01T00:00:00Z");
@@ -19,16 +24,28 @@ async function cleanup(): Promise<void> {
   await db.delete(feeds);
 }
 
-async function updatedAt(entryId: string): Promise<Date> {
+async function updatedAt(entryId: string): Promise<Temporal.Instant> {
   const [row] = await db
-    .select({ updatedAt: entries.updatedAt })
+    .select({ updatedAt: sql`${entries.updatedAt}`.mapWith(parseTimestamptz) })
     .from(entries)
     .where(eq(entries.id, entryId));
   return row.updatedAt;
 }
 
+/** Whether `write` moved the entry's updated_at (the database stamps it). */
+async function bumps(entryId: string, write: () => Promise<unknown>): Promise<boolean> {
+  const before = await updatedAt(entryId);
+  await write();
+  const after = await updatedAt(entryId);
+  const order = Temporal.Instant.compare(after, before);
+  expect(order).toBeGreaterThanOrEqual(0);
+  return order > 0;
+}
+
 describe("persistFullContentResult updated_at (#1850)", () => {
   let entryId: string;
+  const persist = (result: FetchFullContentResult, at = new Date()) =>
+    persistFullContentResult(db, entryId, result, at);
 
   beforeEach(async () => {
     await cleanup();
@@ -38,60 +55,40 @@ describe("persistFullContentResult updated_at (#1850)", () => {
   afterAll(cleanup);
 
   it("bumps on the first successful fetch", async () => {
-    const at = new Date("2026-01-02T00:00:00Z");
-    await persistFullContentResult(db, entryId, success, at);
-    expect(await updatedAt(entryId)).toEqual(at);
+    expect(await bumps(entryId, () => persist(success))).toBe(true);
   });
 
   it("doesn't bump when a refetch returns the same content", async () => {
-    const first = new Date("2026-01-02T00:00:00Z");
-    await persistFullContentResult(db, entryId, success, first);
-    await persistFullContentResult(db, entryId, success, new Date("2026-01-03T00:00:00Z"));
-    expect(await updatedAt(entryId)).toEqual(first);
+    await persist(success);
+    expect(await bumps(entryId, () => persist(success))).toBe(false);
   });
 
   it("bumps when a refetch returns different content", async () => {
-    await persistFullContentResult(db, entryId, success, new Date("2026-01-02T00:00:00Z"));
-    const at = new Date("2026-01-03T00:00:00Z");
-    await persistFullContentResult(
-      db,
-      entryId,
-      { success: true, contentCleaned: "<p>Revised</p>" },
-      at
-    );
-    expect(await updatedAt(entryId)).toEqual(at);
+    await persist(success);
+    expect(
+      await bumps(entryId, () => persist({ success: true, contentCleaned: "<p>Revised</p>" }))
+    ).toBe(true);
   });
 
   it("doesn't bump when a never-fetched entry's fetch fails, and records the error", async () => {
     const at = new Date("2026-01-02T00:00:00Z");
-    await persistFullContentResult(db, entryId, failure, at);
+    expect(await bumps(entryId, () => persist(failure, at))).toBe(false);
     const [row] = await db.select().from(entries).where(eq(entries.id, entryId));
-    expect(row.updatedAt).toEqual(created);
     expect(row.fullContentError).toBe(failure.error);
     expect(row.fullContentFetchedAt).toEqual(at);
   });
 
   it("doesn't bump when a failed entry fails again", async () => {
-    await persistFullContentResult(db, entryId, success, new Date("2026-01-02T00:00:00Z"));
-    const failedAt = new Date("2026-01-03T00:00:00Z");
-    await persistFullContentResult(db, entryId, failure, failedAt);
-    await persistFullContentResult(
-      db,
-      entryId,
-      { success: false, error: "Request timed out" },
-      new Date("2026-01-04T00:00:00Z")
-    );
-    expect(await updatedAt(entryId)).toEqual(failedAt);
+    await persist(success);
+    await persist(failure);
+    expect(
+      await bumps(entryId, () => persist({ success: false, error: "Request timed out" }))
+    ).toBe(false);
   });
 
   it("bumps when a failure replaces shown content, and when a success clears the error", async () => {
-    await persistFullContentResult(db, entryId, success, new Date("2026-01-02T00:00:00Z"));
-    const failedAt = new Date("2026-01-03T00:00:00Z");
-    await persistFullContentResult(db, entryId, failure, failedAt);
-    expect(await updatedAt(entryId)).toEqual(failedAt);
-
-    const recoveredAt = new Date("2026-01-04T00:00:00Z");
-    await persistFullContentResult(db, entryId, success, recoveredAt);
-    expect(await updatedAt(entryId)).toEqual(recoveredAt);
+    await persist(success);
+    expect(await bumps(entryId, () => persist(failure))).toBe(true);
+    expect(await bumps(entryId, () => persist(success))).toBe(true);
   });
 });
