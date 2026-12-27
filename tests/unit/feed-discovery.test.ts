@@ -476,20 +476,19 @@ describe("discoverFeeds", () => {
       });
     });
 
-    it("discovers JSON Feed from link tag with application/json", () => {
+    it("ignores application/json links, like WordPress's REST API link", () => {
       const html = `
         <html>
           <head>
-            <link rel="alternate" type="application/json" href="/feed.json" title="JSON Feed">
+            <link rel="alternate" type="application/rss+xml" href="/feed/" title="Posts">
+            <link rel="alternate" type="application/json" href="/wp-json/wp/v2/pages/2">
           </head>
         </html>
       `;
 
       const feeds = discoverFeeds(html, "https://example.com");
 
-      expect(feeds).toHaveLength(1);
-      expect(feeds[0].url).toBe("https://example.com/feed.json");
-      expect(feeds[0].type).toBe("json");
+      expect(feeds.map((f) => f.url)).toEqual(["https://example.com/feed/"]);
     });
 
     it("discovers mixed RSS, Atom, and JSON feeds", () => {
