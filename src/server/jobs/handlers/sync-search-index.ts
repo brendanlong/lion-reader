@@ -5,31 +5,29 @@
  */
 
 import { db } from "../../db";
+import { DEFAULT_JOB_TIMEOUT_MS } from "../queue";
 import { getSearchServiceClient } from "../../search/client";
 import { syncSearchIndex } from "../../services/search-index-sync";
 import type { JobHandlerResult } from "./types";
 
 /**
- * Work per run, well inside the worker's handler timeout: 100 queries of 500
- * entries. An initial fill takes many runs.
+ * Each run starts batches for half the worker's handler timeout, leaving the
+ * rest for the last batch. An initial fill takes many runs.
  */
-const SYNC_OPTIONS = { batchRows: 500, maxBatches: 100 };
+const SYNC_OPTIONS = { batchRows: 500, budgetMs: DEFAULT_JOB_TIMEOUT_MS / 2 };
 
 /** Gap between runs while a backlog remains. */
 const BACKLOG_INTERVAL_MS = 5 * 1000;
 
-/** Gap once caught up: how stale search results may be, on top of the settle delay. */
+/** Gap once caught up (or while search is off): about how stale search results get. */
 const IDLE_INTERVAL_MS = 60 * 1000;
-
-/** Gap while search is off (no service configured); the config only changes on restart. */
-const DISABLED_INTERVAL_MS = 60 * 60 * 1000;
 
 export async function handleSyncSearchIndex(): Promise<JobHandlerResult> {
   const client = getSearchServiceClient();
   if (!client) {
     return {
       success: true,
-      nextRunAt: new Date(Date.now() + DISABLED_INTERVAL_MS),
+      nextRunAt: new Date(Date.now() + IDLE_INTERVAL_MS),
       metadata: { disabled: true },
     };
   }

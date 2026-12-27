@@ -26,6 +26,17 @@ const statusSchema = z.object({
 
 const writeSchema = z.object({ written: z.number(), micros: z.number() });
 
+/**
+ * A write's `expectedPayload` wasn't the index's payload: the index was
+ * replaced, or another writer moved it, since the caller read it.
+ */
+export class SearchPayloadConflictError extends Error {
+  constructor() {
+    super("search index payload changed since it was read");
+    this.name = "SearchPayloadConflictError";
+  }
+}
+
 export class SearchServiceClient {
   constructor(
     private readonly baseUrl: string,
@@ -42,6 +53,7 @@ export class SearchServiceClient {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (response.status === 409) throw new SearchPayloadConflictError();
     if (!response.ok) {
       throw new Error(`search service ${path}: ${response.status} ${await response.text()}`);
     }
@@ -53,14 +65,21 @@ export class SearchServiceClient {
     return this.call("/status", statusSchema);
   }
 
-  /** Indexes `entries`, replacing earlier versions, and commits `payload` with them. */
-  upsert(entries: SearchIndexEntry[], payload: string) {
-    return this.call("/upsert", writeSchema, { entries, payload });
+  /**
+   * Indexes `entries`, replacing earlier versions, and commits `payload` with
+   * them, if the index's payload is still `expectedPayload`.
+   */
+  upsert(entries: SearchIndexEntry[], expectedPayload: string | null, payload: string) {
+    return this.call("/upsert", writeSchema, {
+      entries,
+      expected_payload: expectedPayload,
+      payload,
+    });
   }
 
-  /** Removes `ids` and commits `payload` with the deletion. */
-  delete(ids: string[], payload: string) {
-    return this.call("/delete", writeSchema, { ids, payload });
+  /** Removes `ids` and commits `payload`, if the payload is still `expectedPayload`. */
+  delete(ids: string[], expectedPayload: string | null, payload: string) {
+    return this.call("/delete", writeSchema, { ids, expected_payload: expectedPayload, payload });
   }
 }
 

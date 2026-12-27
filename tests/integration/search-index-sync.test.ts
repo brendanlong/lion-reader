@@ -10,9 +10,15 @@ import { eq } from "drizzle-orm";
 import { db } from "../../src/server/db";
 import { entries } from "../../src/server/db/schema";
 import { SearchServiceClient, type SearchIndexEntry } from "../../src/server/search/client";
-import { syncSearchIndex } from "../../src/server/services/search-index-sync";
-import { deleteSavedArticle } from "../../src/server/services/saved";
 import {
+  MAX_BATCH_TEXT_BYTES,
+  MAX_TEXT_CHARS,
+  syncSearchIndex,
+} from "../../src/server/services/search-index-sync";
+import { deleteSavedArticle } from "../../src/server/services/saved";
+import { generateUuidv7 } from "../../src/lib/uuidv7";
+import {
+  holdTransaction,
   createTestEmailSubscription,
   createTestEntry,
   createTestFeed,
@@ -28,12 +34,18 @@ interface FakeService {
   upserted: string[];
   client: SearchServiceClient;
   server: Server;
+  /** Replaces the stored payload, as another writer would. */
+  setPayload: (value: string | null) => void;
+  /** Called before each write is applied. */
+  beforeWrite?: () => void;
 }
 
 async function startFakeService(): Promise<FakeService> {
   const docs = new Map<string, SearchIndexEntry>();
   const upserted: string[] = [];
   let payload: string | null = null;
+  // eslint-disable-next-line prefer-const -- assigned once the server exists
+  let service: FakeService;
   const server = createServer((req, res) => {
     if (req.headers.authorization !== `Bearer ${TOKEN}`) {
       res.writeHead(401).end();
@@ -50,8 +62,14 @@ async function startFakeService(): Promise<FakeService> {
       const request = JSON.parse(body) as {
         entries?: SearchIndexEntry[];
         ids?: string[];
-        payload?: string;
+        expected_payload: string | null;
+        payload: string;
       };
+      service.beforeWrite?.();
+      if (request.expected_payload !== payload) {
+        res.writeHead(409).end();
+        return;
+      }
       if (req.url === "/upsert") {
         for (const entry of request.entries ?? []) {
           docs.set(entry.id, entry);
@@ -60,29 +78,27 @@ async function startFakeService(): Promise<FakeService> {
       } else if (req.url === "/delete") {
         for (const id of request.ids ?? []) docs.delete(id);
       }
-      payload = request.payload ?? payload;
+      payload = request.payload;
       json({ written: 0, micros: 0 });
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return {
+  service = {
     docs,
     upserted,
     server,
     client: new SearchServiceClient(`http://127.0.0.1:${port}`, TOKEN),
+    setPayload: (value) => (payload = value),
   };
+  return service;
 }
 
-/** Runs the sync to completion, every change counted as settled. */
-async function syncAll(service: FakeService, batchRows = 1000): Promise<void> {
-  for (;;) {
-    const result = await syncSearchIndex(db, service.client, {
-      batchRows,
-      maxBatches: 1,
-      settleMs: 0,
-    });
-    if (result.caughtUp) return;
+/** One batch per run, until a run reports it caught up. Returns how many runs it took. */
+async function syncAll(service: FakeService, batchRows = 1000): Promise<number> {
+  for (let runs = 1; ; runs++) {
+    const result = await syncSearchIndex(db, service.client, { batchRows, budgetMs: 0 });
+    if (result.caughtUp) return runs;
   }
 }
 
@@ -129,13 +145,64 @@ describe("syncSearchIndex", () => {
     expect(service.docs.get(saved)).toMatchObject({ owner_kind: "user", owner_id: userId });
   });
 
-  it("waits for changes to settle before sending them", async () => {
+  it("doesn't pass an entry whose transaction is still open", async () => {
     const feedId = await createTestFeed();
-    const entryId = await createTestEntry(feedId);
+    await syncAll(service);
+    // Stamped first, committed last.
+    let early = "";
+    const open = await holdTransaction(async (tx) => {
+      early = generateUuidv7();
+      await tx.insert(entries).values({
+        id: early,
+        ownerFeedId: feedId,
+        type: "web",
+        guid: `guid-${early}`,
+        contentHash: "hash",
+        fetchedAt: new Date(),
+        lastSeenAt: new Date(),
+      });
+    });
+    const late = await createTestEntry(feedId);
 
-    await syncSearchIndex(db, service.client, { batchRows: 1000, maxBatches: 1000 });
+    await syncAll(service);
+    expect(service.docs.has(late)).toBe(false);
 
-    expect(service.docs.has(entryId)).toBe(false);
+    await open.commit();
+    await syncAll(service);
+    expect(service.docs.has(early)).toBe(true);
+    expect(service.docs.has(late)).toBe(true);
+  });
+
+  it("stops without moving the cursor when another writer moved it", async () => {
+    const feedId = await createTestFeed();
+    await createTestEntry(feedId);
+    service.beforeWrite = () => {
+      service.setPayload("another writer's");
+      service.beforeWrite = undefined;
+    };
+
+    const result = await syncSearchIndex(db, service.client, { batchRows: 1000, budgetMs: 0 });
+
+    expect(result).toMatchObject({ upserted: 0, caughtUp: false });
+    const { payload } = await service.client.status();
+    expect(payload).toBe("another writer's");
+  });
+
+  it("splits a batch of long entries to stay in its byte budget", async () => {
+    await syncAll(service);
+    const feedId = await createTestFeed();
+    // ASCII, so one byte per character. A query takes the row that crosses
+    // its budget, so this is one more than it may read.
+    const count = Math.floor(MAX_BATCH_TEXT_BYTES / MAX_TEXT_CHARS) + 2;
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      ids.push(await createTestEntry(feedId, { contentOriginal: "x".repeat(MAX_TEXT_CHARS) }));
+    }
+
+    const runs = await syncAll(service);
+
+    expect(runs).toBeGreaterThan(1);
+    expect(ids.every((id) => service.docs.has(id))).toBe(true);
   });
 
   it("resumes from the stored cursor, re-sending only changed entries", async () => {
