@@ -19,7 +19,9 @@ It never decides visibility: SECURITY.md §7.
   query, not as a clause after it: `src/search.rs` says why.
 - **The sync cursor lives in the commit payload**, so it commits atomically
   with the documents it covers, and an index rebuilt on an empty volume starts
-  from scratch.
+  from scratch. A write commits only if the payload is still the one its
+  writer read, so a sync run that overlaps another, or outlives the index it
+  started on, can't move the cursor past entries it never sent.
 
 ## Running locally
 

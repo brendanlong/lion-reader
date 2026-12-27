@@ -38,8 +38,7 @@ struct AppState {
     reader: IndexReader,
     writer: Mutex<IndexWriter<TantivyDocument>>,
     /// The client's sync cursor, committed with the documents it covers so a
-    /// crash can't leave the index ahead of or behind it. Tantivy keeps only
-    /// the last commit's payload, so every commit re-sends it.
+    /// crash can't leave the index ahead of or behind it.
     payload: Mutex<Option<String>>,
     token: String,
 }
@@ -57,9 +56,28 @@ impl IntoResponse for AppError {
 
 impl<E: Into<anyhow::Error>> From<E> for AppError {
     fn from(err: E) -> Self {
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, err.into())
+        let err = err.into();
+        let status = if err.is::<PayloadConflict>() {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        AppError(status, err)
     }
 }
+
+/// A write's `expected_payload` isn't the index's current payload: the index
+/// was replaced, or another writer moved the cursor, since the caller read it.
+#[derive(Debug)]
+struct PayloadConflict;
+
+impl std::fmt::Display for PayloadConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("expected_payload is not the current payload")
+    }
+}
+
+impl std::error::Error for PayloadConflict {}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -161,17 +179,27 @@ async fn status(State(state): State<Shared>) -> Result<Json<StatusResponse>, App
     }))
 }
 
+/// A write's payload change: it commits only if the index's payload is still
+/// `expected_payload` (null for an index never written), so a writer whose
+/// cursor describes an older index state can't overwrite a newer one.
+#[derive(serde::Deserialize)]
+struct PayloadUpdate {
+    expected_payload: Option<String>,
+    payload: String,
+}
+
 #[derive(serde::Deserialize)]
 struct UpsertRequest {
     entries: Vec<EntryDoc>,
-    /// Committed with these entries; omitted keeps the current one.
-    payload: Option<String>,
+    #[serde(flatten)]
+    payload: PayloadUpdate,
 }
 
 #[derive(serde::Deserialize)]
 struct DeleteRequest {
     ids: Vec<Uuid>,
-    payload: Option<String>,
+    #[serde(flatten)]
+    payload: PayloadUpdate,
 }
 
 #[derive(serde::Serialize)]
@@ -225,12 +253,12 @@ async fn delete(
     Ok(Json(response))
 }
 
-/// Stages `write` and commits it with `payload` (or the current payload when
-/// that's `None`). A failed write, or a panic in an earlier one, has its
+/// Stages `write` and commits it with the new payload, or fails with
+/// [`PayloadConflict`]. A failed write, or a panic in an earlier one, has its
 /// staged operations rolled back, so a later commit carries only its own.
 fn write_and_commit(
     state: &AppState,
-    payload: Option<String>,
+    update: PayloadUpdate,
     write: impl FnOnce(&mut IndexWriter<TantivyDocument>, &Fields) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let mut writer = match state.writer.lock() {
@@ -242,16 +270,16 @@ fn write_and_commit(
             writer
         }
     };
+    // The writer lock orders writes, so the payload lock is held only to read
+    // or swap the value, never across the commit.
+    if *state.payload.lock().expect("payload lock") != update.expected_payload {
+        return Err(PayloadConflict.into());
+    }
     let result = write(&mut writer, &state.fields).and_then(|()| {
-        // The writer lock orders commits, so the payload lock is held only to
-        // read and swap the value, never across the commit.
-        let payload = payload.or_else(|| state.payload.lock().expect("payload lock").clone());
         let mut prepared = writer.prepare_commit()?;
-        if let Some(payload) = &payload {
-            prepared.set_payload(payload);
-        }
+        prepared.set_payload(&update.payload);
         prepared.commit()?;
-        *state.payload.lock().expect("payload lock") = payload;
+        *state.payload.lock().expect("payload lock") = Some(update.payload);
         state.reader.reload()?;
         Ok(())
     });
