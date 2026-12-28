@@ -117,9 +117,6 @@ async function seed() {
         summary: `This is sample content for entry ${i + 1} from ${feed.title}...`,
         publishedAt: new Date(Date.now() - i * 24 * 60 * 60 * 1000), // Each day older
         fetchedAt: new Date(Date.now() - i * 24 * 60 * 60 * 1000),
-        // Every seeded feed is a web feed, and web entries require last_seen_at
-        // (entries_last_seen_only_fetched).
-        lastSeenAt: new Date(Date.now() - i * 24 * 60 * 60 * 1000),
         contentHash: hashContent(content),
       };
     });

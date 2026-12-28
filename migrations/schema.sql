@@ -225,6 +225,21 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.entries_copy_sightings() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  INSERT INTO entry_sightings AS s (entry_id, feed_id, last_seen_at, pushed_at)
+  VALUES (NEW.id, NEW.owner_feed_id, NEW.last_seen_at, NEW.pushed_at)
+  ON CONFLICT (entry_id) DO UPDATE SET
+    last_seen_at = CASE WHEN TG_OP = 'INSERT' OR OLD.last_seen_at IS DISTINCT FROM NEW.last_seen_at
+                        THEN NEW.last_seen_at ELSE s.last_seen_at END,
+    pushed_at = CASE WHEN TG_OP = 'INSERT' OR OLD.pushed_at IS DISTINCT FROM NEW.pushed_at
+                     THEN NEW.pushed_at ELSE s.pushed_at END;
+  RETURN NULL;
+END;
+$$;
+
 CREATE FUNCTION public.reached_tag_lists(p_user uuid[], p_entry uuid[]) RETURNS TABLE(list_id uuid, user_id uuid, entry_id uuid)
     LANGUAGE sql STABLE
     AS $$
@@ -754,6 +769,13 @@ CREATE SEQUENCE public.entries_greader_item_id_seq
 
 ALTER SEQUENCE public.entries_greader_item_id_seq OWNED BY public.entries.greader_item_id;
 
+CREATE TABLE public.entry_sightings (
+    entry_id uuid NOT NULL,
+    feed_id uuid NOT NULL,
+    last_seen_at timestamp with time zone,
+    pushed_at timestamp with time zone
+);
+
 CREATE TABLE public.entry_summaries (
     id uuid NOT NULL,
     content_hash text NOT NULL,
@@ -1181,6 +1203,9 @@ ALTER TABLE ONLY public.email_tokens
 ALTER TABLE ONLY public.entries
     ADD CONSTRAINT entries_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.entry_sightings
+    ADD CONSTRAINT entry_sightings_pkey PRIMARY KEY (entry_id);
+
 ALTER TABLE ONLY public.entry_summaries
     ADD CONSTRAINT entry_summaries_pkey PRIMARY KEY (id);
 
@@ -1334,6 +1359,10 @@ CREATE INDEX idx_entries_search_vector ON public.entries USING gin (search_vecto
 
 CREATE INDEX idx_entries_web_guid_canonical ON public.entries USING btree (regexp_replace(guid, '^https?://'::text, 'https://'::text)) WHERE (type = 'web'::public.feed_type);
 
+CREATE INDEX idx_entry_sightings_feed_last_seen ON public.entry_sightings USING btree (feed_id, last_seen_at);
+
+CREATE INDEX idx_entry_sightings_feed_pushed ON public.entry_sightings USING btree (feed_id, pushed_at) WHERE (pushed_at IS NOT NULL);
+
 CREATE INDEX idx_entry_tombstones_deleted_at ON public.entry_tombstones USING btree (deleted_at);
 
 CREATE INDEX idx_entry_tombstones_user_deleted_at ON public.entry_tombstones USING btree (user_id, deleted_at);
@@ -1456,6 +1485,10 @@ CREATE STATISTICS public.entries_guid_canonical_stats ON regexp_replace(guid, '^
 
 CREATE TRIGGER entries_changed_at_trigger AFTER UPDATE OF updated_at ON public.entries FOR EACH ROW WHEN ((new.updated_at > old.updated_at)) EXECUTE FUNCTION public.entries_changed_at();
 
+CREATE TRIGGER entries_copy_sightings_insert_trigger AFTER INSERT ON public.entries FOR EACH ROW WHEN (((new.last_seen_at IS NOT NULL) OR (new.pushed_at IS NOT NULL))) EXECUTE FUNCTION public.entries_copy_sightings();
+
+CREATE TRIGGER entries_copy_sightings_update_trigger AFTER UPDATE OF last_seen_at, pushed_at ON public.entries FOR EACH ROW WHEN (((old.last_seen_at IS DISTINCT FROM new.last_seen_at) OR (old.pushed_at IS DISTINCT FROM new.pushed_at))) EXECUTE FUNCTION public.entries_copy_sightings();
+
 CREATE TRIGGER entries_stamp_change_times_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.entries FOR EACH ROW EXECUTE FUNCTION public.stamp_change_times();
 
 CREATE TRIGGER subscription_entries_copy_state_trigger AFTER INSERT ON public.subscription_entries REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.subscription_entries_copy_state();
@@ -1512,6 +1545,9 @@ ALTER TABLE ONLY public.entries
 
 ALTER TABLE ONLY public.entries
     ADD CONSTRAINT entries_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.entry_sightings
+    ADD CONSTRAINT entry_sightings_feed_id_fkey FOREIGN KEY (feed_id) REFERENCES public.feeds(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.entry_summaries
     ADD CONSTRAINT entry_summaries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;

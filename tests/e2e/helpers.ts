@@ -225,7 +225,6 @@ export async function createUnreadEntry(
       summary: `Summary for ${title}`,
       publishedAt: now,
       fetchedAt: now,
-      lastSeenAt: now, // required for web entries (entries_last_seen_only_fetched)
       contentHash: crypto.createHash("sha256").update(content).digest("hex"),
     })
     .returning();

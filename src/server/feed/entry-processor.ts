@@ -9,7 +9,7 @@
 import { createHash } from "crypto";
 import { eq, and, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { db as dbType } from "../db";
-import { entries, userEntries, type Entry, type NewEntry } from "../db/schema";
+import { entries, entrySightings, userEntries, type Entry, type NewEntry } from "../db/schema";
 import { generateUuidv7 } from "../../lib/uuidv7";
 import { publishFeedEvent, publishUserEvent } from "../redis/pubsub";
 import type { NewEntryListDataSource } from "@/lib/events/schemas";
@@ -133,9 +133,9 @@ export interface ProcessEntriesOptions {
  * `pushed_at` and a poll's `last_fetched_at` both come from the database clock
  * (`databaseNow`), so the comparison holds across machines.
  *
- * One range scan per arm (`idx_entries_owner_feed_last_seen`,
- * `idx_entries_owner_feed_pushed`): written as an `OR`, the planner scans every
- * entry the feed ever had.
+ * One range scan per arm (`idx_entry_sightings_feed_last_seen`,
+ * `idx_entry_sightings_feed_pushed`): written as an `OR`, the planner scans
+ * every entry the feed ever had.
  *
  * @param feedId - The feed
  * @param feed - Its `last_entries_updated_at` and `last_fetched_at`, as values
@@ -150,11 +150,11 @@ export function currentEntryIdsSql(
 ): SQL {
   const stamped = sql`last_seen_at >= ${feed.lastEntriesUpdatedAt}`;
   return sql`
-    SELECT id FROM entries
-    WHERE owner_feed_id = ${feedId}::uuid AND type = 'web' AND ${stamped}
+    SELECT entry_id FROM entry_sightings
+    WHERE feed_id = ${feedId}::uuid AND ${stamped}
     UNION ALL
-    SELECT id FROM entries
-    WHERE owner_feed_id = ${feedId}::uuid AND type = 'web' AND pushed_at > ${feed.lastFetchedAt}
+    SELECT entry_id FROM entry_sightings
+    WHERE feed_id = ${feedId}::uuid AND pushed_at > ${feed.lastFetchedAt}
       AND (${stamped}) IS NOT TRUE`;
 }
 
@@ -328,7 +328,6 @@ function entryContentColumns(parsedEntry: ParsedEntry, contentHash: string, feed
  * @param contentHash - Pre-computed content hash
  * @param fetchedAt - Timestamp when the entry was fetched
  * @param feedUrl - The URL of the feed (for feed-specific cleaning)
- * @param pushed - Whether a WebSub push delivered it (`ProcessEntriesOptions.pushed`)
  * @returns The created entry, or null if the feed already has an entry with this
  *   guid (a concurrent run of the same feed inserted it first)
  */
@@ -338,8 +337,7 @@ export async function createEntry(
   parsedEntry: ParsedEntry,
   contentHash: string,
   fetchedAt: Date,
-  feedUrl?: string,
-  pushed = false
+  feedUrl?: string
 ): Promise<Entry | null> {
   const guid = deriveGuid(parsedEntry);
   const publishedAt = clampPublishedAt(parsedEntry.pubDate, fetchedAt);
@@ -352,9 +350,6 @@ export async function createEntry(
     ...entryContentColumns(parsedEntry, contentHash, feedUrl),
     publishedAt,
     fetchedAt,
-    // Tracks visibility on subscription (see processEntries)
-    lastSeenAt: pushed ? null : fetchedAt,
-    pushedAt: pushed ? fetchedAt : null,
   };
 
   const [entry] = await db.insert(entries).values(newEntry).onConflictDoNothing().returning();
@@ -418,7 +413,7 @@ const existingEntryColumns = {
   id: entries.id,
   guid: entries.guid,
   contentHash: entries.contentHash,
-  lastSeenAt: entries.lastSeenAt,
+  lastSeenAt: entrySightings.lastSeenAt,
 };
 
 async function loadExistingEntry(
@@ -429,6 +424,7 @@ async function loadExistingEntry(
   const [existing] = await db
     .select(existingEntryColumns)
     .from(entries)
+    .leftJoin(entrySightings, eq(entrySightings.entryId, entries.id))
     .where(and(eq(entries.ownerFeedId, feedId), inArray(entries.guid, guidMatchCandidates(guid))))
     .limit(1);
   if (!existing) {
@@ -472,6 +468,7 @@ async function loadExistingEntries(
       ? await db
           .select(existingEntryColumns)
           .from(entries)
+          .leftJoin(entrySightings, eq(entrySightings.entryId, entries.id))
           .where(and(eq(entries.ownerFeedId, feedId), inArray(entries.guid, [...guidsToCheck])))
       : [];
 
@@ -532,8 +529,7 @@ async function processEntryWithCache(
   fetchedAt: Date,
   existingEntriesMap: Map<string, CachedEntryInfo>,
   feedUrl: string | undefined,
-  previousLastFetchedAt: Date | null | undefined,
-  pushed: boolean
+  previousLastFetchedAt: Date | null | undefined
 ): Promise<ProcessedEntry> {
   const guid = deriveGuid(parsedEntry);
   const guidKey = canonicalGuid(guid);
@@ -549,15 +545,7 @@ async function processEntryWithCache(
     // Note: the new_entry event is NOT published here — processEntries
     // publishes it after createUserEntriesForFeed so the SSE endpoint's
     // per-user count computation sees the entry in visible_entries.
-    const entry = await createEntry(
-      db,
-      feedId,
-      parsedEntry,
-      contentHash,
-      fetchedAt,
-      feedUrl,
-      pushed
-    );
+    const entry = await createEntry(db, feedId, parsedEntry, contentHash, fetchedAt, feedUrl);
 
     if (entry) {
       // Add to cache so duplicate GUIDs in same feed don't create duplicates
@@ -565,7 +553,7 @@ async function processEntryWithCache(
         id: entry.id,
         guid,
         contentHash,
-        lastSeenAt: entry.lastSeenAt,
+        lastSeenAt: null,
       });
 
       return {
@@ -625,52 +613,33 @@ async function processEntryWithCache(
 }
 
 /**
- * Stamps `last_seen_at` on the entries a poll saw, marking them the feed's
- * current entries for the subscribe populate. Only polls call this. Polls of a
- * feed rarely overlap, and when they do they only over-stamp until the next poll.
- *
- * Deliberately does NOT touch `updated_at`: that column is the "content changed"
- * signal (set only by createEntry/updateEntryContent) and drives every
- * subscriber's delta sync via visible_entries.updated_at (sync.events + the
- * Wallabag `since` query). Bumping it here — on every still-present entry of any
- * feed that gained a single item — would re-ship `entry_updated` payloads for
- * entries whose content never changed and rewrite every wide row on the largest
- * table (MVCC/WAL/index churn). `last_seen_at` alone is what visibility needs.
- *
- * @param entryIds - Array of entry IDs seen in this fetch
- * @param lastSeenAt - The poll's timestamp, which becomes `last_entries_updated_at`
+ * Stamps the entries a fetch saw in `entry_sightings`, marking them the feed's
+ * current entries for the subscribe populate (`currentEntryIdsSql`): a poll
+ * stamps `last_seen_at` (its timestamp becomes `last_entries_updated_at`), a
+ * WebSub push `pushed_at`. Polls of a feed rarely overlap, and when they do they
+ * only over-stamp until the next poll. Rows are upserted in id order, so a push
+ * and a poll of the same feed lock them in the same order.
  */
-async function updateEntriesLastSeenAt(
+async function stampEntrySightings(
   db: typeof dbType,
+  feedId: string,
   entryIds: string[],
-  lastSeenAt: Date
+  column: "lastSeenAt" | "pushedAt",
+  at: Date
 ): Promise<void> {
-  if (entryIds.length === 0) {
-    return;
-  }
-
-  // Batch update in chunks to avoid hitting query limits
+  const sorted = [...new Set(entryIds)].sort();
+  // Batch in chunks to avoid hitting query parameter limits
   const BATCH_SIZE = 1000;
-  for (let i = 0; i < entryIds.length; i += BATCH_SIZE) {
-    const batch = entryIds.slice(i, i + BATCH_SIZE);
-    await db.update(entries).set({ lastSeenAt }).where(inArray(entries.id, batch));
+  for (let i = 0; i < sorted.length; i += BATCH_SIZE) {
+    const batch = sorted.slice(i, i + BATCH_SIZE);
+    await db
+      .insert(entrySightings)
+      .values(batch.map((entryId) => ({ entryId, feedId, [column]: at })))
+      .onConflictDoUpdate({
+        target: entrySightings.entryId,
+        set: { [column]: at },
+      });
   }
-}
-
-/**
- * Stamps `pushed_at` on the existing entries a WebSub push announced, keeping
- * them current until the next poll (`currentEntryIdsSql`). Like
- * `updateEntriesLastSeenAt`, it leaves `updated_at` alone.
- */
-async function updateEntriesPushedAt(
-  db: typeof dbType,
-  entryIds: string[],
-  pushedAt: Date
-): Promise<void> {
-  if (entryIds.length === 0) {
-    return;
-  }
-  await db.update(entries).set({ pushedAt }).where(inArray(entries.id, entryIds));
 }
 
 /**
@@ -900,8 +869,7 @@ export async function processEntries(
         fetchedAt,
         existingEntriesMap,
         feedUrl,
-        previousLastFetchedAt,
-        pushed
+        previousLastFetchedAt
       );
       results.push(result);
 
@@ -973,13 +941,9 @@ export async function processEntries(
   // Update lastSeenAt for all entries in this fetch
   // The timestamp used here should match feeds.lastEntriesUpdatedAt
   if (pushed) {
-    await updateEntriesPushedAt(
-      db,
-      results.filter((r) => !r.isNew).map((r) => r.id),
-      fetchedAt
-    );
+    await stampEntrySightings(db, feedId, allEntryIds, "pushedAt", fetchedAt);
   } else if (shouldUpdateVisibility) {
-    await updateEntriesLastSeenAt(db, allEntryIds, fetchedAt);
+    await stampEntrySightings(db, feedId, allEntryIds, "lastSeenAt", fetchedAt);
   }
 
   // Fan out user_entries for ALL entries in this fetch, not just the ones that

@@ -468,10 +468,10 @@ export const feeds = pgTable("feeds", {
   etag: text("etag"),
   lastModifiedHeader: text("last_modified_header"),
   bodyHash: text("body_hash"), // SHA-256 hash of raw feed body for change detection
-  // Database clock (`databaseNow`): compared with entries.pushed_at.
+  // Database clock (`databaseNow`): compared with entry_sightings.pushed_at.
   lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true }),
   // The last poll that changed the feed's current entries (new, updated,
-  // removed, or seen again). entries.last_seen_at matches it for entries
+  // removed, or seen again). entry_sightings.last_seen_at matches it for entries
   // currently in the feed.
   lastEntriesUpdatedAt: timestamp("last_entries_updated_at", { withTimezone: true }),
   // Informational copy of the schedule for display surfaces (feed stats,
@@ -564,14 +564,6 @@ export const entries = pgTable(
     // Timestamps
     publishedAt: timestamp("published_at", { withTimezone: true }), // from feed (may be null/inaccurate)
     fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(), // when we first saw it
-    // The last poll that saw this entry in the feed (web only). NULL for
-    // email/saved, and for a web entry a WebSub push inserted that no poll has
-    // seen yet. Decides whether the entry is current for a new subscriber
-    // (`currentEntryIdsSql`, "Entry Visibility" in src/server/CLAUDE.md).
-    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
-    // The last WebSub push that announced this entry (web only, database
-    // clock). Keeps it current until the next poll (`currentEntryIdsSql`).
-    pushedAt: timestamp("pushed_at", { withTimezone: true }),
 
     // Version tracking
     contentHash: text("content_hash").notNull(), // for detecting updates
@@ -619,6 +611,27 @@ export const entries = pgTable(
     unique("uq_entries_owner_feed_guid").on(table.ownerFeedId, table.guid),
   ]
 );
+
+/**
+ * Per-poll bookkeeping for web entries, kept off the wide `entries` rows so a
+ * poll's stamp doesn't rewrite them (#2504). Decides whether an entry is
+ * current for a new subscriber (`currentEntryIdsSql`, "Entry Visibility" in
+ * src/server/CLAUDE.md).
+ */
+export const entrySightings = pgTable("entry_sightings", {
+  // No FK to entries: a web entry is only deleted with its feed, and the feed
+  // FK makes that one set-based cascade instead of one per entry.
+  entryId: uuid("entry_id").primaryKey(),
+  feedId: uuid("feed_id")
+    .notNull()
+    .references(() => feeds.id, { onDelete: "cascade" }),
+  // The last poll that saw this entry in the feed. NULL for an entry a WebSub
+  // push announced that no poll has seen yet.
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  // The last WebSub push that announced this entry (database clock). Keeps it
+  // current until the next poll.
+  pushedAt: timestamp("pushed_at", { withTimezone: true }),
+});
 
 // ============================================================================
 // TAGS

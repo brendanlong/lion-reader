@@ -6,10 +6,17 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import Redis from "ioredis";
 import { db } from "../../src/server/db";
-import { entries, feeds, subscriptions, userEntries, users } from "../../src/server/db/schema";
+import {
+  entries,
+  entrySightings,
+  feeds,
+  subscriptions,
+  userEntries,
+  users,
+} from "../../src/server/db/schema";
 import {
   getFeedEventsChannel,
   getUserEventsChannel,
@@ -35,8 +42,13 @@ import { collectMessages, subscribeAndDrain, waitForMessages } from "../utils/pu
 
 async function findEntryByGuid(feedId: string, guid: string) {
   const [entry] = await db
-    .select()
+    .select({
+      ...getTableColumns(entries),
+      lastSeenAt: entrySightings.lastSeenAt,
+      pushedAt: entrySightings.pushedAt,
+    })
     .from(entries)
+    .leftJoin(entrySightings, eq(entrySightings.entryId, entries.id))
     .where(and(eq(entries.ownerFeedId, feedId), eq(entries.guid, guid)))
     .limit(1);
 
@@ -1419,6 +1431,42 @@ describe("Entry Processor", () => {
       // The previously-orphaned entry is now visible, alongside the new one.
       expect(ids).toContain(orphan.id);
       expect(ids).toHaveLength(2);
+    });
+
+    it("stamps and fans out an entry a crashed fetch inserted but never stamped, on an unchanged poll", async () => {
+      // createEntry doesn't stamp entry_sightings; the fetch does after
+      // processing every item. An entry left without a sighting must not
+      // count as already current, or an unchanged feed never fans it out.
+      const feed = await createTestFeed();
+      const userId = await createTestUser({ emailPrefix: "unstamped" });
+      await createTestSubscription(userId, feed.id);
+
+      const parsed: ParsedEntry = { guid: "unstamped-1", title: "T", content: "C" };
+      const orphan = (await createEntry(
+        db,
+        feed.id,
+        parsed,
+        generateContentHash(parsed),
+        new Date()
+      ))!;
+
+      const fetchedAt = new Date();
+      const result = await processEntries(
+        db,
+        feed.id,
+        { title: "Test Feed", items: [parsed] },
+        { fetchedAt, previousLastEntriesUpdatedAt: new Date(fetchedAt.getTime() - 60_000) }
+      );
+      expect(result.newCount).toBe(0);
+
+      expect((await findEntryByGuid(feed.id, "unstamped-1"))?.lastSeenAt?.toISOString()).toBe(
+        fetchedAt.toISOString()
+      );
+      const rows = await db
+        .select({ entryId: userEntries.entryId })
+        .from(userEntries)
+        .where(eq(userEntries.userId, userId));
+      expect(rows.map((r) => r.entryId)).toEqual([orphan.id]);
     });
   });
 });

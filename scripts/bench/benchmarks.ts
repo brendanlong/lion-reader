@@ -603,7 +603,8 @@ async function fetchStatements(db: ClientBase, fresh: number, kept: number): Pro
     db,
     `SELECT ${FEED_ITEM_COLUMNS} FROM entries
 WHERE owner_feed_id = ${q(feed.id)}
-  AND last_seen_at >= (SELECT last_entries_updated_at FROM feeds WHERE id = ${q(feed.id)})
+  AND id IN (SELECT entry_id FROM entry_sightings WHERE feed_id = ${q(feed.id)}
+    AND last_seen_at >= (SELECT last_entries_updated_at FROM feeds WHERE id = ${q(feed.id)}))
 ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC LIMIT ${kept}`
   );
   const items = [

@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../../src/server/db";
 import {
   entries,
+  entrySightings,
   feeds,
   jobs,
   subscriptions,
@@ -271,9 +272,12 @@ describe("ingestWebsubNotification", () => {
     expect(after.lastEntriesUpdatedAt?.toISOString()).toBe(lastPoll.toISOString());
     expect(after.bodyHash).toBe("hash-of-the-last-poll");
 
-    const [entry] = await db.select().from(entries).where(eq(entries.ownerFeedId, feed.id));
-    expect(entry.lastSeenAt).toBeNull();
-    expect(entry.pushedAt!.getTime()).toBeGreaterThan(lastPoll.getTime());
+    const [sighting] = await db
+      .select()
+      .from(entrySightings)
+      .where(eq(entrySightings.feedId, feed.id));
+    expect(sighting.lastSeenAt).toBeNull();
+    expect(sighting.pushedAt!.getTime()).toBeGreaterThan(lastPoll.getTime());
     expect(await getUserEntry(userId)).toBeDefined();
   });
 

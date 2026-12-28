@@ -516,7 +516,7 @@ END $$;
 INSERT INTO entries (
   id, owner_feed_id, owner_subscription_id, owner_user_id, type, guid, url, title, author,
   content_original, content_cleaned, summary,
-  published_at, fetched_at, created_at, updated_at, last_seen_at, content_hash,
+  published_at, fetched_at, created_at, updated_at, content_hash,
   site_name, image_url, spam_score, is_spam, list_unsubscribe_mailto
 )
 SELECT e.id, CASE WHEN e.kind = 'web' THEN e.feed_id END,
@@ -531,7 +531,7 @@ SELECT e.id, CASE WHEN e.kind = 'web' THEN e.feed_id END,
          || '<footer><a href="https://example.com/share">Share</a></footer></article>',
        c.html,
        left(c.first, 280),
-       e.published_at, e.fetched_at, e.fetched_at, e.fetched_at, e.last_seen_at,
+       e.published_at, e.fetched_at, e.fetched_at, e.fetched_at,
        md5(e.id::text),
        CASE WHEN e.kind = 'saved' THEN 'site-' || floor(200 * pg_temp.h(e.id::text || ':s'))::int || '.example.org' END,
        CASE WHEN e.kind = 'saved' AND pg_temp.h(e.id::text || ':i') < 0.5
@@ -555,6 +555,9 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT def FROM bench_entry_index LOOP EXECUTE r.def; END LOOP;
 END $$;
+INSERT INTO entry_sightings (entry_id, feed_id, last_seen_at)
+SELECT id, feed_id, last_seen_at FROM bench_entry WHERE kind = 'web'
+ORDER BY feed_id, id;
 COMMIT;
 `;
 

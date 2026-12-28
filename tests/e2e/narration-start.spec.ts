@@ -46,7 +46,6 @@ async function openLongArticle(page: Page, baseURL: string) {
     contentOriginal: CONTENT,
     publishedAt: now,
     fetchedAt: now,
-    lastSeenAt: now,
     contentHash: crypto.createHash("sha256").update(CONTENT).digest("hex"),
   });
   await giveEntry(db, user.id, entryId, sql`${feed.subscriptionId}::uuid`);

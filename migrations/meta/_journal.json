@@ -1415,6 +1415,27 @@
       "when": 1794700804000,
       "tag": "0202_entries_database_clock_stamps",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1794700904000,
+      "tag": "0203_entry_sightings",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1794701004000,
+      "tag": "0204_entry_sightings_copy",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1794701104000,
+      "tag": "0205_entry_sightings_backfill",
+      "breakpoints": true
     }
   ]
 }

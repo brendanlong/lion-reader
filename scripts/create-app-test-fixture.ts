@@ -53,7 +53,6 @@ async function main(): Promise<void> {
       contentHash: `fixture-${id}`,
       fetchedAt,
       publishedAt: fetchedAt,
-      lastSeenAt: fetchedAt,
     });
     await insertUserEntriesWithMemberships(
       db,

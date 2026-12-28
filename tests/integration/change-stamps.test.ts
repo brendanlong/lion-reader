@@ -113,7 +113,6 @@ describe("database-clock change stamps (#2215)", () => {
         guid: "stamped",
         contentHash: "hash",
         fetchedAt: epoch,
-        lastSeenAt: epoch,
         createdAt: epoch,
         updatedAt: epoch,
       })
