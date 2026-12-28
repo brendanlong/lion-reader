@@ -24,6 +24,10 @@ import { isEncryptionConfigured } from "@/lib/encryption";
 import { USER_KEY_PROVIDERS, type UserKeyProvider } from "@/lib/ai/providers";
 import { deleteUser } from "@/server/services/users";
 import { isSummarizationAvailable } from "@/server/services/summarization";
+import {
+  MAX_SUMMARIZATION_MAX_WORDS,
+  MAX_SUMMARIZATION_PROMPT_LENGTH,
+} from "@/lib/summarization/constants";
 import { listSpeechModels } from "@/server/services/speech";
 import { getPlanUsage } from "@/server/services/plans";
 import { getUserAiPlanAccess } from "@/server/services/user-api-keys";
@@ -435,8 +439,14 @@ export const usersRouter = createTRPCRouter({
           .optional(),
         summarizationModel: z.string().optional(),
         // Summarization settings: null clears (reverts to default)
-        summarizationMaxWords: z.number().int().min(1).max(10000).nullable().optional(),
-        summarizationPrompt: z.string().max(10000).nullable().optional(),
+        summarizationMaxWords: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_SUMMARIZATION_MAX_WORDS)
+          .nullable()
+          .optional(),
+        summarizationPrompt: z.string().max(MAX_SUMMARIZATION_PROMPT_LENGTH).nullable().optional(),
       })
     )
     .output(preferencesOutputSchema)

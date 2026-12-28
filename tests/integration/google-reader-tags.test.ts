@@ -55,14 +55,10 @@ function formPost(path: string, token: string, form: Record<string, string>): Re
   });
 }
 
-const SUBSCRIPTION_UPDATED_AT = new Date("2024-01-01T00:00:00Z");
-
 async function createSubscriptionStream(
   userId: string
 ): Promise<{ subscriptionId: string; stream: string }> {
-  const subscriptionId = await createTestSubscription(userId, await createTestFeed(), {
-    updatedAt: SUBSCRIPTION_UPDATED_AT,
-  });
+  const subscriptionId = await createTestSubscription(userId, await createTestFeed());
   const [{ streamId }] = await db
     .select({ streamId: subscriptions.greaderStreamId })
     .from(subscriptions)
@@ -100,6 +96,7 @@ describe("Google Reader subscription/edit", () => {
     await db.insert(subscriptionTags).values({ subscriptionId, tagId: techId });
     const channel = getUserEventsChannel(userId);
     await subscriber.subscribe(channel);
+    const before = await subscriptionUpdatedAt(subscriptionId);
     const updated = waitForMessage(subscriber, channel);
 
     const res = await editSubscription(
@@ -113,7 +110,9 @@ describe("Google Reader subscription/edit", () => {
       ...event.row,
       tags: event.row.tags.map((t: { name: string }) => ({ name: t.name })),
     }).toMatchObject(expected);
-    expect(await subscriptionUpdatedAt(subscriptionId)).not.toEqual(SUBSCRIPTION_UPDATED_AT);
+    expect((await subscriptionUpdatedAt(subscriptionId)).getTime()).toBeGreaterThan(
+      before.getTime()
+    );
   });
 
   // #1160: re-asserting what the subscription already has is not a change.
@@ -124,6 +123,7 @@ describe("Google Reader subscription/edit", () => {
     await db.insert(subscriptionTags).values({ subscriptionId, tagId: newsId });
     const channel = getUserEventsChannel(userId);
     await subscriber.subscribe(channel);
+    const before = await subscriptionUpdatedAt(subscriptionId);
 
     await expectNoMessage(subscriber, channel, async () => {
       const res = await editSubscription(
@@ -132,7 +132,7 @@ describe("Google Reader subscription/edit", () => {
       expect(res.status).toBe(200);
     });
 
-    expect(await subscriptionUpdatedAt(subscriptionId)).toEqual(SUBSCRIPTION_UPDATED_AT);
+    expect(await subscriptionUpdatedAt(subscriptionId)).toEqual(before);
   });
 });
 

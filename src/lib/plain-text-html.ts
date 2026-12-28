@@ -28,21 +28,25 @@ export function escapeHtml(text: string): string {
 }
 
 /**
- * Wraps bare http(s) URLs in already-HTML-escaped text with <a> tags. Escaped
- * text contains no raw `<`/`"`, so a match is safe to place in an href
- * attribute as-is (entities like `&amp;` decode back to the original URL).
+ * Escapes plain text and wraps bare http(s) URLs in <a> tags. URLs are found
+ * in the raw text, so a URL ends at `<`, `>` or `"` (as in the plain-text
+ * link convention `<https://example.com>`), not inside one of their escapes.
  */
-function linkifyEscapedText(escapedText: string): string {
-  return escapedText.replace(/https?:\/\/[^\s]+/g, (match) => {
+function linkifyAndEscape(text: string): string {
+  let html = "";
+  let last = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"]+/g)) {
     // Trailing sentence punctuation is almost never part of the URL; a
     // trailing `)` only is when the URL itself contains `(`.
-    let url = match.replace(/[.,!?]+$/, "");
+    let url = match[0].replace(/[.,!?]+$/, "");
     if (url.endsWith(")") && !url.includes("(")) {
       url = url.slice(0, -1);
     }
-    const trailer = match.slice(url.length);
-    return `<a href="${url}">${url}</a>${trailer}`;
-  });
+    const escapedUrl = escapeHtml(url);
+    html += `${escapeHtml(text.slice(last, match.index))}<a href="${escapedUrl}">${escapedUrl}</a>`;
+    last = match.index + url.length;
+  }
+  return html + escapeHtml(text.slice(last));
 }
 
 /**
@@ -51,13 +55,14 @@ function linkifyEscapedText(escapedText: string): string {
  * URLs.
  *
  * Shared by every source whose upstream hands us prose as plain text rather
- * than HTML — YouTube video descriptions, LinkedIn post bodies, Threads posts —
- * so all of them render identically. Returns "" for blank input.
+ * than HTML, so all of them render identically. Accepts CRLF line endings
+ * (MIME text bodies use them). Returns "" for blank input.
  */
 export function plainTextToHtml(text: string): string {
   return text
+    .replace(/\r\n?/g, "\n")
     .split(/\n{2,}/)
-    .map((block) => linkifyEscapedText(escapeHtml(block.trim())).replace(/\n/g, "<br>"))
+    .map((block) => linkifyAndEscape(block.trim()).replace(/\n/g, "<br>"))
     .filter((block) => block.length > 0)
     .map((block) => `<p>${block}</p>`)
     .join("");

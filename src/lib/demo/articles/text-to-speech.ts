@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "text-to-speech",
   subscriptionId: "reading-experience",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/15",
+  url: `${LION_READER_REPO_URL}/pull/15`,
   title: "Listen to Any Article",
   author: null,
   summary:

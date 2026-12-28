@@ -11,6 +11,13 @@ import { metricsEnabled, registry } from "./metrics";
 import { collectAllMetrics } from "./collect";
 import { logger } from "@/lib/logger";
 
+/**
+ * Each process's metrics port, which also serves its `/health`. fly.toml's
+ * `[[metrics]]` scrape these and its `[checks]` probe the worker's and the
+ * Discord bot's: change them together.
+ */
+export const METRICS_PORTS = { app: 9091, worker: 9092, discordBot: 9093 } as const;
+
 let server: Server | null = null;
 
 /**

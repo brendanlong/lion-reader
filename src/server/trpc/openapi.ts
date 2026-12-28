@@ -9,6 +9,7 @@ import { z } from "zod";
 import { generateOpenApiDocument } from "trpc-to-openapi";
 import { speechRequestSchema } from "@/server/services/speech";
 import { appRouter } from "./root";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 /** The JSON body of a route handler's error (`errorResponse` in each route). */
 const routeErrorSchema = z.object({
@@ -37,7 +38,7 @@ export const openApiDocument = generateOpenApiDocument(appRouter, {
   description: "REST API for Lion Reader - A modern feed reader",
   version: "1.0.0",
   baseUrl: "/api/v1",
-  docsUrl: "https://github.com/brendanlong/lion-reader",
+  docsUrl: LION_READER_REPO_URL,
   tags: ["auth", "users", "subscriptions", "entries", "feeds"],
   paths: {
     "/narration/speech": {

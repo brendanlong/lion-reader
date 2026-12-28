@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "google-reader-api",
   subscriptionId: "integrations",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/605",
+  url: `${LION_READER_REPO_URL}/pull/605`,
   title: "Use Your Favorite RSS App",
   author: null,
   summary:

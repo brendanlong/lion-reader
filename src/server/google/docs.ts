@@ -1035,8 +1035,7 @@ function convertFootnotes(ctx: ConversionContext): string {
  */
 async function fetchDocumentImages(
   content: TabContent,
-  docId: string,
-  accessToken: string
+  docId: string
 ): Promise<Map<string, string>> {
   const contentUris = new Map<string, string>();
   for (const [objectId, obj] of Object.entries(content.inlineObjects ?? {})) {
@@ -1058,7 +1057,7 @@ async function fetchDocumentImages(
   const fetchNext = async (): Promise<void> => {
     for (let next = queue.pop(); next && !failed.signal.aborted; next = queue.pop()) {
       const [objectId, uri] = next;
-      const image = await fetchImage(uri, accessToken, budget - total, failed.signal);
+      const image = await fetchImage(uri, budget - total, failed.signal);
       if (image === "too_large") throw tooLarge();
       if (!image) continue;
       total += image.data.length;
@@ -1081,17 +1080,19 @@ async function fetchDocumentImages(
   return dataUris;
 }
 
-/** An image's bytes, or null (logged) if it can't be fetched. */
+/**
+ * An image's bytes, or null (logged) if it can't be fetched. A `contentUri`
+ * carries the requester's access itself, so it's fetched without credentials:
+ * docs.google.com can answer 403 to one sent with a bearer token.
+ */
 async function fetchImage(
   url: string,
-  accessToken: string,
   maxBytes: number,
   signal: AbortSignal
 ): Promise<{ data: Buffer; contentType: string } | "too_large" | null> {
   try {
     const response = await fetchWithSsrfProtection(url, {
       method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.any([signal, AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS)]),
     });
     if (!response.ok) {
@@ -1128,13 +1129,11 @@ async function fetchImage(
  * - Multi-tab documents (select specific tab via tabId)
  *
  * @param doc - The parsed Google Docs document
- * @param accessToken - OAuth access token for fetching images
  * @param tabId - Tab ID to select (from URL ?tab=t.{tabId})
  * @param images - Fetch and inline the images; without, they're left out
  */
 async function convertDocsApiToHtml(
   doc: ParsedDoc,
-  accessToken: string,
   tabId: string | null,
   images: boolean
 ): Promise<string> {
@@ -1144,7 +1143,7 @@ async function convertDocsApiToHtml(
     return "<p>Empty document</p>";
   }
 
-  const imageUrls = images ? await fetchDocumentImages(content, doc.documentId, accessToken) : null;
+  const imageUrls = images ? await fetchDocumentImages(content, doc.documentId) : null;
 
   // Create conversion context
   const ctx: ConversionContext = {
@@ -1342,7 +1341,7 @@ async function fetchGoogleDocWithToken(
       } else {
         const doc = parsed.data;
 
-        const html = await convertDocsApiToHtml(doc, accessToken, tabId, images);
+        const html = await convertDocsApiToHtml(doc, tabId, images);
 
         return {
           docId: doc.documentId,

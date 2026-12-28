@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { AiProviderKeySettings, SummarizationSettings } from "@/components/settings/ApiKeySettings";
 import { procedureError } from "@/lib/trpc/handler-link";
+import { MAX_SUMMARIZATION_MAX_WORDS } from "@/lib/summarization/constants";
 import { renderWithTrpc, type ProcedureHandlers } from "../../../utils/component-test-helpers";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
@@ -65,16 +66,21 @@ describe("EditablePreferenceField (summarization max words)", () => {
     });
   });
 
-  it("shows a validation error at the input without saving", async () => {
-    const { callsFor } = renderWithTrpc(<SummarizationSettings />, { handlers: handlers() });
+  it.each([0, MAX_SUMMARIZATION_MAX_WORDS + 1])(
+    "shows a validation error for %i at the input without saving",
+    async (value) => {
+      const { callsFor } = renderWithTrpc(<SummarizationSettings />, { handlers: handlers() });
 
-    const input = await startEditingMaxWords();
-    fireEvent.change(input, { target: { value: "0" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      const input = await startEditingMaxWords();
+      fireEvent.change(input, { target: { value: String(value) } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(input).toHaveAccessibleDescription("Max words must be a positive number");
-    expect(callsFor("users.me.updatePreferences")).toHaveLength(0);
-  });
+      expect(input).toHaveAccessibleDescription(
+        `Max words must be between 1 and ${MAX_SUMMARIZATION_MAX_WORDS}`
+      );
+      expect(callsFor("users.me.updatePreferences")).toHaveLength(0);
+    }
+  );
 
   it("stays open with the draft when the save fails", async () => {
     const { callsFor } = renderWithTrpc(<SummarizationSettings />, {

@@ -1,4 +1,6 @@
 import type { MetadataRoute } from "next";
+import { SHARE_TARGET_ACTION, SHARE_TARGET_FIELDS } from "@/lib/share-target";
+import { UPLOAD_MEDIA_TYPES } from "@/lib/upload-file-types";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -42,26 +44,14 @@ export default function manifest(): MetadataRoute.Manifest {
     // The service worker intercepts the POST and redirects to /save, which handles
     // saving the article and auto-closes itself.
     share_target: {
-      action: "/api/share",
+      action: SHARE_TARGET_ACTION,
       method: "POST" as const,
       enctype: "multipart/form-data" as const,
       params: {
-        title: "title",
-        text: "text",
-        url: "url",
-        files: [
-          {
-            name: "file",
-            accept: [
-              "text/plain",
-              "text/markdown",
-              "text/html",
-              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-              "application/pdf",
-              "application/epub+zip",
-            ],
-          },
-        ],
+        title: SHARE_TARGET_FIELDS.title,
+        text: SHARE_TARGET_FIELDS.text,
+        url: SHARE_TARGET_FIELDS.url,
+        files: [{ name: SHARE_TARGET_FIELDS.file, accept: UPLOAD_MEDIA_TYPES }],
       },
     },
   };

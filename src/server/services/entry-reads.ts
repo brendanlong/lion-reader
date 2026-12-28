@@ -205,11 +205,9 @@ async function readEntry<T>(
 }
 
 /**
- * The stored content family of an entry, plus the fields the AI paths key their
- * caches on (`contentHash`/`fullContentHash`) and prompt with (`title`).
- * Deliberately one shape for both callers even though each reads a subset: the
- * point of the shared read is that they can't drift, and the row it saves is
- * noise next to the LLM call that follows.
+ * The stored content family of an entry, plus what summarization keys its
+ * cache on (`contentHash`/`fullContentHash`), prompts with (`title`) and needs
+ * to tell which content the entry view shows.
  */
 const entryRawContentSelectFields = {
   title: visibleEntries.title,
@@ -219,6 +217,9 @@ const entryRawContentSelectFields = {
   contentHash: visibleEntries.contentHash,
   fullContentCleaned: visibleEntries.fullContentCleaned,
   fullContentHash: visibleEntries.fullContentHash,
+  fullContentFetchedAt: visibleEntries.fullContentFetchedAt,
+  fullContentError: visibleEntries.fullContentError,
+  fetchFullContent: subscriptions.fetchFullContent,
 };
 
 export interface OwnedEntryRawContent {
@@ -228,6 +229,8 @@ export interface OwnedEntryRawContent {
   contentHash: string;
   fullContentCleaned: string | null;
   fullContentHash: string | null;
+  /** Whether the entry view shows the full content (`showsFullContent`). */
+  showsFullContent: boolean;
 }
 
 /**
@@ -252,6 +255,8 @@ export async function getOwnedEntryRawContent(
   const result = await db
     .select(entryRawContentSelectFields)
     .from(visibleEntries)
+    .leftJoinLateral(VISIBLE_MEMBERSHIPS, sql`true`)
+    .leftJoin(subscriptions, entryOriginOn(VISIBLE_MEMBERSHIPS, VISIBLE_ROW))
     .where(and(eq(visibleEntries.id, entryId), eq(visibleEntries.userId, userId)))
     .limit(1);
 
@@ -259,7 +264,16 @@ export async function getOwnedEntryRawContent(
     throw errors.entryNotFound();
   }
 
-  return result[0];
+  const { fullContentFetchedAt, fullContentError, fetchFullContent, ...row } = result[0];
+  return {
+    ...row,
+    showsFullContent: showsFullContent({
+      fullContentCleaned: row.fullContentCleaned,
+      fullContentFetchedAt,
+      fullContentError,
+      fetchFullContent,
+    }),
+  };
 }
 
 /**

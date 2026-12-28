@@ -13,6 +13,7 @@ import { createTRPCRouter, confirmedProtectedProcedure as protectedProcedure } f
 import { feeds, subscriptions, entries } from "@/server/db/schema";
 import { createCursorCodec, cursorUuid } from "@/server/services/cursor";
 import { isWebSubscription } from "@/server/services/subscriptions";
+import { entriesPerWeekSql } from "@/server/services/entries-per-week";
 
 // ============================================================================
 // Constants
@@ -119,6 +120,7 @@ export const feedStatsRouter = createTRPCRouter({
       // Using correlated scalar subqueries here caused Postgres to re-execute the
       // entries scan for every reference (up to 4x per feed row); the lateral
       // aggregates COUNT and MIN(fetched_at) once per feed instead (#830).
+      // idx_entries_owner_feed_fetched makes it an index-only scan (#2157).
       const entryStatsSq = ctx.db
         .select({
           totalCount: count().as("total_count"),
@@ -128,15 +130,10 @@ export const feedStatsRouter = createTRPCRouter({
         .where(eq(entries.ownerFeedId, feeds.id))
         .as("entry_stats");
 
-      // Entries per week: count / weeks since oldest entry
-      const entriesPerWeekExpr = sql<number | null>`
-        CASE
-          WHEN ${entryStatsSq.totalCount} = 0 THEN NULL
-          WHEN ${entryStatsSq.oldestFetchedAt} IS NULL THEN NULL
-          WHEN EXTRACT(EPOCH FROM (NOW() - ${entryStatsSq.oldestFetchedAt})) < 604800 THEN NULL
-          ELSE ${entryStatsSq.totalCount}::float / (EXTRACT(EPOCH FROM (NOW() - ${entryStatsSq.oldestFetchedAt})) / 604800.0)
-        END
-      `;
+      const entriesPerWeekExpr = entriesPerWeekSql(
+        entryStatsSq.totalCount,
+        entryStatsSq.oldestFetchedAt
+      );
 
       // Get all web feeds the user is subscribed to with their stats
       const feedStats = await ctx.db

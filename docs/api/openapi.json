@@ -4009,7 +4009,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 2048,
-                    "format": "uri"
+                    "description": "An http or https URL; one without a scheme means https"
                   }
                 },
                 "required": [
@@ -8686,7 +8686,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 2048,
-              "format": "uri"
+              "description": "An http or https URL; one without a scheme means https"
             },
             "required": true
           }
@@ -8872,7 +8872,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 2048,
-              "format": "uri"
+              "description": "An http or https URL; one without a scheme means https"
             },
             "required": true
           }
@@ -14739,7 +14739,9 @@
                               "timestamp",
                               "updatedAt",
                               "subscriptionIds",
-                              "tagLists"
+                              "tagLists",
+                              "score",
+                              "positions"
                             ],
                             "additionalProperties": false,
                             "title": "entry_state_changed"
@@ -14914,7 +14916,8 @@
                                   "customTitle",
                                   "subscribedAt",
                                   "unreadCount",
-                                  "tags"
+                                  "tags",
+                                  "fetchFullContent"
                                 ],
                                 "additionalProperties": false,
                                 "deprecated": true
@@ -15082,6 +15085,7 @@
                               "subscriptionId",
                               "timestamp",
                               "updatedAt",
+                              "row",
                               "subscription",
                               "feed"
                             ],
@@ -15369,8 +15373,8 @@
                                 ]
                               },
                               "fetchFullContent": {
-                                "deprecated": true,
-                                "type": "boolean"
+                                "type": "boolean",
+                                "deprecated": true
                               },
                               "timestamp": {
                                 "type": "string"
@@ -15382,8 +15386,10 @@
                             "required": [
                               "type",
                               "subscriptionId",
+                              "row",
                               "tags",
                               "customTitle",
+                              "fetchFullContent",
                               "timestamp",
                               "updatedAt"
                             ],
@@ -16088,7 +16094,7 @@
           "message": {
             "type": "string",
             "description": "The error message",
-            "example": "Invalid input data"
+            "example": "Bad request"
           },
           "code": {
             "type": "string",
@@ -16118,11 +16124,11 @@
           "code"
         ],
         "additionalProperties": false,
-        "title": "Invalid input data error (400)",
+        "title": "Bad request error (400)",
         "description": "The error information",
         "example": {
           "code": "BAD_REQUEST",
-          "message": "Invalid input data",
+          "message": "Bad request",
           "issues": []
         }
       },
@@ -16132,7 +16138,7 @@
           "message": {
             "type": "string",
             "description": "The error message",
-            "example": "Authorization not provided"
+            "example": "Unauthorized"
           },
           "code": {
             "type": "string",
@@ -16162,11 +16168,11 @@
           "code"
         ],
         "additionalProperties": false,
-        "title": "Authorization not provided error (401)",
+        "title": "Unauthorized error (401)",
         "description": "The error information",
         "example": {
           "code": "UNAUTHORIZED",
-          "message": "Authorization not provided",
+          "message": "Unauthorized",
           "issues": []
         }
       },
@@ -16176,7 +16182,7 @@
           "message": {
             "type": "string",
             "description": "The error message",
-            "example": "Insufficient access"
+            "example": "Forbidden"
           },
           "code": {
             "type": "string",
@@ -16206,11 +16212,11 @@
           "code"
         ],
         "additionalProperties": false,
-        "title": "Insufficient access error (403)",
+        "title": "Forbidden error (403)",
         "description": "The error information",
         "example": {
           "code": "FORBIDDEN",
-          "message": "Insufficient access",
+          "message": "Forbidden",
           "issues": []
         }
       },

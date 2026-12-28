@@ -72,9 +72,11 @@ export interface BenchResult extends Measurement {
   /** Rows returned (reads) or written by the statements themselves (writes), median. */
   rows: number;
   /**
-   * Writes only: each iteration on a fresh connection, first call, so
-   * PL/pgSQL statements in triggers still use custom plans (and caches are
-   * cold).
+   * Each iteration on a fresh connection. Writes: first call, so PL/pgSQL
+   * statements in triggers still use custom plans (and catalog caches are
+   * cold). Reads: after evicting the app's relations from shared buffers, so
+   * `buffers.read` is the pages an uncached run fetches (`run.ts`
+   * `evictAppRelations`).
    */
   cold?: Measurement;
   /** Every index scanned (`idx:name`) and table sequentially scanned (`seq:table`) in any iteration. */

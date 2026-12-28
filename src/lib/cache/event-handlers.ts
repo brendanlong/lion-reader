@@ -18,7 +18,6 @@ import {
   handleMarkAllRead,
   applyTagChange,
   applyTagDeleted,
-  applyUnreadCounts,
   toEntryRow,
 } from "./operations";
 import { patchServerEntryMetadata } from "@/lib/local-db/entries";
@@ -32,16 +31,6 @@ export type { SyncEvent } from "@/lib/events/schemas";
 
 function toSubscriptionRow(subscription: SyncSubscription): StampedSubscriptionRow {
   return { ...subscription, subscribedAt: new Date(subscription.subscribedAt) };
-}
-
-/**
- * Loads a subscription whose event came without its row (from a previous
- * release, during a deploy) into the store.
- */
-function fetchSubscription(utils: TRPCClientUtils, id: string): void {
-  utils.subscriptions.get.fetch({ id }, { staleTime: 0 }).catch(() => {
-    // Gone already, or offline: the next list refresh settles it.
-  });
 }
 
 // ============================================================================
@@ -94,12 +83,6 @@ export function handleSyncEvent(
 
     case "entry_state_changed": {
       const state = { read: event.read, starred: event.starred };
-      // A server a release behind sends neither: keep what's stored.
-      const stored = getLocalDb(queryClient).entries.getSynced(event.entryId);
-      const ranks = {
-        score: event.score !== undefined ? event.score : (stored?.score ?? null),
-        positions: event.positions ?? stored?.positions ?? {},
-      };
       applyEntryStateChanges(utils, queryClient, {
         entries: [
           {
@@ -107,13 +90,13 @@ export function handleSyncEvent(
             ...state,
             subscriptionIds: event.subscriptionIds,
             tagLists: event.tagLists,
-            ...(event.positions && { positions: event.positions }),
-            ...(event.score !== undefined && { score: event.score }),
+            positions: event.positions,
+            score: event.score,
             updatedAt: new Date(event.updatedAt),
             // Sent with an unread flip; star/unstar of an unread entry falls
             // back to the stored row.
             ...(event.entry && {
-              listItem: toEntryRow({ ...event, ...ranks }, event.entry, state),
+              listItem: toEntryRow(event, event.entry, state),
             }),
           },
         ],
@@ -129,20 +112,11 @@ export function handleSyncEvent(
       break;
 
     case "subscription_created":
-      if (event.row) {
-        handleSubscriptionCreated(utils, queryClient, toSubscriptionRow(event.row), event.counts);
-      } else {
-        fetchSubscription(utils, event.subscriptionId);
-        if (event.counts) applyUnreadCounts(utils, queryClient, event.counts);
-      }
+      handleSubscriptionCreated(utils, queryClient, toSubscriptionRow(event.row), event.counts);
       break;
 
     case "subscription_updated":
-      if (event.row) {
-        applySubscriptionUpdate(utils, queryClient, toSubscriptionRow(event.row));
-      } else {
-        fetchSubscription(utils, event.subscriptionId);
-      }
+      applySubscriptionUpdate(utils, queryClient, toSubscriptionRow(event.row));
       break;
 
     case "subscription_deleted":

@@ -28,6 +28,8 @@ import {
 import type { EntryType } from "@/lib/entry-types";
 import { entryListItemSchema } from "./entries";
 import { withTagLists } from "./entry-tag-lists";
+import { Temporal } from "temporal-polyfill";
+import { parseTimestamptz } from "@/server/db/temporal";
 
 // ============================================================================
 // Types
@@ -426,18 +428,22 @@ export async function markAllEntriesRead(
 
   // Lock the matching rows in id order first (#2231). The CTE re-checks the
   // conditions on any row it had to wait for, so the UPDATE only joins it.
-  const updatedAt = new Date();
-  const result = await db.execute<{ entry_id: string }>(sql`
+  const result = await db.execute<{ entry_id: string; changed_at: string }>(sql`
     WITH ${lockedUserEntriesCte(params.userId, and(...conditions)!)}
     UPDATE user_entries AS ue
-    SET read = true, read_changed_at = ${changedAt}, updated_at = ${updatedAt}
+    SET read = true, read_changed_at = ${changedAt}, updated_at = clock_timestamp()
     FROM locked
     WHERE ue.user_id = ${params.userId}::uuid AND ue.entry_id = locked.entry_id
-    RETURNING ue.entry_id
+    RETURNING ue.entry_id, ue.changed_at::text AS changed_at
   `);
 
   const entryIds = result.rows.map((r) => r.entry_id);
   if (entryIds.length === 0) return { entryIds };
+  // The database stamps each row; the newest is where the client's entries
+  // cursor goes.
+  const updatedAt = result.rows
+    .map((r) => parseTimestamptz(r.changed_at))
+    .reduce((max, at) => (Temporal.Instant.compare(at, max) > 0 ? at : max));
   // Absolute counts for every list the marked entries reached, so clients
   // set them rather than refetching and guessing which lists went to zero.
   const counts = await getBulkEntryRelatedCounts(
@@ -460,8 +466,8 @@ export async function markAllEntriesRead(
   //
   // The largest marked entry id rides along so the client's entries keyset
   // cursor lands exactly past the marked rows rather than past the whole
-  // tied-timestamp group: an unrelated entry written in the same millisecond
-  // as `updatedAt` has a UUIDv7 id above every earlier-created marked entry
+  // tied-timestamp group: an unrelated entry stamped at `updatedAt` has a
+  // UUIDv7 id above every earlier-created marked entry
   // (the ordering comes from the UUIDv7 ms-timestamp prefix; marked entries
   // exist before the mark-all-read), so a catch-up sync can still deliver it
   // if its live event was missed (#1102). UUIDs are lowercase, so string

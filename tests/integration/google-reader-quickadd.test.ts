@@ -33,7 +33,7 @@ beforeAll(async () => {
     } else if (req.url === "/not-a-feed.xml") {
       res.writeHead(200, { "content-type": "application/xml" });
       res.end('<?xml version="1.0"?><catalog><book/></catalog>');
-    } else if (req.url?.startsWith("/feed")) {
+    } else if (req.url?.startsWith("/feed-")) {
       res.writeHead(200, { "content-type": "application/rss+xml" });
       res.end(RSS);
     } else {

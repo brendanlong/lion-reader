@@ -12,7 +12,8 @@ data "healthchecksio_channel" "email" {
 }
 
 locals {
-  # timeout: how long a check may go unpinged before it is late.
+  # timeout: how long a check may go unpinged before it is late: the interval
+  #          its pinger uses (named in each check), so change them together.
   # grace:   how much longer before it goes down and notifies.
   # `slug` is left undeclared, so renaming a check does not move it. Deliberate:
   # ping URLs use the uuid, and a stable slug keeps slug-based URLs working.
@@ -20,25 +21,25 @@ locals {
     worker = {
       name    = "Lion Reader Worker Liveness"
       env_var = "WORKER_HEARTBEAT_URL"
-      timeout = 60
+      timeout = 60 # WORKER_HEARTBEAT_INTERVAL_MS, scripts/worker.ts
       grace   = 900
     }
     feed_health = {
       name    = "Lion Reader Feed Fetch Health"
       env_var = "FEED_HEALTH_HEARTBEAT_URL"
-      timeout = 900
+      timeout = 900 # MONITOR_FEED_HEALTH_INTERVAL_MS, src/server/jobs/queue.ts
       grace   = 1200
     }
     discord_bot = {
       name    = "Lion Reader Discord Bot Liveness"
       env_var = "DISCORD_BOT_HEARTBEAT_URL"
-      timeout = 300
+      timeout = 300 # DISCORD_BOT_HEARTBEAT_INTERVAL_MS, scripts/discord-bot.ts
       grace   = 1800
     }
     backup_health = {
       name    = "Lion Reader Postgres Base Backups"
       env_var = null
-      timeout = 3600
+      timeout = 3600 # the hourly cron in backup-health.tf
       grace   = 7200
     }
   }

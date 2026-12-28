@@ -9,4 +9,4 @@
 - `CREATE OR REPLACE FUNCTION` resets every setting the new definition doesn't repeat: copy the function's `SET` lines from `schema.sql`.
 - PL/pgSQL caches a static statement's plan per connection, sized for its first call: a trigger function `EXECUTE`s statements over transition tables, and one taking array arguments sets `plan_cache_mode = force_custom_plan`, or a plan for one row runs for minutes on thousands.
 - Test with `pnpm test:integration`.
-- Read @schema.sql and keep it current with `pnpm db:schema`.
+- `schema.sql` is the whole current schema. It is large, so search it for the tables and functions you're touching instead of reading it all. After adding a migration, regenerate it with `pnpm db:migrate && pnpm db:schema`; CI fails if it is stale.

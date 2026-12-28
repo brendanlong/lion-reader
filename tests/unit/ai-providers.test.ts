@@ -604,9 +604,10 @@ describe("generateChatCompletion", () => {
 
       it("fails over only to hosts the user's plan allows on the server's keys", async () => {
         cerebrasFailure = 503;
+        // Unlimited: no quota to charge, which would need Redis.
         const plan = {
           userId: "u",
-          limits: PLAN_LIMITS.paid,
+          limits: PLAN_LIMITS.unlimited,
           serverKeyModels: ["cerebras:some-model"],
         };
         await expect(
@@ -700,17 +701,18 @@ describe("plans on the server's keys (#2225)", () => {
   it("routes to OpenRouter's cheapest host for a plan that asks, its fastest otherwise", async () => {
     clearEnv();
     process.env.OPENROUTER_API_KEY = "sk-or-server";
+    // Unlimited: no quota to charge, which would need Redis.
     const cheapest = {
       plan: {
         userId: "u",
-        limits: { ...PLAN_LIMITS.paid, serverKeyRouting: "cheapest" as const },
+        limits: { ...PLAN_LIMITS.unlimited, serverKeyRouting: "cheapest" as const },
         serverKeyModels: null,
       },
     };
     const fastest = {
       plan: {
         userId: "u",
-        limits: { ...PLAN_LIMITS.paid, serverKeyRouting: "fastest" as const },
+        limits: { ...PLAN_LIMITS.unlimited, serverKeyRouting: "fastest" as const },
         serverKeyModels: null,
       },
     };

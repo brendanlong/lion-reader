@@ -2,6 +2,7 @@
  * Unit tests for feed discovery from HTML pages.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
   discoverFeeds,
@@ -63,6 +64,23 @@ describe("discoverFeeds", () => {
       expect(feeds).toHaveLength(1);
       expect(feeds[0].url).toBe("https://example.com/feed");
     });
+  });
+
+  it("finds a feed link after </head>, as on a YouTube channel page (#2506)", () => {
+    // Recorded from https://www.youtube.com/@3blue1brown on 2026-12-23 with
+    // script/style bodies and nonces stripped. /channel/UC…, /c/… and /user/…
+    // pages had the same layout.
+    const html = readFileSync(
+      new URL("./fixtures/youtube-channel-handle.html", import.meta.url),
+      "utf8"
+    );
+    expect(discoverFeeds(html, "https://www.youtube.com/@3blue1brown")).toEqual([
+      {
+        url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw",
+        type: "rss",
+        title: "RSS",
+      },
+    ]);
   });
 
   describe("standard Atom link discovery", () => {
@@ -458,20 +476,19 @@ describe("discoverFeeds", () => {
       });
     });
 
-    it("discovers JSON Feed from link tag with application/json", () => {
+    it("ignores application/json links, like WordPress's REST API link", () => {
       const html = `
         <html>
           <head>
-            <link rel="alternate" type="application/json" href="/feed.json" title="JSON Feed">
+            <link rel="alternate" type="application/rss+xml" href="/feed/" title="Posts">
+            <link rel="alternate" type="application/json" href="/wp-json/wp/v2/pages/2">
           </head>
         </html>
       `;
 
       const feeds = discoverFeeds(html, "https://example.com");
 
-      expect(feeds).toHaveLength(1);
-      expect(feeds[0].url).toBe("https://example.com/feed.json");
-      expect(feeds[0].type).toBe("json");
+      expect(feeds.map((f) => f.url)).toEqual(["https://example.com/feed/"]);
     });
 
     it("discovers mixed RSS, Atom, and JSON feeds", () => {

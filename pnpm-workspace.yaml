@@ -42,8 +42,8 @@ allowBuilds:
 overrides:
   # GHSA-72gr-qfp7-vwhw, GHSA-4hxc-9384-m385: until trpc-to-openapi wants h3 >=1.15.9
   trpc-to-openapi>h3: ^1.15.9
-  # GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v, GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq, GHSA-3gg2-335m-rxc6 and earlier: until @modelcontextprotocol/sdk wants hono >=4.13.16
-  "@modelcontextprotocol/sdk>hono": ^4.13.16
+  # GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v, GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq, GHSA-3gg2-335m-rxc6, GHSA-fchq-xxfc-3c5m and earlier: until @modelcontextprotocol/sdk wants hono >=4.13.26
+  "@modelcontextprotocol/sdk>hono": ^4.13.26
   # GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3 and earlier: until @modelcontextprotocol/sdk wants @hono/node-server >=2.1.6
   "@modelcontextprotocol/sdk>@hono/node-server": ^2.1.6
   # GHSA-rxp7-6hxx-x8q5: until express-rate-limit wants ip-address >=10.7.4
@@ -55,8 +55,8 @@ overrides:
   qs: ^6.16.1
   # GHSA-27r3-jxmh-p828: until express wants body-parser >=2.4.0
   express>body-parser: ^2.4.0
-  # GHSA-rj75-hqrm-r3gf: until @tailwindcss/typography wants postcss-selector-parser >=6.1.5
-  "@tailwindcss/typography>postcss-selector-parser": ^6.1.5
+  # GHSA-rj75-hqrm-r3gf, GHSA-67xj-gfww-g738: until @tailwindcss/typography wants postcss-selector-parser >=6.1.6
+  "@tailwindcss/typography>postcss-selector-parser": ^6.1.6
   # GHSA-fxqj-rqcc-2cmp and earlier: until @tailwindcss/postcss wants postcss >=8.5.23
   postcss: ^8.5.23
   # GHSA-w74x-v6f9-j3xg and siblings: until ajv wants fast-uri >=3.1.9

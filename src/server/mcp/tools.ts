@@ -100,25 +100,19 @@ function parseArgs<T extends z.ZodType>(schema: T, args: unknown): z.infer<T> {
  * error codes that make that distinction. INTERNAL_SERVER_ERROR and errors
  * without an app code get a generic string instead: an unexpected server
  * error's message can leak internal detail (#1266). Callers are responsible
- * for logging the original error server-side before mapping.
+ * for reporting the original error before mapping (`toolCallError`).
  */
-export function toMcpError(error: unknown): unknown {
-  if (error instanceof McpError) {
-    return error;
+export function toMcpError(error: TRPCError): McpError {
+  const isClientInput = error.code === "BAD_REQUEST" || error.code === "NOT_FOUND";
+  const mcpCode = isClientInput ? ErrorCode.InvalidParams : ErrorCode.InternalError;
+  const appCode = getAppErrorCode(error);
+  if (appCode !== undefined && error.code !== "INTERNAL_SERVER_ERROR") {
+    return new McpError(mcpCode, error.message, { code: appCode });
   }
-  if (error instanceof TRPCError) {
-    const isClientInput = error.code === "BAD_REQUEST" || error.code === "NOT_FOUND";
-    const mcpCode = isClientInput ? ErrorCode.InvalidParams : ErrorCode.InternalError;
-    const appCode = getAppErrorCode(error);
-    if (appCode !== undefined && error.code !== "INTERNAL_SERVER_ERROR") {
-      return new McpError(mcpCode, error.message, { code: appCode });
-    }
-    if (isClientInput) {
-      return new McpError(mcpCode, error.message);
-    }
-    return new McpError(ErrorCode.InternalError, "An internal error occurred");
+  if (isClientInput) {
+    return new McpError(mcpCode, error.message);
   }
-  return error;
+  return new McpError(ErrorCode.InternalError, "An internal error occurred");
 }
 
 type ContentVersion = NonNullable<z.infer<typeof getEntryArgs>["contentVersion"]>;

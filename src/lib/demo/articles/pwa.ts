@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "pwa",
   subscriptionId: "integrations",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/413",
+  url: `${LION_READER_REPO_URL}/pull/413`,
   title: "Install Lion Reader Like an App",
   author: null,
   summary:

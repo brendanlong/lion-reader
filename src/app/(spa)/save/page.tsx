@@ -21,7 +21,17 @@ import { Alert } from "@/components/ui/alert";
 import { PageLink } from "@/components/ui/page-link";
 import { SpinnerIcon, CheckIcon, LockIcon, CloseIcon } from "@/components/ui/icons";
 import { isEbookFile } from "@/lib/upload-file-types";
+import {
+  NEEDS_DOCS_PERMISSION,
+  NEEDS_GOOGLE_REAUTH,
+  NEEDS_GOOGLE_SIGNIN,
+  URL_IS_FEED,
+} from "@/lib/app-error-codes";
+import { SHARE_ERROR_MESSAGES, type ShareError } from "@/lib/share-target";
 import { deleteSharedFile, getSharedFile, type SharedFileRecord } from "@/lib/share-store";
+
+/** Where the URL to save waits during a sign-in round-trip. */
+const PENDING_SAVE_URL_KEY = "pendingSaveUrl";
 
 export default function SavePage() {
   return (
@@ -86,7 +96,7 @@ function SaveContent() {
       // Subscribe page pre-filled with it instead of failing the save. The
       // server signals this via the machine-readable `URL_IS_FEED` message (tRPC
       // doesn't ship the error `cause` to the client).
-      if (error.message === "URL_IS_FEED" && urlToSave) {
+      if (error.message === URL_IS_FEED && urlToSave) {
         window.location.replace(`/subscribe?url=${encodeURIComponent(urlToSave)}`);
       }
     },
@@ -112,7 +122,7 @@ function SaveContent() {
     onSuccess: (data) => {
       // Store the URL we're trying to save so we can retry after OAuth
       if (urlToSave) {
-        sessionStorage.setItem("pendingSaveUrl", urlToSave);
+        sessionStorage.setItem(PENDING_SAVE_URL_KEY, urlToSave);
       }
       // Redirect to Google OAuth consent screen
       window.location.href = data.url;
@@ -129,10 +139,10 @@ function SaveContent() {
 
   // Check if returning from OAuth flow
   useEffect(() => {
-    const pendingUrl = sessionStorage.getItem("pendingSaveUrl");
+    const pendingUrl = sessionStorage.getItem(PENDING_SAVE_URL_KEY);
     if (pendingUrl && !urlToSave) {
       // Clear the pending URL and redirect back to save with the original URL
-      sessionStorage.removeItem("pendingSaveUrl");
+      sessionStorage.removeItem(PENDING_SAVE_URL_KEY);
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- deliberate hard nav: re-enters /save from scratch after the sign-in round-trip (see src/CLAUDE.md)
       window.location.href = `/save?url=${encodeURIComponent(pendingUrl)}`;
     }
@@ -224,13 +234,13 @@ function SaveContent() {
 
   // The shared URL turned out to be a feed; we're redirecting to /subscribe.
   // Keep showing a spinner rather than flashing the error card.
-  const isFeedRedirect = activeMutation.error?.message === "URL_IS_FEED";
+  const isFeedRedirect = activeMutation.error?.message === URL_IS_FEED;
 
   // Check if error is a Google Docs permission error
   const errorMessage = activeMutation.error?.message || "";
-  const needsDocsPermission = errorMessage === "NEEDS_DOCS_PERMISSION";
-  const needsGoogleSignin = errorMessage === "NEEDS_GOOGLE_SIGNIN";
-  const needsGoogleReauth = errorMessage === "NEEDS_GOOGLE_REAUTH";
+  const needsDocsPermission = errorMessage === NEEDS_DOCS_PERMISSION;
+  const needsGoogleSignin = errorMessage === NEEDS_GOOGLE_SIGNIN;
+  const needsGoogleReauth = errorMessage === NEEDS_GOOGLE_REAUTH;
 
   // Check if error is an auth error (session expired, revoked, etc.). The
   // Google sign-in and reauth errors are UNAUTHORIZED too, but are about the
@@ -243,7 +253,7 @@ function SaveContent() {
   const handleSignIn = () => {
     // Store the URL to save after login
     if (urlToSave) {
-      sessionStorage.setItem("pendingSaveUrl", urlToSave);
+      sessionStorage.setItem(PENDING_SAVE_URL_KEY, urlToSave);
     }
     // A shared file waits in IndexedDB, so coming back to it is enough.
     const returnTo = shareType === "file" ? "/save?type=file" : "/save";
@@ -253,19 +263,13 @@ function SaveContent() {
 
   // Share error, no URL/file provided, or the shared file never arrived
   if ((!urlToSave && shareType !== "file") || sharedFileMissing) {
-    const errorMessages: Record<string, string> = {
-      no_url: "No URL was found in the shared content.",
-      no_url_or_file: "No URL or file was found in the shared content.",
-      share_failed: "Failed to process the shared content.",
-      file_missing: "The shared file didn't reach Lion Reader. Try sharing it again.",
-    };
     const error = sharedFileMissing ? "file_missing" : shareError;
 
     return (
       <SaveCard>
         <Alert variant="error" className="mt-4">
           {error
-            ? errorMessages[error] || "An error occurred."
+            ? (SHARE_ERROR_MESSAGES[error as ShareError] ?? "An error occurred.")
             : "No URL or file provided. Use the bookmarklet or share from another app."}
         </Alert>
         <Button variant="secondary" className="mt-4 w-full" onClick={handleClose}>

@@ -1,11 +1,12 @@
 import { type DemoArticle } from "./types";
 import { WALLABAG_ANDROID_APP_URL, WALLABAG_IOS_APP_URL } from "@/lib/app-listings";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "wallabag-api",
   subscriptionId: "integrations",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/652",
+  url: `${LION_READER_REPO_URL}/pull/652`,
   title: "Save from Your Phone with Wallabag",
   author: null,
   summary:

@@ -17,12 +17,22 @@
 
 import { startDiscordBot } from "../src/server/discord/bot";
 import { DISCORD_SAVE_EMOJI } from "../src/server/discord/config";
+import { METRICS_PORTS } from "../src/server/metrics/server";
 import { runProcess } from "../src/server/process";
+
+/**
+ * How often to ping the bot's healthchecks.io check: its `timeout` in
+ * terraform/healthchecks.tf. Change them together.
+ */
+const DISCORD_BOT_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 
 runProcess({
   name: "Discord bot",
-  metricsPort: 9093,
+  metricsPort: METRICS_PORTS.discordBot,
   details: { saveEmoji: DISCORD_SAVE_EMOJI },
-  heartbeat: { url: process.env.DISCORD_BOT_HEARTBEAT_URL, intervalMs: 5 * 60 * 1000 },
+  heartbeat: {
+    url: process.env.DISCORD_BOT_HEARTBEAT_URL,
+    intervalMs: DISCORD_BOT_HEARTBEAT_INTERVAL_MS,
+  },
   start: startDiscordBot,
 });

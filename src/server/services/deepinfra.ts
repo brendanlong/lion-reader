@@ -14,10 +14,9 @@ import { MAX_CLOUD_SPEECH_CHARS } from "@/lib/narration/constants";
 import { USER_AGENT } from "@/server/http/user-agent";
 import { pcmFromWav, pcmOrWav, type PcmStream } from "@/server/services/speech-encoding";
 import { providerError, ProviderRejectedError } from "@/server/services/provider-errors";
-import { CatalogCache } from "@/server/services/catalog-cache";
+import { CATALOG_TIMEOUT_MS, CatalogCache } from "@/server/services/catalog-cache";
 
 const DEEPINFRA_API_URL = "https://api.deepinfra.com";
-const CATALOG_TIMEOUT_MS = 15_000;
 const CATALOG_CACHE_TTL_MS = 60 * 60 * 1000;
 const CATALOG_CACHE_RETRY_MS = 60 * 1000;
 /** What `service_tier: "priority"` costs over the catalog's listed price. */

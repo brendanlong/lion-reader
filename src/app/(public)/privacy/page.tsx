@@ -404,21 +404,27 @@ export default function PrivacyPolicyPage() {
             </p>
           </LegalSubsection>
 
-          <LegalSubsection id="feedback-form" title="Feedback Form (Google Forms) — Optional">
-            <LegalParagraph tight>
-              <strong>Only if you fill it out.</strong> Our{" "}
-              <TextLink href={FEEDBACK_FORM_URL} external>
-                feedback form
-              </TextLink>{" "}
-              is hosted by Google Forms, so Google stores whatever you submit through it. Lion
-              Reader doesn&apos;t send any of your account data to the form.
-            </LegalParagraph>
-            <p className="mt-2">
-              <TextLink href="https://policies.google.com/privacy" external className="ui-text-sm">
-                View Google&apos;s Privacy Policy &rarr;
-              </TextLink>
-            </p>
-          </LegalSubsection>
+          {FEEDBACK_FORM_URL && (
+            <LegalSubsection id="feedback-form" title="Feedback Form (Google Forms) — Optional">
+              <LegalParagraph tight>
+                <strong>Only if you fill it out.</strong> Our{" "}
+                <TextLink href={FEEDBACK_FORM_URL} external>
+                  feedback form
+                </TextLink>{" "}
+                is hosted by Google Forms, so Google stores whatever you submit through it. Lion
+                Reader doesn&apos;t send any of your account data to the form.
+              </LegalParagraph>
+              <p className="mt-2">
+                <TextLink
+                  href="https://policies.google.com/privacy"
+                  external
+                  className="ui-text-sm"
+                >
+                  View Google&apos;s Privacy Policy &rarr;
+                </TextLink>
+              </p>
+            </LegalSubsection>
+          )}
 
           <LegalSubsection id="discord-bot" title="Discord Bot — Optional">
             <LegalParagraph tight>
@@ -694,13 +700,15 @@ export default function PrivacyPolicyPage() {
         </LegalParagraph>
       </LegalSection>
 
-      <LegalSection id="contact" title="Contact">
-        <LegalParagraph>
-          If you have any questions about this privacy policy or our data practices, or want to make
-          a request about your data, email us at{" "}
-          <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>.
-        </LegalParagraph>
-      </LegalSection>
+      {CONTACT_EMAIL && (
+        <LegalSection id="contact" title="Contact">
+          <LegalParagraph>
+            If you have any questions about this privacy policy or our data practices, or want to
+            make a request about your data, email us at{" "}
+            <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>.
+          </LegalParagraph>
+        </LegalSection>
+      )}
     </LegalPage>
   );
 }

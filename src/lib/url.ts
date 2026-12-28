@@ -43,3 +43,18 @@ export function safeDecodeURIComponent(component: string): string {
     return component;
   }
 }
+
+/** A scheme (`mailto:`, `https:`); a colon followed by a digit is a port instead. */
+const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:(?!\d)/i;
+
+/**
+ * What someone typed as a web address, with `https://` added when it has no
+ * scheme (`example.com/blog`, `localhost:8080`, `//example.com`). Input with
+ * another scheme, or a bare path, is left alone for validation to reject.
+ */
+export function withDefaultHttpsScheme(input: string): string {
+  const trimmed = input.trim();
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (trimmed === "" || trimmed.startsWith("/") || SCHEME_PREFIX.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}

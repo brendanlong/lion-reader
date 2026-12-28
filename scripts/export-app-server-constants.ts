@@ -1,12 +1,14 @@
 /**
- * Writes the server's request limits, upload file types and cloud-speech settings, and
- * the web's narration cues and enhanced voices, that the native app must agree with, as Kotlin constants, so a server change reaches
- * the app instead of a stale copy. Regenerate with `pnpm app:server-constants`;
+ * Writes the server's request limits, upload file types, cloud-speech settings, error
+ * codes and sign-in client, and the web's narration cues and enhanced voices, that the
+ * native app must agree with, as Kotlin constants, so a server change reaches the app
+ * instead of a stale copy. Regenerate with `pnpm app:server-constants`;
  * a unit test fails when the committed copy is stale.
  */
 
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { URL_IS_FEED } from "../src/lib/app-error-codes";
 import {
   CLOUD_SPEECH_PAUSE_STEP_SECONDS,
   DEFAULT_CLOUD_SPEECH_PAUSE_SECONDS,
@@ -28,6 +30,14 @@ import {
   DEFAULT_MAX_SAVED_ARTICLE_SIZE_BYTES,
   maxEbookUploadBytes,
 } from "../src/lib/upload-limits";
+import { DEBUG_APP_PACKAGE } from "../src/server/config/env";
+import {
+  APP_CALLBACK_PATH,
+  APP_CLIENT_ID,
+  DEBUG_APP_CALLBACK_PATH,
+  DEBUG_APP_SIGN_IN_ACTION,
+} from "../src/server/oauth/app-client";
+import { OAUTH_SCOPES } from "../src/server/oauth/utils";
 import { MAX_ENTRIES_PAGE_SIZE } from "../src/server/services/entries";
 import { MAX_ENTRY_STATE_BATCH } from "../src/server/services/entry-state";
 import { MAX_SUBSCRIPTIONS_PAGE_SIZE } from "../src/server/services/subscriptions";
@@ -87,6 +97,32 @@ object ServerLimits {
 
     /** Bytes of an ebook \`/collections/import-ebook\` accepts, by default, as for [UPLOAD_BYTES]. */
     const val EBOOK_UPLOAD_BYTES = ${int(maxEbookUploadBytes(DEFAULT_MAX_SAVED_ARTICLE_SIZE_BYTES))}
+}
+
+/** Error codes (\`appErrorCode\`) the app acts on. */
+object AppErrorCodes {
+    /** A link to save is a feed: subscribe to it instead. */
+    const val URL_IS_FEED = ${string(URL_IS_FEED)}
+}
+
+/** The server's OAuth client for the app, and the redirects it accepts. */
+object AppSignIn {
+    const val CLIENT_ID = ${string(APP_CLIENT_ID)}
+
+    /** The scope the app asks for. */
+    const val SCOPE = ${string(OAUTH_SCOPES.READER_FULL_ACCESS)}
+
+    /** The release app's redirect path. */
+    const val CALLBACK_PATH = ${string(APP_CALLBACK_PATH)}
+
+    /** The debug app's redirect path. */
+    const val DEBUG_CALLBACK_PATH = ${string(DEBUG_APP_CALLBACK_PATH)}
+
+    /** The debug app's package, whose signing keys the server publishes for its redirect. */
+    const val DEBUG_PACKAGE = ${string(DEBUG_APP_PACKAGE)}
+
+    /** The intent action the debug app claims, for a dev server's sign-in redirect page. */
+    const val DEBUG_SIGN_IN_ACTION = ${string(DEBUG_APP_SIGN_IN_ACTION)}
 }
 
 /** File extensions \`/saved/upload\` converts; it picks the converter by the filename's. */

@@ -12,14 +12,10 @@ describe("readAppUrl", () => {
     expect(readAppUrl()).toBe("https://reader.example.com");
   });
 
-  // The production build prerenders the sitemap, robots.txt and metadata
-  // without NEXT_PUBLIC_APP_URL; dev's OAuth callbacks must come back to it.
-  it.each([
-    ["production", "https://lionreader.com"],
-    ["development", "http://localhost:3000"],
-  ])("falls back by NODE_ENV (%s)", (nodeEnv, expected) => {
+  // A self-hosted instance must never default to lionreader.com's URL.
+  it.each(["production", "development"])("falls back to the dev server (%s)", (nodeEnv) => {
     vi.stubEnv("NODE_ENV", nodeEnv);
-    vi.stubEnv("NEXT_PUBLIC_APP_URL", undefined);
-    expect(readAppUrl()).toBe(expected);
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    expect(readAppUrl()).toBe("http://localhost:3000");
   });
 });

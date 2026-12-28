@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "mcp-server",
   subscriptionId: "integrations",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/285",
+  url: `${LION_READER_REPO_URL}/pull/285`,
   title: "Use Lion Reader from Your AI Assistant",
   author: null,
   summary:

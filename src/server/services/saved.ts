@@ -256,7 +256,7 @@ async function insertSavedEntry(
       .insert(entries)
       .values(values)
       .onConflictDoNothing()
-      .returning({ id: entries.id });
+      .returning({ updatedAt: entries.updatedAt });
 
     // Conflict: another save already created this (owner_user_id, guid). Abort so the
     // caller can return the existing article idempotently.
@@ -279,7 +279,10 @@ async function insertSavedEntry(
         WHERE s.user_id = ${userId} AND s.type = 'saved'
       `
     );
-    return { savedSubscriptionId: membership.subscriptionId };
+    return {
+      savedSubscriptionId: membership.subscriptionId,
+      updatedAt: insertedRows[0].updatedAt,
+    };
   });
 
   if (!inserted) {
@@ -292,7 +295,7 @@ async function insertSavedEntry(
     // A new entry's one membership is its origin (#1846).
     subscriptionIds: [inserted.savedSubscriptionId],
     tagLists: (await listEntryTagLists(db, userId, [entryId])).get(entryId)!,
-    updatedAt: now.toISOString(),
+    updatedAt: inserted.updatedAt.toISOString(),
     entry: toNewEntryListData(values, SAVED_ARTICLES_TITLE),
   };
   // Fire-and-forget: SSE is best-effort and must never fail the save response
@@ -303,7 +306,7 @@ async function insertSavedEntry(
     subscriptionId: inserted.savedSubscriptionId,
     feedType: "saved",
     entryId,
-    updatedAt: now,
+    updatedAt: inserted.updatedAt,
     entry: listItem.entry,
   });
 
@@ -684,9 +687,19 @@ async function saveArticleContent(
     // than this refetch would win later) and bumps updated_at (so sync.events
     // reports it to offline clients). Both writes share one transaction so a
     // crash can't leave new content with the old read state.
-    const { changed: readChanged } = await db.transaction(async (tx) => {
-      await tx.update(entries).set(update).where(eq(entries.id, oldEntry.id));
-      return writeEntriesRead(tx, userId, [{ id: oldEntry.id, changedAt: now }], false);
+    const { contentUpdatedAt, readChanged } = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(entries)
+        .set(update)
+        .where(eq(entries.id, oldEntry.id))
+        .returning({ updatedAt: entries.updatedAt });
+      const { changed } = await writeEntriesRead(
+        tx,
+        userId,
+        [{ id: oldEntry.id, changedAt: now }],
+        false
+      );
+      return { contentUpdatedAt: updated.updatedAt, readChanged: changed };
     });
     // Notifies other tabs of the unread flip, if it was one.
     await finishEntriesRead(db, userId, readChanged);
@@ -705,7 +718,7 @@ async function saveArticleContent(
       userId,
       subscriptionId: null,
       entryId: oldEntry.id,
-      updatedAt: now,
+      updatedAt: contentUpdatedAt,
       metadata: toEntryMetadata({
         title: finalTitle,
         author: finalAuthor,

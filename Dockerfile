@@ -7,6 +7,15 @@
 # agree on the value. See next.config.ts for what it does.
 ARG ASSET_PREFIX
 
+# The instance's public URL and contact details. Global for the same reason:
+# Next inlines them into the client and the pages it prerenders (sitemap,
+# legal pages) at build time, while the esbuild-bundled worker, bot and server
+# read them at runtime, so both stages must see one value (src/lib/contact.ts).
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_FEEDBACK_FORM_URL
+ARG NEXT_PUBLIC_DISCORD_SERVER_URL
+
 # =============================================================================
 # Stage 1: Base image with pnpm (for building)
 # =============================================================================
@@ -17,7 +26,7 @@ ARG ASSET_PREFIX
 # stays a deliberate edit (see the rust-base stage for why that matters). Node
 # only publishes images for recent Alpine releases: once it stops building this
 # suffix, Dependabot goes quiet and Node updates stop until Alpine is bumped.
-FROM node:26.15.0-alpine3.24 AS base
+FROM node:26.15.1-alpine3.24 AS base
 
 # Install the exact pnpm version package.json's packageManager names (Node 26
 # no longer bundles corepack, so install it with npm).
@@ -60,10 +69,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 # =============================================================================
 # The Alpine version decides which rustc production compiles with, so it only
 # moves when someone edits it; rust-toolchain.toml says why CI has to match.
-# Its own stage so CI can run the check below with `docker build --target
-# rust-base .` in seconds — otherwise the bump that breaks the pin passes CI
-# and fails the deploy build.
-FROM node:26.15.0-alpine3.24 AS rust-base
+FROM node:26.15.1-alpine3.24 AS rust-base
 
 WORKDIR /app
 
@@ -151,6 +157,20 @@ ENV REDIS_URL="redis://localhost:6379"
 ARG ASSET_PREFIX
 ENV ASSET_PREFIX=$ASSET_PREFIX
 
+# See the global ARGs at the top of this file.
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_FEEDBACK_FORM_URL
+ARG NEXT_PUBLIC_DISCORD_SERVER_URL
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL \
+    NEXT_PUBLIC_FEEDBACK_FORM_URL=$NEXT_PUBLIC_FEEDBACK_FORM_URL \
+    NEXT_PUBLIC_DISCORD_SERVER_URL=$NEXT_PUBLIC_DISCORD_SERVER_URL
+# Without it the build would inline "" and every link and OAuth redirect would
+# point at localhost, so refuse to build rather than deploy that.
+RUN test -n "$NEXT_PUBLIC_APP_URL" || \
+    { echo "Set NEXT_PUBLIC_APP_URL as a build arg (fly.toml [build.args])" >&2; exit 1; }
+
 # Client-side Sentry DSN. NEXT_PUBLIC_* vars are inlined into the client
 # bundle at build time, so a runtime secret is not enough — the DSN must be
 # provided to the build (fly.toml [build.args]). DSNs are not secret (they
@@ -204,7 +224,7 @@ RUN pnpm build:migrate
 # =============================================================================
 # Stage 5: Production runner (minimal image, no pnpm needed)
 # =============================================================================
-FROM node:26.15.0-alpine3.24 AS runner
+FROM node:26.15.1-alpine3.24 AS runner
 
 WORKDIR /app
 
@@ -223,6 +243,16 @@ ENV HOSTNAME="0.0.0.0"
 # allow the CDN origin in the CSP (src/server/http/csp.ts).
 ARG ASSET_PREFIX
 ENV ASSET_PREFIX=$ASSET_PREFIX
+
+# See the global ARGs at the top of this file.
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_FEEDBACK_FORM_URL
+ARG NEXT_PUBLIC_DISCORD_SERVER_URL
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL \
+    NEXT_PUBLIC_FEEDBACK_FORM_URL=$NEXT_PUBLIC_FEEDBACK_FORM_URL \
+    NEXT_PUBLIC_DISCORD_SERVER_URL=$NEXT_PUBLIC_DISCORD_SERVER_URL
 
 # Copy necessary files for running the app
 COPY --from=builder /app/public ./public

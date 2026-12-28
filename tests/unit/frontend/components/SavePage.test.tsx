@@ -15,7 +15,7 @@ import SavePage from "@/app/(spa)/save/page";
 import { renderWithTrpc, type ProcedureHandlers } from "../../../utils/component-test-helpers";
 import { createCounts } from "../../../utils/cache-test-helpers";
 
-const search = vi.hoisted(() => ({ params: "type=file&shared=true" }));
+const search = vi.hoisted(() => ({ params: "type=file" }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search.params),
 }));
@@ -140,7 +140,7 @@ describe("SavePage Google Docs", () => {
     search.params = `url=${encodeURIComponent("https://docs.google.com/document/d/x/edit")}`;
   });
   afterEach(() => {
-    search.params = "type=file&shared=true";
+    search.params = "type=file";
   });
 
   // Both come back UNAUTHORIZED, which must not read as our session expiring:

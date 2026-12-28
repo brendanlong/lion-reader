@@ -12,6 +12,7 @@
 import { logger } from "@/lib/logger";
 import Redis from "ioredis";
 import { z } from "zod";
+import type { Temporal } from "temporal-polyfill";
 import { getRedisClient } from "@/server/redis";
 import {
   entryMetadataSchema,
@@ -168,18 +169,22 @@ export function getSiteStatusChannel(): string {
 
 /**
  * An event as its publisher supplies it: without the `timestamp`, which the
- * publish stamps, and with a required `updatedAt` as the row's `Date`.
+ * publish stamps, and with a required `updatedAt` as the row's stamp. A
+ * `Temporal.Instant` keeps its microseconds; a `Date` rounds down to the
+ * millisecond, so a cursor taken from it can only re-deliver, never skip.
  */
 type Published<E> = E extends { updatedAt: string }
-  ? Omit<E, "timestamp" | "updatedAt"> & { updatedAt: Date }
+  ? Omit<E, "timestamp" | "updatedAt"> & { updatedAt: Date | Temporal.Instant }
   : Omit<E, "timestamp" | "updatedAt">;
 
 function stamp<E>(event: Published<E>): E {
-  const { updatedAt, ...rest } = event as { updatedAt?: Date };
+  const { updatedAt, ...rest } = event as { updatedAt?: Date | Temporal.Instant };
   return {
     ...rest,
     timestamp: new Date().toISOString(),
-    ...(updatedAt && { updatedAt: updatedAt.toISOString() }),
+    ...(updatedAt && {
+      updatedAt: updatedAt instanceof Date ? updatedAt.toISOString() : updatedAt.toString(),
+    }),
   } as E;
 }
 

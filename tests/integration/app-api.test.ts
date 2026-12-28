@@ -138,15 +138,17 @@ describe("app token authentication", () => {
   // validation, so nothing is fetched) means the request got past the scope gate.
   it("accepts the app's token on previewing and subscribing to a feed", async () => {
     const token = await appToken(await createUser());
-    expect((await rest(token, "GET", "/feeds/preview?url=not-a-url")).status).toBe(400);
-    expect((await rest(token, "POST", "/subscriptions", { url: "not-a-url" })).status).toBe(400);
+    expect((await rest(token, "GET", "/feeds/preview?url=mailto:not-a-url")).status).toBe(400);
+    expect((await rest(token, "POST", "/subscriptions", { url: "mailto:not-a-url" })).status).toBe(
+      400
+    );
   });
 
   it("rejects the app's token on session-only endpoints", async () => {
     const userId = await createUser();
     const token = await appToken(userId);
     expect((await rest(token, "GET", "/users/me/sessions")).status).toBe(403);
-    // Discovery fans out more fetches than a preview; the app doesn't need it.
+    // Discovery is session-only: the app doesn't need it.
     expect((await rest(token, "GET", "/feeds/discover?url=https://example.com/")).status).toBe(403);
   });
 

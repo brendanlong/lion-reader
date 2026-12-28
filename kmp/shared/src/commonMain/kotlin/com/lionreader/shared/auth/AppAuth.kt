@@ -1,6 +1,7 @@
 package com.lionreader.shared.auth
 
 import com.lionreader.shared.api.ApiJson
+import com.lionreader.shared.api.AppSignIn
 import com.lionreader.shared.api.TokenResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
@@ -15,9 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-const val APP_CLIENT_ID = "lion-reader-app"
-private const val SCOPE = "reader:full-access"
 
 /** Refresh this long before the access token actually expires. */
 private const val EXPIRY_MARGIN_MS = 60_000L
@@ -53,7 +51,7 @@ class AppAuth(
     private val http: HttpClient,
     private val store: TokenStore,
     /** Each build of the app has its own, so only it receives its redirects. */
-    callbackPath: String = "/oauth/app-callback",
+    callbackPath: String = AppSignIn.CALLBACK_PATH,
     private val now: () -> Long,
 ) {
     val redirectUri: String = "$serverUrl$callbackPath"
@@ -69,9 +67,9 @@ class AppAuth(
             URLBuilder("$serverUrl/oauth/authorize")
                 .apply {
                     parameters.append("response_type", "code")
-                    parameters.append("client_id", APP_CLIENT_ID)
+                    parameters.append("client_id", AppSignIn.CLIENT_ID)
                     parameters.append("redirect_uri", redirectUri)
-                    parameters.append("scope", SCOPE)
+                    parameters.append("scope", AppSignIn.SCOPE)
                     parameters.append("state", state)
                     parameters.append("code_challenge", codeChallenge(verifier))
                     parameters.append("code_challenge_method", "S256")
@@ -138,7 +136,7 @@ class AppAuth(
                 "$serverUrl/oauth/revoke",
                 parameters {
                     append("token", tokens.refreshToken)
-                    append("client_id", APP_CLIENT_ID)
+                    append("client_id", AppSignIn.CLIENT_ID)
                 },
             )
         }
@@ -156,7 +154,7 @@ class AppAuth(
                 "$serverUrl/oauth/token",
                 parameters {
                     fields.forEach { (key, value) -> append(key, value) }
-                    append("client_id", APP_CLIENT_ID)
+                    append("client_id", AppSignIn.CLIENT_ID)
                 },
             )
         // invalid_grant / invalid_client: the grant is dead. Anything else

@@ -53,3 +53,9 @@ export const DEFAULT_SUMMARIZATION_MODEL = DEFAULT_SUMMARIZATION_MODELS.cerebras
  * Default maximum words for generated summaries.
  */
 export const DEFAULT_SUMMARIZATION_MAX_WORDS = 150;
+
+/** The largest max words a user may set. */
+export const MAX_SUMMARIZATION_MAX_WORDS = 10000;
+
+/** The longest custom summarization prompt a user may set, in characters. */
+export const MAX_SUMMARIZATION_PROMPT_LENGTH = 10000;

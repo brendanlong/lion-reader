@@ -210,7 +210,7 @@ app
         }),
       // Close DB pool / Redis / metrics server, all registered by
       // instrumentation.ts in the Next.js runtime module graph (a separate copy
-      // from this bundle's modules in production). The metrics server (port 9091)
+      // from this bundle's modules in production). The metrics server
       // is started AND stopped there so it shares the registry the route handlers
       // write to — see src/instrumentation.ts. Every connection is closed by now,
       // drained or severed, so nothing is left using them.

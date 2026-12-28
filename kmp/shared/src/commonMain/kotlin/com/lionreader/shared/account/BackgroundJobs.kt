@@ -2,6 +2,7 @@ package com.lionreader.shared.account
 
 import com.lionreader.shared.api.ApiException
 import com.lionreader.shared.api.ApiFailure
+import com.lionreader.shared.api.AppErrorCodes
 import com.lionreader.shared.api.apiFailure
 import com.lionreader.shared.links.isEbookFilename
 import kotlinx.coroutines.CancellationException
@@ -95,7 +96,8 @@ private suspend fun ServerConnection.save(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if ((e as? ApiException)?.appErrorCode == URL_IS_FEED) return SaveOutcome.IsFeed
+        if ((e as? ApiException)?.appErrorCode == AppErrorCodes.URL_IS_FEED)
+            return SaveOutcome.IsFeed
         when (val why = e.apiFailure()) {
             ApiFailure.SignedOut -> SaveOutcome.Failed(SIGN_IN_TO_SAVE)
             is ApiFailure.Rejected -> SaveOutcome.Failed(why.message ?: rejected)
@@ -103,8 +105,5 @@ private suspend fun ServerConnection.save(
         }
     }
 }
-
-/** The server's code for a link to save that is a feed (`errors.urlIsFeed`). */
-private const val URL_IS_FEED = "URL_IS_FEED"
 
 private const val SIGN_IN_TO_SAVE = "Sign in to Lion Reader to save."

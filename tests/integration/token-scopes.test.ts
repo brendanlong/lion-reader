@@ -179,7 +179,7 @@ describe("API token scope enforcement", () => {
     it("lets a browser session preview", async () => {
       const caller = createCaller(await createAuthContext(await createUser()));
 
-      await expectPassedScopeGate(caller.feeds.preview({ url: "not-a-url" }), "BAD_REQUEST");
+      await expectPassedScopeGate(caller.feeds.preview({ url: "mailto:not-a-url" }), "BAD_REQUEST");
     });
   });
 

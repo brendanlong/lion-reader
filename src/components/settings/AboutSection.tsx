@@ -6,6 +6,7 @@
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { PageLink } from "@/components/ui/page-link";
 import { CONTACT_EMAIL } from "@/lib/contact";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 export function AboutSection() {
   return (
@@ -34,7 +35,7 @@ export function AboutSection() {
       <p className="ui-text-sm text-muted mt-2">
         View the source code on{" "}
         <a
-          href="https://github.com/brendanlong/lion-reader"
+          href={LION_READER_REPO_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="text-body hover:underline"
@@ -43,13 +44,15 @@ export function AboutSection() {
         </a>
         .
       </p>
-      <p className="ui-text-sm text-muted mt-2">
-        Questions or feedback? Email{" "}
-        <a href={`mailto:${CONTACT_EMAIL}`} className="text-body hover:underline">
-          {CONTACT_EMAIL}
-        </a>
-        .
-      </p>
+      {CONTACT_EMAIL && (
+        <p className="ui-text-sm text-muted mt-2">
+          Questions or feedback? Email{" "}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="text-body hover:underline">
+            {CONTACT_EMAIL}
+          </a>
+          .
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap gap-x-6">
         <PageLink
           href="/pricing"

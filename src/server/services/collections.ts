@@ -107,7 +107,7 @@ export async function createCollection(
   // The collection found can be deleted or renamed before it's read back;
   // then the next attempt creates one.
   for (let attempt = 0; attempt < 2; attempt++) {
-    let outcome: { existingId: string } | { created: Subscription };
+    let outcome: { existingId: string } | { created: CreatedCollection };
     try {
       outcome = await db.transaction(async (tx) => {
         // The creation lock serializes the lookup and insert with the user's
@@ -131,7 +131,7 @@ export async function createCollection(
     }
 
     if ("created" in outcome) {
-      return finishCreate(db, userId, outcome.created);
+      return finishCreate(db, userId, outcome.created.subscription, outcome.created.updatedAt);
     }
     const existing = await getActiveCollection(db, userId, outcome.existingId);
     if (existing) {
@@ -155,29 +155,39 @@ async function getActiveCollection(
   }
 }
 
+interface CreatedCollection {
+  subscription: Subscription;
+  /** The row's database-stamped updated_at, which its event carries. */
+  updatedAt: Date;
+}
+
 async function insertCollection(
   tx: Transaction,
   userId: string,
   name: string
-): Promise<Subscription> {
+): Promise<CreatedCollection> {
   const subscriptionId = generateUuidv7();
   const now = new Date();
-  await tx.insert(subscriptions).values({
-    id: subscriptionId,
-    userId,
-    type: "collection",
-    customTitle: name,
-    subscribedAt: now,
-    createdAt: now,
-    updatedAt: now,
-  });
-  return getSubscription(tx, userId, subscriptionId);
+  const [{ updatedAt }] = await tx
+    .insert(subscriptions)
+    .values({
+      id: subscriptionId,
+      userId,
+      type: "collection",
+      customTitle: name,
+      subscribedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ updatedAt: subscriptions.updatedAt });
+  return { subscription: await getSubscription(tx, userId, subscriptionId), updatedAt };
 }
 
 async function finishCreate(
   db: typeof dbType,
   userId: string,
-  subscription: Subscription
+  subscription: Subscription,
+  updatedAt: Date
 ): Promise<CreateCollectionResult> {
   const counts = await getBulkEntryRelatedCounts(db, userId, [{ subscriptionId: subscription.id }]);
 
@@ -186,7 +196,7 @@ async function finishCreate(
     userId,
     // No feed channel to follow.
     feedId: null,
-    updatedAt: subscription.subscribedAt,
+    updatedAt,
     counts,
   });
 

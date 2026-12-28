@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "appearance",
   subscriptionId: "reading-experience",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/304",
+  url: `${LION_READER_REPO_URL}/pull/304`,
   title: "Appearance & Themes",
   author: null,
   summary:

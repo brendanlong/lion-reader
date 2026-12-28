@@ -1,10 +1,10 @@
 /**
- * Unit tests for Google Docs document ID extraction
- * and title header stripping.
+ * Unit tests for Google Docs document ID extraction, title header stripping
+ * and image inlining.
  */
 
-import { describe, it, expect } from "vitest";
-import { extractDocId } from "../../src/server/google/docs";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { extractDocId, fetchPrivateGoogleDoc } from "../../src/server/google/docs";
 import { stripTitleHeader } from "../../src/server/html/strip-title-header";
 
 describe("Google Docs URL detection", () => {
@@ -147,5 +147,45 @@ describe("stripTitleHeader", () => {
   it("handles header with attributes", () => {
     const html = '<h1 class="title" id="main">My Document</h1><p>Content</p>';
     expect(stripTitleHeader(html, "My Document")).toBe("<p>Content</p>");
+  });
+});
+
+describe("Google Docs images", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("inlines images fetched from their contentUri without our credentials", async () => {
+    vi.stubEnv("ALLOW_PRIVATE_NETWORK_FETCH", "true");
+    const contentUri = "https://docs.google.com/docs-images-rt/abc?key=xyz";
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const doc = {
+      documentId: "doc1",
+      title: "Doc",
+      body: {
+        content: [
+          { paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "img1" } }] } },
+        ],
+      },
+      inlineObjects: {
+        img1: {
+          objectId: "img1",
+          inlineObjectProperties: { embeddedObject: { imageProperties: { contentUri } } },
+        },
+      },
+    };
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url !== contentUri) return Response.json(doc);
+      if (new Headers(init.headers).has("Authorization")) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(png, { headers: { "Content-Type": "image/png" } });
+    });
+
+    const result = await fetchPrivateGoogleDoc("doc1", "user-token", null);
+
+    expect(result?.html).toContain(`src="data:image/png;base64,${png.toString("base64")}"`);
+    expect(result?.html).not.toContain(contentUri);
   });
 });

@@ -77,7 +77,7 @@ class RealServerTest {
         val (fixture, api) = fixtureAndApi()
 
         // An invalid URL gets past the token check and fails validation, without fetching.
-        val rejected = assertFailsWith<ApiException> { api.previewFeed("not-a-url") }
+        val rejected = assertFailsWith<ApiException> { api.previewFeed("mailto:not-a-url") }
         assertEquals(400, rejected.status)
 
         // The fixture user already has this feed, so this returns that subscription unchanged.

@@ -15,6 +15,11 @@ import {
 } from "@/server/google/tokens";
 import { getAppErrorCode } from "@/server/errors";
 import { logger } from "@/lib/logger";
+import {
+  NEEDS_DOCS_PERMISSION,
+  NEEDS_GOOGLE_REAUTH,
+  NEEDS_GOOGLE_SIGNIN,
+} from "@/lib/app-error-codes";
 
 /**
  * Google Docs plugin using the Google Docs API for content extraction.
@@ -131,11 +136,9 @@ async function fetchPrivateGoogleDocWithAuth(
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message:
-        mode === "interactive"
-          ? "NEEDS_GOOGLE_SIGNIN"
-          : NON_INTERACTIVE_GOOGLE_DOCS_MESSAGES.signin,
+        mode === "interactive" ? NEEDS_GOOGLE_SIGNIN : NON_INTERACTIVE_GOOGLE_DOCS_MESSAGES.signin,
       cause: {
-        code: "NEEDS_GOOGLE_SIGNIN",
+        code: NEEDS_GOOGLE_SIGNIN,
         details: {
           url: normalizedUrl,
         },
@@ -153,10 +156,10 @@ async function fetchPrivateGoogleDocWithAuth(
       code: "FORBIDDEN",
       message:
         mode === "interactive"
-          ? "NEEDS_DOCS_PERMISSION"
+          ? NEEDS_DOCS_PERMISSION
           : NON_INTERACTIVE_GOOGLE_DOCS_MESSAGES.permission,
       cause: {
-        code: "NEEDS_DOCS_PERMISSION",
+        code: NEEDS_DOCS_PERMISSION,
         details: {
           url: normalizedUrl,
           scopes: GOOGLE_DOCS_SCOPES,
@@ -178,10 +181,10 @@ async function fetchPrivateGoogleDocWithAuth(
         code: "UNAUTHORIZED",
         message:
           mode === "interactive"
-            ? "NEEDS_GOOGLE_REAUTH"
+            ? NEEDS_GOOGLE_REAUTH
             : NON_INTERACTIVE_GOOGLE_DOCS_MESSAGES.reauth,
         cause: {
-          code: "NEEDS_GOOGLE_REAUTH",
+          code: NEEDS_GOOGLE_REAUTH,
           details: {
             url: normalizedUrl,
           },

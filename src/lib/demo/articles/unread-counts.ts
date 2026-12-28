@@ -1,10 +1,11 @@
 import { type DemoArticle } from "./types";
+import { LION_READER_REPO_URL } from "@/lib/github-issue";
 
 const article: DemoArticle = {
   id: "unread-counts",
   subscriptionId: "reading-experience",
   type: "web",
-  url: "https://github.com/brendanlong/lion-reader/pull/2482",
+  url: `${LION_READER_REPO_URL}/pull/2482`,
   title: "Read Without Unread Counts",
   author: null,
   summary:

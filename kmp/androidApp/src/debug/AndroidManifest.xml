@@ -9,7 +9,7 @@
     <application android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
-                <action android:name="com.lionreader.app.DEBUG_SIGN_IN_CALLBACK" />
+                <action android:name="${debugSignInAction}" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <!-- So the dev server's sign-in page can open it (Chrome only
                      starts browsable activities from intent: links). -->

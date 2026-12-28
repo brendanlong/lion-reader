@@ -2,8 +2,8 @@
  * Feed discovery from HTML pages.
  * Parses HTML to find <link rel="alternate"> tags pointing to RSS/Atom/JSON feeds.
  *
- * Uses htmlparser2 SAX parsing for efficiency - exits early after </head>
- * since feed links are only in the head section.
+ * Scans the whole document: YouTube channel pages put the feed link after
+ * `</head>` (#2506).
  */
 
 import { createSaxParser } from "@/server/html/sax";
@@ -21,13 +21,15 @@ export interface DiscoveredFeed {
 }
 
 /**
- * Known feed MIME types and their corresponding feed types.
+ * Known feed MIME types and their corresponding feed types. Plain
+ * `application/json` isn't one: WordPress advertises its REST API with it, so
+ * every WordPress page would list a bogus feed. Generic XML stays, since older
+ * sites label their RSS with it.
  */
 const FEED_MIME_TYPES: Record<string, DiscoveredFeed["type"]> = {
   "application/rss+xml": "rss",
   "application/atom+xml": "atom",
   "application/feed+json": "json",
-  "application/json": "json",
   "application/xml": "unknown",
   "text/xml": "unknown",
 };
@@ -114,8 +116,6 @@ function resolveUrl(href: string | undefined, baseUrl: string): string | null {
  * - rel="alternate" (or rel containing "alternate")
  * - type="application/rss+xml" or type="application/atom+xml"
  *
- * Uses SAX parsing for efficiency and exits early after </head>.
- *
  * @param html - The HTML content to parse
  * @param baseUrl - The base URL for resolving relative URLs
  * @returns An array of discovered feeds (may be empty)
@@ -163,12 +163,6 @@ export function discoverFeeds(html: string, baseUrl: string): DiscoveredFeed[] {
           // Extract title if present
           title: attribs.title || undefined,
         });
-      }
-    },
-    onclosetag(name) {
-      // Exit early after </head> - no feed links in body
-      if (name === "head") {
-        parser.pause();
       }
     },
   });

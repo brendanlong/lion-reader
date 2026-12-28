@@ -4,6 +4,9 @@
  * the compat APIs convert client errors to their own (`withClientErrors`).
  */
 
+import * as Sentry from "@sentry/nextjs";
+import { URL_IS_FEED } from "@/lib/app-error-codes";
+import { logger } from "@/lib/logger";
 import { formatWait } from "@/lib/format";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
@@ -25,7 +28,7 @@ const errorCodeToTRPCCode = {
   BLOCKED_SENDER_NOT_FOUND: "NOT_FOUND",
   TOKEN_NOT_FOUND: "NOT_FOUND",
   VALIDATION_ERROR: "BAD_REQUEST",
-  URL_IS_FEED: "BAD_REQUEST",
+  [URL_IS_FEED]: "BAD_REQUEST",
   EMAIL_ALREADY_EXISTS: "BAD_REQUEST",
   OAUTH_PROVIDER_NOT_CONFIGURED: "BAD_REQUEST",
   OAUTH_CALLBACK_FAILED: "BAD_REQUEST",
@@ -150,12 +153,12 @@ export const errors = {
 
   /**
    * The URL a caller tried to save is actually a feed, not an article. The
-   * message is the machine-readable token `URL_IS_FEED` (tRPC does not ship the
-   * `cause` to clients, so the web share/save UI matches on the message — same
-   * pattern as the NEEDS_GOOGLE_* codes) so the PWA can route the user to the
-   * Subscribe page instead of failing the save.
+   * message is the code itself (tRPC does not ship the `cause` to clients, so
+   * the web share/save UI matches on the message — same pattern as the
+   * NEEDS_GOOGLE_* codes) so the PWA can route the user to the Subscribe page
+   * instead of failing the save.
    */
-  urlIsFeed: (url: string) => createError("URL_IS_FEED", "URL_IS_FEED", { url }),
+  urlIsFeed: (url: string) => createError(URL_IS_FEED, URL_IS_FEED, { url }),
 
   emailExists: () =>
     createError("EMAIL_ALREADY_EXISTS", "An account with this email already exists"),
@@ -246,10 +249,7 @@ export const errors = {
       url,
     }),
 
-  /**
-   * A URL's content isn't a feed. The subscribe page matches the "Failed to
-   * parse feed" prefix to fall back to discovery.
-   */
+  /** A URL's content isn't a feed. */
   parseError: () =>
     createError(
       "PARSE_ERROR",
@@ -425,6 +425,19 @@ export function markReported(error: TRPCError): void {
   reportedErrors.add(error);
 }
 
-export function wasReported(error: TRPCError): boolean {
-  return reportedErrors.has(error);
+/**
+ * Logs and reports a failed request to Sentry, unless it's a client error
+ * (see isClientError) or one its thrower already reported (see markReported).
+ * Every API surface reports through this; `context` names the request, never
+ * its input, which can carry the user's content or credentials.
+ */
+export function reportUnexpectedError(
+  error: TRPCError,
+  logMessage: string,
+  context: { tags: Record<string, string>; extra: Record<string, unknown> }
+): void {
+  if (isClientError(error) || reportedErrors.has(error)) return;
+
+  logger.error(logMessage, { ...context.tags, ...context.extra, error: error.message });
+  Sentry.captureException(error, context);
 }

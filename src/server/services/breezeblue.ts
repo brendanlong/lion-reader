@@ -13,13 +13,12 @@ import { z } from "zod";
 import { USER_AGENT } from "@/server/http/user-agent";
 import { pcmOrWav, type PcmStream } from "@/server/services/speech-encoding";
 import { providerError } from "@/server/services/provider-errors";
-import { CatalogCache } from "@/server/services/catalog-cache";
+import { CATALOG_TIMEOUT_MS, CatalogCache } from "@/server/services/catalog-cache";
 
 /** Overridable for tests, like the SDKs' `CEREBRAS_BASE_URL`. */
 function apiUrl(): string {
   return process.env.BREEZEBLUE_BASE_URL ?? "https://api.breeze.blue/v1";
 }
-const CATALOG_TIMEOUT_MS = 15_000;
 /** Short, so a voice favorited on BreezeBlue shows up soon. */
 const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
 /**

@@ -428,6 +428,8 @@ test("entry_state_changed event syncs read state and counts across lists without
     counts,
     subscriptionIds: [taggedFeed.subscriptionId],
     tagLists: (await listEntryTagLists(db, user.id, [firstPost.id])).get(firstPost.id)!,
+    score: null,
+    positions: {},
   });
 
   // Read state and affected counts update from the event's absolute values...
@@ -578,6 +580,8 @@ test("entry_state_changed for the last unread entry clears subscription and tag 
     counts,
     subscriptionIds: [taggedFeed.subscriptionId],
     tagLists: (await listEntryTagLists(db, user.id, [lastEntry.id])).get(lastEntry.id)!,
+    score: null,
+    positions: {},
   });
 
   // The sidebar defaults to unread-only mode, so once the subscription's

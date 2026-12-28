@@ -56,6 +56,7 @@ const TIME_FIELDS = new Set([
   "asOf",
   "unreadCountAsOf",
   "updatedAt",
+  "entryUpdatedAt",
   "readChangedAt",
   "starredChangedAt",
   "subscribedAt",

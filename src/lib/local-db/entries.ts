@@ -100,8 +100,7 @@ function toEntryRow(entry: EntryRow): EntryRow {
     subscriptionId: entry.subscriptionId,
     subscriptionIds: entry.subscriptionIds,
     positions: entry.positions,
-    // Unknown when a server a release behind sent none (during a deploy).
-    tagLists: entry.tagLists ?? null,
+    tagLists: entry.tagLists,
     type: entry.type,
     url: entry.url,
     title: entry.title,

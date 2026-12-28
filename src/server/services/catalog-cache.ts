@@ -5,6 +5,12 @@
  * outage shouldn't take the voices it already listed away.
  */
 
+/**
+ * How long one catalog request to a provider may take. Kept short, since a
+ * completion can wait on its model's catalog before its own request starts.
+ */
+export const CATALOG_TIMEOUT_MS = 15_000;
+
 interface Entry<V> {
   expiresAt: number;
   /** Absent until the first fetch succeeds. */
