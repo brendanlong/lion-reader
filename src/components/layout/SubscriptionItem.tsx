@@ -60,7 +60,7 @@ export function SubscriptionItem({
         aria-current={isActive ? "page" : undefined}
         className={`ui-text-sm flex min-h-[44px] min-w-0 flex-1 items-center justify-between rounded-md px-3 py-2 transition-colors ${
           isActive
-            ? "control-outline bg-surface-muted text-body"
+            ? "control-outline bg-surface-nav-current text-body"
             : "control-outline-none text-body hover:bg-surface-muted"
         }`}
       >
