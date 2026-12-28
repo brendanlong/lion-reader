@@ -6,7 +6,7 @@
  * still come up.
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 // prettier-ignore
 const TAGS = [
