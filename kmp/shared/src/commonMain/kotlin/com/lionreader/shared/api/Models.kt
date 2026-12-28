@@ -142,6 +142,27 @@ data class EntryState(
 
 @Serializable data class BulkStateResponse(val entries: List<EntryState>)
 
+/**
+ * Where the user stopped reading an entry (#2490): an element as narration numbers the article, and
+ * the start of its text. [updatedAt] is when they were there, on the server's clock.
+ */
+@Serializable
+data class ServerReadingPosition(val element: Int, val fingerprint: String, val updatedAt: String)
+
+@Serializable data class ReadingPositionResponse(val readingPosition: ServerReadingPosition?)
+
+/** As [MarkReadRequest]: [changedAt] is when the reader was there, on the device's clock. */
+@Serializable
+data class SetReadingPositionRequest(
+    val element: Int,
+    val fingerprint: String,
+    val changedAt: String,
+    val clientSentAt: String,
+)
+
+/** The position the server stores after the write: a later one, if it had one. */
+@Serializable data class SetReadingPositionResponse(val readingPosition: ServerReadingPosition)
+
 @Serializable data class TagRef(val id: String, val name: String, val color: String? = null)
 
 /**

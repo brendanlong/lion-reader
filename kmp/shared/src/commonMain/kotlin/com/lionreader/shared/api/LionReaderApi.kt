@@ -126,6 +126,24 @@ class LionReaderApi(private val http: HttpClient, private val auth: AppAuth) {
             SetStarredRequest.serializer(),
         )
 
+    /** The user's position in the entry, or null if they have none. */
+    suspend fun readingPosition(entryId: String): ServerReadingPosition? =
+        get(ReadingPositionResponse.serializer(), "/entries/$entryId/reading-position") {}
+            .readingPosition
+
+    suspend fun setReadingPosition(
+        entryId: String,
+        request: SetReadingPositionRequest,
+    ): ServerReadingPosition =
+        send(
+                HttpMethod.Put,
+                SetReadingPositionResponse.serializer(),
+                "/entries/$entryId/reading-position",
+                request,
+                SetReadingPositionRequest.serializer(),
+            )
+            .readingPosition
+
     suspend fun listSubscriptions(cursor: String?): SubscriptionPage =
         get(SubscriptionPage.serializer(), "/subscriptions") {
             parameter("limit", ServerLimits.SUBSCRIPTIONS_PAGE_SIZE)

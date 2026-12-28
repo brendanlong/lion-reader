@@ -225,4 +225,52 @@ describe("the app reader's narration", () => {
 
     expect(onScreen()).toEqual(before);
   });
+
+  it("reports the reader's position once the app says they moved, not for its own scrolling", () => {
+    window.lionNarration?.replaceArticle(
+      '<header class="lr-header"><h1>Title</h1></header>' + ARTICLE
+    );
+    // jsdom lays nothing out: each element is 100px tall, under a 50px header.
+    let scrollY = 0;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      const index = Number(this.getAttribute("data-para-id")?.slice("para-".length));
+      const top = 50 + index * 100 - scrollY;
+      return { top, bottom: top + 100 } as DOMRect;
+    });
+    const rects = vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (
+      this: Element
+    ) {
+      return [this.getBoundingClientRect()] as unknown as DOMRectList;
+    });
+    onTestFinished(() => {
+      rect.mockRestore();
+      rects.mockRestore();
+    });
+    const scrollTo = (y: number) => {
+      scrollY = y;
+      document.dispatchEvent(new Event("scroll"));
+    };
+    const positions = () => messages.filter((m) => m.type === "position");
+    // Each element's fingerprint is its text (all short here).
+    const at = (element: number) => ({
+      type: "position",
+      element,
+      fingerprint: document.querySelector(`[data-para-id="para-${element}"]`)?.textContent,
+    });
+    const before = positions().length;
+
+    // The app moving the page (a volume-button page turn) is invisible to the page...
+    scrollTo(250);
+    expect(positions()).toHaveLength(before);
+
+    // ...until it says the reader moved: element 2 is now first on screen.
+    window.lionNarration?.readerMoved();
+    expect(positions().slice(before)).toEqual([at(2)]);
+    scrollTo(350);
+    expect(positions().at(-1)).toEqual(at(3));
+    // A saved position no longer moves a reader who has moved.
+    expect(window.lionNarration?.restorePosition(0, "First paragraph.")).toBe(false);
+  });
 });

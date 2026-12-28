@@ -119,6 +119,11 @@ function EntryContentInner({
   // Keep the neighbours cached for swiping and j/k.
   trpc.entries.get.useQuery({ id: nextEntryId! }, { enabled: !!nextEntryId });
   trpc.entries.get.useQuery({ id: previousEntryId! }, { enabled: !!previousEntryId });
+  trpc.entries.getReadingPosition.useQuery({ id: nextEntryId! }, { enabled: !!nextEntryId });
+  trpc.entries.getReadingPosition.useQuery(
+    { id: previousEntryId! },
+    { enabled: !!previousEntryId }
+  );
 
   // Entry mutations for marking read, starring, etc.
   const { markRead, setStarred } = useEntryMutations();

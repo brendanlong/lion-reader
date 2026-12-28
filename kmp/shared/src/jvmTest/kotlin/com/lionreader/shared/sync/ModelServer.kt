@@ -13,8 +13,12 @@ import com.lionreader.shared.api.GetManyRequest
 import com.lionreader.shared.api.GetManyResponse
 import com.lionreader.shared.api.LionReaderApi
 import com.lionreader.shared.api.MarkReadRequest
+import com.lionreader.shared.api.ReadingPositionResponse
 import com.lionreader.shared.api.SAVED_TYPE
 import com.lionreader.shared.api.ServerLimits
+import com.lionreader.shared.api.ServerReadingPosition
+import com.lionreader.shared.api.SetReadingPositionRequest
+import com.lionreader.shared.api.SetReadingPositionResponse
 import com.lionreader.shared.api.SetStarredRequest
 import com.lionreader.shared.api.StateChange
 import com.lionreader.shared.api.Subscription
@@ -32,6 +36,7 @@ import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
@@ -55,6 +60,8 @@ import kotlinx.serialization.json.jsonObject
  *   id `/subscriptions` reports once the first save has created it;
  * - an entry's score and its position in [collection] (#2064) travel with its state: setting either
  *   is a state change, and lists (sorted by score on request) and entries carry both;
+ * - reading positions (src/server/services/reading-positions.ts) are last-write-wins by when the
+ *   reader was there, rebased like read/star writes; a write answers with the position stored;
  * - requests over the real endpoints' size limits ([ServerLimits]) get a 400.
  *
  * Counts aren't modeled on the wire: the app counts its own entries.
@@ -81,6 +88,7 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
         var score: Double? = null,
         /** By collection, for those of [collections] that give it one. */
         val positions: MutableMap<String, Double> = mutableMapOf(),
+        var readingPosition: StoredPosition? = null,
     ) {
         val updatedSeq: Long
             get() = maxOf(createdSeq, metadataSeq, stateSeq)
@@ -96,6 +104,14 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
         val memberships: List<String>
             get() = (listOfNotNull(origin) + collections).sorted()
     }
+
+    /** A reading position, [updatedAt] when the reader was there. */
+    data class StoredPosition(val element: Int, val fingerprint: String, val updatedAt: Long)
+
+    /** A reading position the server received from the app, after rebasing. */
+    data class PositionWrite(val entryId: String, val position: StoredPosition)
+
+    val positionWrites = mutableListOf<PositionWrite>()
 
     /** A read/star write the server received from the app, after rebasing. */
     data class ClientWrite(
@@ -214,6 +230,16 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
     /** Another device's write, stamped now. */
     fun remoteWrite(entry: Entry, field: String, value: Boolean) =
         write(entry, field, value, clock())
+
+    /** Another device's reading position, stamped now. */
+    fun remotePosition(entry: Entry, element: Int) =
+        writePosition(entry, StoredPosition(element, "Element $element", clock()))
+
+    private fun writePosition(entry: Entry, position: StoredPosition) {
+        val stored = entry.readingPosition
+        if (stored == null || position.updatedAt > stored.updatedAt)
+            entry.readingPosition = position
+    }
 
     private fun write(entry: Entry, field: String, value: Boolean, changedAt: Long): Boolean {
         val watermark = if (field == "read") entry.readChangedAt else entry.starredChangedAt
@@ -342,10 +368,26 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
                     }
                     stateWrite("starred", body.entries, body.starred, body.clientSentAt)
                 }
-                else -> error("unexpected request $path")
+                else -> {
+                    val id = path.removePrefix("/entries/").removeSuffix("/reading-position")
+                    check(path == "/entries/$id/reading-position") { "unexpected request $path" }
+                    val entry =
+                        visible.find { it.id == id }
+                            ?: return@run respond("{}", HttpStatusCode.NotFound, json)
+                    if (request.method == HttpMethod.Put) {
+                        positionWrite(entry, body(request, SetReadingPositionRequest.serializer()))
+                    } else {
+                        encode(
+                            ReadingPositionResponse.serializer(),
+                            ReadingPositionResponse(
+                                entry.readingPosition?.let { entry.served(it) }
+                            ),
+                        )
+                    }
+                }
             }
         // A write that was applied but whose answer never arrives.
-        val lost = path in WRITES && fault()
+        val lost = (path in WRITES || request.method == HttpMethod.Put) && fault()
         requestLog +=
             "${request.method.value} $path ${params.entries()} -> ${if (lost) "lost " else ""}${response}"
         if (lost) respond("{}", HttpStatusCode.ServiceUnavailable, json)
@@ -516,6 +558,22 @@ class ModelServer(private val clock: () -> Long, private val random: Random) {
             BulkStateResponse(states),
         )
     }
+
+    private fun positionWrite(entry: Entry, request: SetReadingPositionRequest): String {
+        val now = clock()
+        val offset = now - Instant.parse(request.clientSentAt).toEpochMilliseconds()
+        val changedAt = minOf(Instant.parse(request.changedAt).toEpochMilliseconds() + offset, now)
+        val position = StoredPosition(request.element, request.fingerprint, changedAt)
+        positionWrites += PositionWrite(entry.id, position)
+        writePosition(entry, position)
+        return encode(
+            SetReadingPositionResponse.serializer(),
+            SetReadingPositionResponse(entry.served(entry.readingPosition!!)),
+        )
+    }
+
+    private fun Entry.served(position: StoredPosition) =
+        ServerReadingPosition(position.element, position.fingerprint, time(position.updatedAt))
 
     private fun Entry.time(millis: Long) = Instant.fromEpochMilliseconds(millis).toString()
 

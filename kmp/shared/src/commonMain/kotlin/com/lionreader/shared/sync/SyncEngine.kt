@@ -9,6 +9,7 @@ import com.lionreader.shared.api.LionReaderApi
 import com.lionreader.shared.api.ListFilter
 import com.lionreader.shared.api.MarkReadRequest
 import com.lionreader.shared.api.ServerLimits
+import com.lionreader.shared.api.SetReadingPositionRequest
 import com.lionreader.shared.api.SetStarredRequest
 import com.lionreader.shared.api.StateChange
 import com.lionreader.shared.api.Subscription
@@ -28,8 +29,8 @@ internal const val CONTENT_BATCH = 50
 private const val RECENTLY_READ_REFRESH = 20
 
 /**
- * Keeps the local store in step with the server: sends the outbox, pulls changes (or the initial
- * window), downloads bodies, and applies retention.
+ * Keeps the local store in step with the server: sends the outbox (with reading positions), pulls
+ * changes (or the initial window), downloads bodies, and applies retention.
  *
  * Every step fetches first and then commits through [SyncWriter], which can't reach the network. So
  * every step is safe to interrupt and repeat: cursors advance only with the data they cover, outbox
@@ -44,6 +45,7 @@ class SyncEngine(
 ) {
     private val writer = SyncWriter(driver)
     private val outboxQueries = LionReaderDatabase(driver).outboxQueries
+    private val positionQueries = LionReaderDatabase(driver).readingPositionQueries
 
     /** Serializes syncs and pulls: everything that reads or writes the cursors. */
     private val mutex = Mutex()
@@ -179,6 +181,14 @@ class SyncEngine(
         writer.storeBodies(listOf(entry), emptyList(), mapOf(entry.id to version), now())
     }
 
+    /**
+     * Gets the user's position in [entryId] from the server (it isn't in `sync.changes`), keeping
+     * it if it's newer than the device's. Throws on network/server failure.
+     */
+    suspend fun refreshReadingPosition(entryId: String) {
+        api.readingPosition(entryId)?.let { writer.mergeServerPosition(entryId, it) }
+    }
+
     // ---- Outbox ----------------------------------------------------------
 
     /**
@@ -210,6 +220,17 @@ class SyncEngine(
                 }
                 writer.commitSent(batch, response)
             }
+        }
+        for (position in positionQueries.selectUnsent().executeAsList()) {
+            val request =
+                SetReadingPositionRequest(
+                    position.element.toInt(),
+                    position.fingerprint,
+                    changedAt = formatMillis(position.updated_at),
+                    clientSentAt = formatMillis(now()),
+                )
+            val stored = sendOrReject { api.setReadingPosition(position.entry_id, request) }
+            writer.commitSentPosition(position, stored)
         }
     }
 

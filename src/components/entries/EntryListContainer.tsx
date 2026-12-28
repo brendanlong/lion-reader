@@ -216,10 +216,12 @@ export function EntryListContainer({
     [setOpenEntryId]
   );
 
-  // Prefetch entry on mousedown (fires ~100-200ms before click)
+  // Prefetch entry on mousedown (fires ~100-200ms before click), with the
+  // reading position, so it opens where it was left rather than jumping there.
   const handleEntryMouseDown = useCallback(
     (entryId: string) => {
       void utils.entries.get.prefetch({ id: entryId });
+      void utils.entries.getReadingPosition.prefetch({ id: entryId });
     },
     [utils]
   );
@@ -249,10 +251,10 @@ export function EntryListContainer({
   // once j/k stops on it. Only if uncached: closing an entry selects it again.
   useEffect(() => {
     if (!selectedEntryId || openEntryId) return;
-    const timer = setTimeout(
-      () => void utils.entries.get.prefetch({ id: selectedEntryId }, { staleTime: Infinity }),
-      SELECTION_PREFETCH_DELAY_MS
-    );
+    const timer = setTimeout(() => {
+      void utils.entries.get.prefetch({ id: selectedEntryId }, { staleTime: Infinity });
+      void utils.entries.getReadingPosition.prefetch({ id: selectedEntryId });
+    }, SELECTION_PREFETCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [selectedEntryId, openEntryId, utils]);
 

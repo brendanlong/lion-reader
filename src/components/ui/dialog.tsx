@@ -117,7 +117,8 @@ export function Dialog({
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      previouslyFocused?.focus();
+      // Without scrolling: an opener in a sticky bar (the reader's) would move the page under it.
+      previouslyFocused?.focus({ preventScroll: true });
     };
   }, [isOpen]);
 
