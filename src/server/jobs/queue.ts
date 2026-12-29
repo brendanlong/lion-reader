@@ -157,6 +157,9 @@ const JOB_DEFINITIONS = {
   // is the progress marker. See src/server/services/getting-started.ts. While a
   // backlog remains it reschedules itself in seconds.
   backfill_getting_started: { payload: emptyPayload, lane: "singleton", reschedulesFast: true },
+  // Sends changed and deleted entries to the search service (native/search),
+  // reading its cursor from the index. See src/server/services/search-index-sync.ts.
+  sync_search_index: { payload: emptyPayload, lane: "singleton", reschedulesFast: true },
   // Process an OPML import in the background.
   process_opml_import: { payload: z.object({ importId: z.string() }), lane: "one_time" },
   // Deletes deleted users' or entries' objects in the public bucket (their

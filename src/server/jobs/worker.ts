@@ -40,6 +40,7 @@ import { handleMonitorFeedHealth } from "./handlers/monitor-feed-health";
 import { handleCleanup } from "./handlers/cleanup";
 import { handleReconcileCounters } from "./handlers/reconcile-counters";
 import { handleBackfillGettingStarted } from "./handlers/backfill-getting-started";
+import { handleSyncSearchIndex } from "./handlers/sync-search-index";
 import type { JobHandlerResult, JobMetadata, OneTimeJobHandlerResult } from "./handlers/types";
 import type { Job } from "../db/schema";
 import { logger as appLogger } from "@/lib/logger";
@@ -207,6 +208,7 @@ const JOB_HANDLERS: {
     return { ...result, consumeForceReprocess: { claimedAt } };
   },
   backfill_getting_started: handleBackfillGettingStarted,
+  sync_search_index: handleSyncSearchIndex,
   process_opml_import: async (payload) => finishOneTime(await handleProcessOpmlImport(payload)),
   delete_stored_objects: async (payload) => finishOneTime(await handleDeleteStoredObjects(payload)),
   delete_full_content_archives: async (payload) =>
