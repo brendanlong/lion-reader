@@ -225,21 +225,6 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.entries_copy_sightings() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  INSERT INTO entry_sightings AS s (entry_id, feed_id, last_seen_at, pushed_at)
-  VALUES (NEW.id, NEW.owner_feed_id, NEW.last_seen_at, NEW.pushed_at)
-  ON CONFLICT (entry_id) DO UPDATE SET
-    last_seen_at = CASE WHEN TG_OP = 'INSERT' OR OLD.last_seen_at IS DISTINCT FROM NEW.last_seen_at
-                        THEN NEW.last_seen_at ELSE s.last_seen_at END,
-    pushed_at = CASE WHEN TG_OP = 'INSERT' OR OLD.pushed_at IS DISTINCT FROM NEW.pushed_at
-                     THEN NEW.pushed_at ELSE s.pushed_at END;
-  RETURN NULL;
-END;
-$$;
-
 CREATE FUNCTION public.reached_tag_lists(p_user uuid[], p_entry uuid[]) RETURNS TABLE(list_id uuid, user_id uuid, entry_id uuid)
     LANGUAGE sql STABLE
     AS $$
@@ -732,7 +717,6 @@ CREATE TABLE public.entries (
     list_unsubscribe_mailto text,
     list_unsubscribe_https text,
     list_unsubscribe_post boolean,
-    last_seen_at timestamp with time zone,
     full_content_cleaned text,
     full_content_fetched_at timestamp with time zone,
     full_content_error text,
@@ -743,9 +727,7 @@ CREATE TABLE public.entries (
     search_vector tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, "left"(((COALESCE(title, ''::text) || ' '::text) || COALESCE(NULLIF(content_cleaned, ''::text), content_original, ''::text)), 300000))) STORED,
     owner_subscription_id uuid,
     owner_user_id uuid,
-    pushed_at timestamp with time zone,
     CONSTRAINT entries_image_url_http CHECK ((image_url ~* '^https?://[^\x01-\x20\x7f"<>]*$'::text)),
-    CONSTRAINT entries_last_seen_only_fetched CHECK (((type = 'web'::public.feed_type) OR (last_seen_at IS NULL))),
     CONSTRAINT entries_list_unsubscribe_https_http CHECK ((list_unsubscribe_https ~* '^https?://[^\x01-\x20\x7f"<>]*$'::text)),
     CONSTRAINT entries_owner_matches_type CHECK ((((type = 'web'::public.feed_type) = (owner_feed_id IS NOT NULL)) AND ((type = 'email'::public.feed_type) = (owner_subscription_id IS NOT NULL)) AND ((type = 'saved'::public.feed_type) = (owner_user_id IS NOT NULL)))),
     CONSTRAINT entries_saved_metadata_only_saved CHECK (((type = 'saved'::public.feed_type) OR ((site_name IS NULL) AND (image_url IS NULL)))),
@@ -1127,7 +1109,6 @@ CREATE VIEW public.visible_entries AS
     e.image_url,
     e.published_at,
     e.fetched_at,
-    e.last_seen_at,
     e.content_hash,
     e.full_content_hash,
     e.spam_score,
@@ -1351,10 +1332,6 @@ CREATE INDEX idx_entries_owner_feed ON public.entries USING btree (owner_feed_id
 
 CREATE INDEX idx_entries_owner_feed_fetched ON public.entries USING btree (owner_feed_id, fetched_at);
 
-CREATE INDEX idx_entries_owner_feed_last_seen ON public.entries USING btree (owner_feed_id, last_seen_at) WHERE (type = 'web'::public.feed_type);
-
-CREATE INDEX idx_entries_owner_feed_pushed ON public.entries USING btree (owner_feed_id, pushed_at) WHERE ((type = 'web'::public.feed_type) AND (pushed_at IS NOT NULL));
-
 CREATE INDEX idx_entries_search_vector ON public.entries USING gin (search_vector);
 
 CREATE INDEX idx_entries_web_guid_canonical ON public.entries USING btree (regexp_replace(guid, '^https?://'::text, 'https://'::text)) WHERE (type = 'web'::public.feed_type);
@@ -1484,10 +1461,6 @@ CREATE UNIQUE INDEX uq_tags_user_lower_name ON public.tags USING btree (user_id,
 CREATE STATISTICS public.entries_guid_canonical_stats ON regexp_replace(guid, '^https?://'::text, 'https://'::text) FROM public.entries;
 
 CREATE TRIGGER entries_changed_at_trigger AFTER UPDATE OF updated_at ON public.entries FOR EACH ROW WHEN ((new.updated_at > old.updated_at)) EXECUTE FUNCTION public.entries_changed_at();
-
-CREATE TRIGGER entries_copy_sightings_insert_trigger AFTER INSERT ON public.entries FOR EACH ROW WHEN (((new.last_seen_at IS NOT NULL) OR (new.pushed_at IS NOT NULL))) EXECUTE FUNCTION public.entries_copy_sightings();
-
-CREATE TRIGGER entries_copy_sightings_update_trigger AFTER UPDATE OF last_seen_at, pushed_at ON public.entries FOR EACH ROW WHEN (((old.last_seen_at IS DISTINCT FROM new.last_seen_at) OR (old.pushed_at IS DISTINCT FROM new.pushed_at))) EXECUTE FUNCTION public.entries_copy_sightings();
 
 CREATE TRIGGER entries_stamp_change_times_trigger BEFORE INSERT OR UPDATE OF updated_at ON public.entries FOR EACH ROW EXECUTE FUNCTION public.stamp_change_times();
 

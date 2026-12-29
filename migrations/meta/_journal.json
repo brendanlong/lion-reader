@@ -1436,6 +1436,20 @@
       "when": 1794701104000,
       "tag": "0205_entry_sightings_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1794701204000,
+      "tag": "0206_visible_entries_without_last_seen",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1794701304000,
+      "tag": "0207_drop_entries_sighting_columns",
+      "breakpoints": true
     }
   ]
 }
