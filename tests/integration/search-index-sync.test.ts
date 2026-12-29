@@ -159,7 +159,6 @@ describe("syncSearchIndex", () => {
         guid: `guid-${early}`,
         contentHash: "hash",
         fetchedAt: new Date(),
-        lastSeenAt: new Date(),
       });
     });
     const late = await createTestEntry(feedId);
