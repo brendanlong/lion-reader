@@ -14,13 +14,14 @@ enum class SyncOutcome {
     DONE,
     /** Try again later, after a backoff. */
     RETRY,
-    /** Give up: signed out. */
+    /** Give up: signed out, or the app needs updating. */
     FAILED,
 }
 
 /**
  * A background sync: a [full] one (article bodies included), or just sending the outbox. Only for
- * an account whose tokens are known to be its. Anything but signing out is tried again later.
+ * an account whose tokens are known to be its. Anything but signing out or the server asking for an
+ * app update is tried again later.
  */
 suspend fun Accounts.runBackgroundSync(full: Boolean, io: CoroutineDispatcher): SyncOutcome {
     val session = account.value ?: return SyncOutcome.DONE
@@ -34,7 +35,11 @@ suspend fun Accounts.runBackgroundSync(full: Boolean, io: CoroutineDispatcher): 
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if (e.apiFailure() == ApiFailure.SignedOut) SyncOutcome.FAILED else SyncOutcome.RETRY
+        when (e.apiFailure()) {
+            ApiFailure.SignedOut,
+            is ApiFailure.UpdateRequired -> SyncOutcome.FAILED
+            else -> SyncOutcome.RETRY
+        }
     }
 }
 
@@ -58,8 +63,8 @@ sealed interface SaveOutcome {
 
 /**
  * Saves a shared link to the account, for a background job that waits for a network. It only gives
- * up when the server rejects the link or the user isn't signed in; anything else is tried again
- * (saving a URL twice just updates the article).
+ * up when the server rejects the link or the user isn't signed in; anything else, an app update the
+ * server asks for included, is tried again (saving a URL twice just updates the article).
  */
 suspend fun ServerConnection.saveLink(url: String): SaveOutcome =
     save("Lion Reader couldn't save this link.") { api.saveArticle(url).title }
@@ -100,6 +105,8 @@ private suspend fun ServerConnection.save(
             return SaveOutcome.IsFeed
         when (val why = e.apiFailure()) {
             ApiFailure.SignedOut -> SaveOutcome.Failed(SIGN_IN_TO_SAVE)
+            // Kept for the updated app to send.
+            is ApiFailure.UpdateRequired -> SaveOutcome.Retry(why.message)
             is ApiFailure.Rejected -> SaveOutcome.Failed(why.message ?: rejected)
             else -> SaveOutcome.Retry(why.message)
         }

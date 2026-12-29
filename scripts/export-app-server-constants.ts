@@ -8,7 +8,7 @@
 
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { URL_IS_FEED } from "../src/lib/app-error-codes";
+import { APP_UPDATE_REQUIRED, URL_IS_FEED } from "../src/lib/app-error-codes";
 import {
   CLOUD_SPEECH_PAUSE_STEP_SECONDS,
   DEFAULT_CLOUD_SPEECH_PAUSE_SECONDS,
@@ -103,6 +103,9 @@ object ServerLimits {
 object AppErrorCodes {
     /** A link to save is a feed: subscribe to it instead. */
     const val URL_IS_FEED = ${string(URL_IS_FEED)}
+
+    /** The server no longer serves this version of the app: the user has to update it. */
+    const val APP_UPDATE_REQUIRED = ${string(APP_UPDATE_REQUIRED)}
 }
 
 /** The server's OAuth client for the app, and the redirects it accepts. */

@@ -132,6 +132,9 @@ class FakeServer {
     /** Status to answer state writes with instead of applying them. */
     var stateWriteFailure: HttpStatusCode? = null
 
+    /** The body [stateWriteFailure] answers with. */
+    var stateWriteFailureBody = "{}"
+
     /**
      * `GET /entries` cursors refused as invalid (400), as by a server that no longer reads them.
      */
@@ -510,7 +513,7 @@ class FakeServer {
     ) =
         (if (ids.size !in 1..ServerLimits.STATE_WRITE_ENTRIES) HttpStatusCode.BadRequest else null)
             ?.let { respond("{}", it, jsonHeaders) }
-            ?: stateWriteFailure?.let { respond("{}", it, jsonHeaders) }
+            ?: stateWriteFailure?.let { respond(stateWriteFailureBody, it, jsonHeaders) }
             ?: duringStateWrite?.let {
                 it()
                 null
@@ -586,3 +589,7 @@ fun FullEntry.listItem() =
         score = score,
         positions = positions,
     )
+
+/** The server's answer to an app older than it serves. */
+const val UPDATE_REQUIRED_BODY =
+    """{"message":"Update the app.","code":"FORBIDDEN","data":{"appErrorCode":"APP_UPDATE_REQUIRED"}}"""

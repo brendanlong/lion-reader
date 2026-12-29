@@ -20,12 +20,19 @@ sealed interface ApiFailure {
 
     /**
      * The request itself can never succeed (400, 404, 422, or a 4xx with an app error code such as
-     * `NEEDS_GOOGLE_SIGNIN`), so what asked for it can be dropped.
+     * `NEEDS_GOOGLE_SIGNIN`, but [UpdateRequired]'s), so what asked for it can be dropped.
      */
     data class Invalid(override val message: String?) : Rejected
 
     /** Any other 4xx (401, 403, 409…): turned down as things stand, not shown to be wrong. */
     data class Refused(override val message: String?) : Rejected
+
+    /**
+     * The server no longer serves this version of the app (`APP_UPDATE_REQUIRED`): nothing works
+     * until the user updates it, after which the same request may well succeed, so nothing is
+     * dropped.
+     */
+    data class UpdateRequired(override val message: String?) : Rejected
 
     /** Try again later: rate limited (429, which says whose limit), or busy (503). */
     data class Busy(override val message: String?) : ApiFailure
@@ -40,6 +47,8 @@ sealed interface ApiFailure {
 fun ApiException.failure(): ApiFailure =
     when {
         status == 0 -> ApiFailure.SignedOut
+        appErrorCode == AppErrorCodes.APP_UPDATE_REQUIRED ->
+            ApiFailure.UpdateRequired(serverMessage)
         status == 408 -> ApiFailure.Unreachable
         status == 429 -> ApiFailure.Busy(serverMessage)
         status == 400 || status == 404 || status == 422 -> ApiFailure.Invalid(serverMessage)

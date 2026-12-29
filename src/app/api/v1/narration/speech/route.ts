@@ -20,6 +20,7 @@
  */
 
 import { MAX_CLOUD_SPEECH_CHARS } from "@/lib/narration/constants";
+import { appUpdateRequiredResponse } from "@/server/auth/android-app-version";
 import { authenticateRouteRequest } from "@/server/auth/route-auth";
 import {
   BodyReadTimeoutError,
@@ -55,7 +56,9 @@ function errorResponse(
 
 export async function POST(req: Request): Promise<Response> {
   const auth = await authenticateRouteRequest(req.headers);
-  if (!auth) return errorResponse(401, "UNAUTHORIZED", "Invalid or expired session");
+  if (auth === "app_update_required") return appUpdateRequiredResponse();
+  if (auth === "unauthenticated")
+    return errorResponse(401, "UNAUTHORIZED", "Invalid or expired session");
   if (!auth.confirmed) {
     return errorResponse(
       403,
