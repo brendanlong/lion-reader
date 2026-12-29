@@ -3,8 +3,8 @@
  *
  * Every integration test needs a user, and most need a feed/subscription/entry
  * behind it. These factories are the one place that knows how to build a valid
- * row, so a change to the schema or to a check constraint (e.g. `last_seen_at`
- * is web-only) is a single edit instead of dozens.
+ * row, so a change to the schema or to a check constraint is a single edit
+ * instead of dozens.
  *
  * Conventions:
  * - Factories return the new row's **id**; tests that need more re-read the row.
@@ -26,6 +26,7 @@ import {
   users,
   feeds,
   entries,
+  entrySightings,
   entrySummaries,
   subscriptions,
   subscriptionTags,
@@ -228,6 +229,10 @@ export interface CreateTestEntryOptions extends Omit<
   userIds?: string[];
   /** Users from `userIds` who have starred the entry. */
   starredBy?: string[];
+  /** A web entry's `entry_sightings.last_seen_at`; defaults to `fetchedAt`. */
+  lastSeenAt?: Date | null;
+  /** A web entry's `entry_sightings.pushed_at`. */
+  pushedAt?: Date | null;
 }
 
 /**
@@ -235,9 +240,9 @@ export interface CreateTestEntryOptions extends Omit<
  * The owner is the entry's type's (#1846): a web entry's feed id, an email's
  * subscription id, a saved article's user id.
  *
- * `lastSeenAt` defaults to `fetchedAt` on web entries (pass `null` for one a
- * WebSub push inserted that no poll has seen) and is forced to null otherwise,
- * because `entries_last_seen_only_fetched` forbids it there.
+ * A web entry also gets its `entry_sightings` row: `lastSeenAt` defaults to
+ * `fetchedAt` (pass `null` for one a WebSub push inserted that no poll has
+ * seen). Other types have none.
  *
  * Note this alone does NOT make the entry visible to a new subscriber: the
  * subscribe-time populate also needs the feed's `lastEntriesUpdatedAt` set and
@@ -249,7 +254,7 @@ export async function createTestEntry(
   owner: string,
   options: CreateTestEntryOptions = {}
 ): Promise<string> {
-  const { userIds, starredBy = [], ...overrides } = options;
+  const { userIds, starredBy = [], lastSeenAt, pushedAt = null, ...overrides } = options;
   const entryId = overrides.id ?? generateUuidv7();
   const now = new Date();
   const type = overrides.type ?? "web";
@@ -267,16 +272,16 @@ export async function createTestEntry(
     fetchedAt,
     publishedAt: fetchedAt,
     ...overrides,
-    // `lastSeenAt` is only permitted on web entries, so it can't come straight
-    // from the overrides: a caller passing `type: "saved"` alongside the
-    // default would violate the check constraint.
-    lastSeenAt:
-      type === "web"
-        ? overrides.lastSeenAt === undefined
-          ? fetchedAt
-          : overrides.lastSeenAt
-        : null,
   });
+
+  if (type === "web") {
+    await db.insert(entrySightings).values({
+      entryId,
+      feedId: owner,
+      lastSeenAt: lastSeenAt === undefined ? fetchedAt : lastSeenAt,
+      pushedAt,
+    });
+  }
 
   if (userIds?.length) {
     await createTestUserEntries(
@@ -344,21 +349,27 @@ export async function createTestEntryBatch(
   }: { type?: "web" | "email" | "saved"; start: Date; stepMs?: number; isSpam?: boolean }
 ): Promise<string[]> {
   const result = await db.execute<{ id: string }>(sql`
+    WITH inserted AS (
     INSERT INTO entries (id, owner_feed_id, owner_subscription_id, owner_user_id, type, guid,
                          title, content_hash, is_spam, fetched_at, published_at, created_at,
-                         updated_at, last_seen_at)
+                         updated_at)
     SELECT x.id,
            CASE WHEN ${type} = 'web' THEN ${owner}::uuid END,
            CASE WHEN ${type} = 'email' THEN ${owner}::uuid END,
            CASE WHEN ${type} = 'saved' THEN ${owner}::uuid END,
            ${type}::feed_type, 'guid-' || x.id, 'Entry ' || x.id, 'hash-' || x.id, ${isSpam},
-           x.at, x.at, x.at, x.at, CASE WHEN ${type} = 'web' THEN x.at END
+           x.at, x.at, x.at, x.at
     FROM (
       SELECT uuidv7() AS id, ${start.toISOString()}::timestamptz + make_interval(secs => i * ${stepMs}::float8 / 1000) AS at, i
       FROM generate_series(0, ${count - 1}::int) AS i
     ) x
     ORDER BY x.i
-    RETURNING id
+    RETURNING id, owner_feed_id, fetched_at
+    ), sighted AS (
+      INSERT INTO entry_sightings (entry_id, feed_id, last_seen_at)
+      SELECT id, owner_feed_id, fetched_at FROM inserted WHERE owner_feed_id IS NOT NULL
+    )
+    SELECT id FROM inserted ORDER BY fetched_at, id
   `);
   return result.rows.map((row) => row.id);
 }

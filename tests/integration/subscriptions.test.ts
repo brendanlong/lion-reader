@@ -13,6 +13,7 @@ import {
   users,
   feeds,
   entries,
+  entrySightings,
   subscriptions,
   userEntries,
   jobs,
@@ -115,7 +116,10 @@ describe("Subscriptions - Subscribe to Existing Feed", () => {
 
       // Second fetch has entries 2, 3, and 4 (entry 1 disappeared, 3 and 4 are new)
       // Entry 2 is updated to current fetch time
-      await db.update(entries).set({ lastSeenAt: fetch2Time }).where(eq(entries.id, entry2Id));
+      await db
+        .update(entrySightings)
+        .set({ lastSeenAt: fetch2Time })
+        .where(eq(entrySightings.entryId, entry2Id));
 
       const entry3Id = await createTestEntry(feedId, {
         guid: "entry-3",

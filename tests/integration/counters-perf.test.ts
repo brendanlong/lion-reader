@@ -132,9 +132,9 @@ describe.skipIf(!process.env.RUN_PERF_TESTS)("Unread counter performance", () =>
       FROM feeds f WHERE f.url LIKE 'https://perf.example.com/feed-%'
     `);
     await db.execute(sql`
-      INSERT INTO entries (id, owner_feed_id, type, guid, title, content_hash, fetched_at, last_seen_at, published_at)
+      INSERT INTO entries (id, owner_feed_id, type, guid, title, content_hash, fetched_at, published_at)
       SELECT gen_random_uuid(), f.id, 'web', 'perf-guid-' || f.id || '-' || g,
-             'Perf Entry', 'hash', now(), now(), now() - (g || ' minutes')::interval
+             'Perf Entry', 'hash', now(), now() - (g || ' minutes')::interval
       FROM feeds f, generate_series(1, ${ENTRIES_PER_FEED}) g
       WHERE f.url LIKE 'https://perf.example.com/feed-%'
     `);

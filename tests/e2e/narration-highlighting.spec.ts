@@ -72,7 +72,6 @@ test("narrates and highlights the shapes that used to be skipped", async ({ page
     contentOriginal: CONTENT,
     publishedAt: now,
     fetchedAt: now,
-    lastSeenAt: now,
     contentHash: crypto.createHash("sha256").update(CONTENT).digest("hex"),
   });
   await giveEntry(db, user.id, entryId, sql`${feed.subscriptionId}::uuid`);

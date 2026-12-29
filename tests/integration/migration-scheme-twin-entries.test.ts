@@ -33,7 +33,8 @@ import {
 // Migration 0137 renamed entries.feed_id to owner_feed_id (and this index with
 // it), so the file's statements are replayed against the current names.
 // Migration 0185 dropped full_content_original, so the statement that merged it
-// (with the rest of the full-content columns) is left out.
+// (with the rest of the full-content columns) is left out, and so is the one
+// merging last_seen_at, which moved to entry_sightings (#2504).
 const INDEX_NAME = "uq_entries_owner_feed_guid_canonical";
 
 const migrationStatements = readFileSync(
@@ -47,7 +48,12 @@ const migrationStatements = readFileSync(
       .replace(/\bfeed_id\b/g, "owner_feed_id")
       .replace(/\buq_entries_feed_guid_canonical\b/g, INDEX_NAME)
   )
-  .filter((statement) => statement.length > 0 && !statement.includes("full_content_original"));
+  .filter(
+    (statement) =>
+      statement.length > 0 &&
+      !statement.includes("full_content_original") &&
+      !statement.includes("SET last_seen_at")
+  );
 
 const createIndexStatement = migrationStatements[migrationStatements.length - 1];
 const mergeStatements = migrationStatements.slice(0, -1);
@@ -128,7 +134,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
 
     const t1 = new Date("2026-08-01T00:00:00Z");
     const t2 = new Date("2026-08-02T00:00:00Z");
-    const t3 = new Date("2026-08-03T00:00:00Z");
     const t4 = new Date("2026-08-04T00:00:00Z");
     const survivorPublishedAt = new Date("2026-07-01T00:00:00Z");
 
@@ -139,7 +144,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
         contentOriginal: "v1",
         contentHash: "hash-v1",
         publishedAt: survivorPublishedAt,
-        lastSeenAt: t1,
       });
       // UUIDv7 ids only order across milliseconds.
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -149,7 +153,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
         contentHash: "hash-v2",
         publishedAt: null,
         fetchedAt: t2,
-        lastSeenAt: t3,
       });
       const [{ loserUpdatedAt }] = await db
         .select({ loserUpdatedAt: entries.updatedAt })
@@ -250,7 +253,6 @@ describe("migration 0109: merge scheme-twin entries", () => {
       expect(merged.contentHash).toBe("hash-v2");
       // Taking the twin's newer content is a change, stamped by the database.
       expect(merged.updatedAt.getTime()).toBeGreaterThan(loserUpdatedAt.getTime());
-      expect(merged.lastSeenAt).toEqual(t3);
       expect(merged.publishedAt).toEqual(survivorPublishedAt);
       expect(await db.select().from(entries).where(eq(entries.id, otherFeedEntry))).toHaveLength(1);
       const savedRows = await db
