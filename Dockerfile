@@ -110,6 +110,32 @@ RUN --mount=type=cache,id=cargo-registry,target=/root/.cargo/registry \
     node native/build.mjs
 
 # =============================================================================
+# Stage 3c: The search service, its own image (fly.search.toml builds this
+# target; the app's image never includes it)
+# =============================================================================
+FROM rust-base AS search-builder
+
+COPY native ./native
+
+# The target dir is a cache mount, so the binary is copied out in the same step.
+RUN --mount=type=cache,id=cargo-registry,target=/root/.cargo/registry \
+    --mount=type=cache,id=cargo-git,target=/root/.cargo/git \
+    --mount=type=cache,id=cargo-target-search,target=/app/native/target \
+    cargo build --release --locked --manifest-path native/Cargo.toml -p lion-reader-search && \
+    cp native/target/release/lion-reader-search /usr/local/bin/lion-reader-search
+
+# The Alpine release rust-base's Node image is built on, so the binary finds
+# the musl and libgcc it was linked against. Dependabot ignores this tag: move
+# it with the Node tags' -alpine suffix.
+FROM alpine:3.24 AS search
+
+RUN apk add --no-cache libgcc
+
+COPY --from=search-builder /usr/local/bin/lion-reader-search /usr/local/bin/lion-reader-search
+
+CMD ["/usr/local/bin/lion-reader-search"]
+
+# =============================================================================
 # Stage 4: Build the application
 # =============================================================================
 FROM base AS builder

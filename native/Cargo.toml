@@ -13,6 +13,7 @@ members = [
   "pdf",
   "readability",
   "sanitizer",
+  "search",
   "sanitizer/core",
   "speech-encoder",
   "speech-encoder/core",

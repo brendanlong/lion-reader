@@ -81,3 +81,50 @@ jobs:
             --build-arg NEXT_PUBLIC_BUILD_TIME="$BUILD_TIME"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  # The search service (fly.search.toml) is its own app with one machine, so a
+  # deploy restarts it and search is briefly unavailable: deploy only when what
+  # its image is built from differs from what's running.
+  deploy-search:
+    name: Deploy search service
+    runs-on: ubuntu-latest
+    # FLY_SEARCH_API_TOKEN is a deploy token for the lion-reader-search app
+    # (`fly tokens create deploy -a lion-reader-search`); FLY_API_TOKEN is
+    # scoped to lion-reader. Same gate as the deploy job above.
+    environment: production
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_SEARCH_API_TOKEN }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Setup Fly.io CLI
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      # Each deploy records a hash of the image's inputs on the machine, so a
+      # change whose own merge didn't deploy (its CI failed) ships with the
+      # next one. A manual run always deploys.
+      - name: Check whether the running image is current
+        id: changed
+        run: |
+          hash="$(git ls-tree -r HEAD -- native/search native/Cargo.toml native/Cargo.lock \
+            rust-toolchain.toml Dockerfile .dockerignore fly.search.toml | sha256sum | cut -d' ' -f1)"
+          deployed="$(flyctl machine list -a lion-reader-search --json \
+            | jq -r '.[0].config.env.SEARCH_SOURCE_HASH // empty')"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$hash" != "$deployed" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Fly.io
+        if: steps.changed.outputs.deploy == 'true'
+        run: >-
+          flyctl deploy --remote-only --config fly.search.toml
+          --env SEARCH_SOURCE_HASH=${{ steps.changed.outputs.hash }}

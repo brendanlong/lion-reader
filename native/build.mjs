@@ -1,8 +1,8 @@
 /**
  * `node native/build.mjs [--debug]` builds every native crate in the native/
- * workspace and copies each artifact next to its crate: native/<crate>/<crate>.node, or,
- * for a crate that is an executable (it has a src/main.rs),
- * native/<crate>/lion-reader-<crate>.
+ * workspace the app uses and copies each artifact next to its crate:
+ * native/<crate>/<crate>.node, or, for a crate that is an executable (it has a
+ * src/main.rs), native/<crate>/lion-reader-<crate>.
  *
  * We deliberately don't use @napi-rs/cli: a .node file is just the cdylib
  * renamed, and the TypeScript definitions are hand-maintained in index.d.ts.
@@ -38,16 +38,24 @@ function replaceFile(from, to) {
   renameSync(temp, to);
 }
 
+/** The search service is its own deploy (fly.search.toml), not part of the app. */
+const OWN_DEPLOY = ["search"];
+const excludeOwnDeploys = OWN_DEPLOY.map((crate) => `--exclude lion-reader-${crate}`).join(" ");
+
 const cargoBuilds = debug
-  ? ["--workspace"]
-  : ["--release --workspace --exclude lion-reader-pdf", "--profile release-pdf -p lion-reader-pdf"];
+  ? [`--workspace ${excludeOwnDeploys}`]
+  : [
+      `--release --workspace ${excludeOwnDeploys} --exclude lion-reader-pdf`,
+      "--profile release-pdf -p lion-reader-pdf",
+    ];
 for (const args of cargoBuilds) {
   execSync(`cargo build ${args}`, { cwd: root, stdio: "inherit" });
 }
 
 const crates = readdirSync(root, { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, "Cargo.toml")))
-  .map((entry) => entry.name);
+  .map((entry) => entry.name)
+  .filter((crate) => !OWN_DEPLOY.includes(crate));
 
 for (const crate of crates) {
   const dir = join(root, crate);

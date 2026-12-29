@@ -96,6 +96,10 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    # The search image's Alpine must match the Alpine suffix of the Node tags
+    # (Dockerfile), which only moves by hand.
+    ignore:
+      - dependency-name: "alpine"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
