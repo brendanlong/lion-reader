@@ -134,6 +134,8 @@ const HTML_SHAPES: Record<string, Shape> = {
     '<mjx-mi><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi>'.repeat(n) +
     "</mjx-math></mjx-container>",
   "unclosed mathjax containers": (n) => "<mjx-container><mjx-math>x".repeat(n),
+  "math images": (n) => '<img src="/api/mathImage?tex=x%5E2">'.repeat(n),
+  "one long math image": (n) => `<img src="/api/mathImage?tex=${"a_b%5Ec+".repeat(n)}">`,
   "formatting reopened per paragraph": (n) => "<a href=/x><b><i><u>" + "<p>x".repeat(n),
   "markup inside a dropped element": (n) => "<svg><foreignObject>" + "<div>x".repeat(n),
   "foreign-content breakouts": (n) => "<svg><g><p>x".repeat(n),

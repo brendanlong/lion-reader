@@ -24,7 +24,11 @@
 //!
 //! MathJax CHTML (`<mjx-container>`) is collected as the tokens arrive,
 //! converted to MathML (`mathjax.rs`) and fed back into the tokenizer in its
-//! place, so it goes through the same allow-list as everything else.
+//! place, so it goes through the same allow-list as everything else. So is
+//! the MathML for a math image (`math_images.rs`). What MathJax feeds back
+//! can hold a math image (in its assistive MathML, or as the tag ending an
+//! unclosed container), but MathML rendered from TeX never holds an `<img>`
+//! or `<mjx-*>`, so every chain ends there.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -51,6 +55,7 @@ use crate::idrefs::{
     SVG_FUNC_IRI_ATTRS,
 };
 use crate::limits::MAX_DOM_DEPTH;
+use crate::math_images::math_image_to_mathml;
 use crate::mathjax::convert_container;
 use crate::nesting::{is_formatting, is_html_whitespace, reconstructs_before};
 use crate::urls::{is_external_link, is_image_url_allowed, split_srcset};
@@ -202,7 +207,8 @@ pub fn sanitize(html: &str, warnings: &mut Vec<String>) -> String {
         let queue = BufferQueue::default();
         queue.push_back(input);
         // `Script` is html5ever's `document.write` hook: the sink stops the
-        // tokenizer after a MathJax container so its MathML can go in front.
+        // tokenizer after a MathJax container or math image so its MathML can
+        // go in front.
         while let TokenizerResult::Script(()) = tokenizer.feed(&queue) {
             let injection = tokenizer.sink.state.borrow_mut().injection.take();
             if let Some(mathml) = injection.filter(|m| !m.is_empty()) {
@@ -493,6 +499,12 @@ impl State {
     fn html_start(&mut self, mut tag: Tag, text_only: bool) -> TokenSinkResult<()> {
         if tag.name == *"image" {
             tag.name = LocalName::from("img");
+        }
+        if tag.name == *"img" {
+            if let Some(mathml) = math_image_to_mathml(&tag.attrs) {
+                self.injection = Some(mathml);
+                return TokenSinkResult::Script(());
+            }
         }
         let name = tag.name.clone();
         if let Some(kind) = raw_text_kind(&name) {
@@ -1400,6 +1412,38 @@ mod tests {
     }
 
     #[test]
+    fn math_images_become_mathml_in_place() {
+        // LessWrong's feed: inline and display math as images of their TeX.
+        let html = concat!(
+            r#"<p>Capacity <img src="https://www.lesswrong.com/api/mathImage?tex=d_%7Bres%7D&amp;display=0" alt="d_{res}" width="29" height="16"> matters.</p>"#,
+            r#"<img src="/api/mathImage?tex=x+%5Cin+X&display=1">"#,
+        );
+        let out = sanitize(html);
+        assert!(!out.contains("<img"), "{out}");
+        assert!(
+            out.contains(r#"Capacity <math display="inline"><msub><mi>d</mi>"#),
+            "{out}"
+        );
+        assert!(out.contains(" matters.</p>"), "{out}");
+        assert!(out.contains(r#"<math display="block">"#), "{out}");
+        assert!(out.contains("<mo>∈</mo>"), "{out}");
+    }
+
+    #[test]
+    fn other_images_and_unrenderable_math_images_degrade_safely() {
+        // Not a math image: no `tex`, or another path.
+        for img in [
+            r#"<img src="https://e.com/api/mathImage?x=1">"#,
+            r#"<img src="https://e.com/api/mathImage/x.png?tex=x">"#,
+        ] {
+            assert!(sanitize(img).contains("<img"), "{img}");
+        }
+        // TeX we can't render shows as escaped source, never as markup.
+        let out = sanitize(r#"<img src="/api/mathImage?tex=%5Cbadcmd%7B%3Cb%3Ex%7D">"#);
+        assert_eq!(out, r"<code>\badcmd{&lt;b&gt;x}</code>");
+    }
+
+    #[test]
     fn mathml_semantics_unwrapped_annotation_dropped() {
         // KaTeX/MathJax output: `<semantics>` wraps the presentation MathML plus
         // a TeX `<annotation>`. `<semantics>` is unwrapped (presentation kept),
@@ -1906,6 +1950,8 @@ mod tests {
             "</svg>",
             r#"<mjx-container class="MathJax"><mjx-math><mjx-mi><mjx-c class="mjx-c1D465"></mjx-c></mjx-mi></mjx-math></mjx-container>"#,
             "<mjx-container>",
+            r#"<img src="/api/mathImage?tex=%5Cbadcmd%7B%3Cstyle%3E%7D">"#,
+            r#"<img src="https://www.lesswrong.com/api/mathImage?tex=x%3Cy&display=1">"#,
             "<img src=q onerror=alert(1)>",
             "img src=q onerror=alert(1)>",
             r#"<iframe src="https://www.youtube.com/embed/abc123">"#,
@@ -2020,6 +2066,7 @@ mod tests {
         // oracle would notice.
         const REPEATED: &[&str] = &[
             "<mjx-container/>",
+            r#"<img src="/api/mathImage?tex=%7B%5Cfrac%7B1%7D%7Bx">"#,
             "<table><p>",
             "<g>",
             "<svg>",

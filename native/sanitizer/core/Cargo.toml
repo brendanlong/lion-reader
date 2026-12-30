@@ -17,6 +17,7 @@ regex = "1"
 # Inline images moved to storage (absolutize.rs): the fetch spec's data: URL
 # parsing, and content-hashed object names.
 data-url = "0.3.2"
+lion-reader-tex = { path = "../../tex" }
 sha2 = "0.11"
 
 [dev-dependencies]
