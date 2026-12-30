@@ -237,9 +237,20 @@ pub(crate) fn attr_allowed(tag: &str, name: &str) -> bool {
         // ours (see `html_attrs`) and nothing else opens a new context, so
         // no source value can hand a page `window.opener`.
         "a" => matches!(name, "href" | "name"),
+        // `align` floats an image left or right, the one layout request feed
+        // markup can make without a stylesheet; value-checked by
+        // `canonical_align`.
         "img" => matches!(
             name,
-            "src" | "srcset" | "sizes" | "alt" | "width" | "height" | "loading" | "decoding"
+            "src"
+                | "srcset"
+                | "sizes"
+                | "alt"
+                | "width"
+                | "height"
+                | "loading"
+                | "decoding"
+                | "align"
         ),
         "source" => matches!(name, "src" | "srcset" | "type" | "media" | "sizes"),
         "video" => matches!(
@@ -261,19 +272,21 @@ pub(crate) fn attr_allowed(tag: &str, name: &str) -> bool {
 }
 
 /// `align` is the one keyword-valued attribute we allow, so its value is
-/// constrained to the three alignments GFM emits — an allow-listed attribute
-/// should never carry an arbitrary string. Returns the canonical spelling, or
-/// None to drop the attribute.
+/// constrained to the three alignments GFM emits on cells, and to `left` and
+/// `right` (a float) on images — an allow-listed attribute should never carry
+/// an arbitrary string. Returns the canonical spelling, or None to drop the
+/// attribute.
 ///
 /// Canonicalizing, not just checking, is what makes the attribute *do*
-/// something: `align` is a presentational hint, so it only takes effect through
-/// the reader CSS, which matches the exact token. Accepting ` CENTER ` (or an
+/// something: on cells `align` is a presentational hint that Typography's CSS
+/// overrides, so it only takes effect through the reader CSS, which matches
+/// the exact token (as do the image float rules). Accepting ` CENTER ` (or an
 /// entity-obfuscated `&#99;enter`) and writing it back raw would leave a cell
 /// that survived sanitization and still rendered unaligned.
-pub(crate) fn canonical_align(value: &str) -> Option<&'static str> {
+pub(crate) fn canonical_align(tag: &str, value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "left" => Some("left"),
-        "center" => Some("center"),
+        "center" if tag != "img" => Some("center"),
         "right" => Some("right"),
         _ => None,
     }

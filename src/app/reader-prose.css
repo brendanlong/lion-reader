@@ -209,6 +209,53 @@
 }
 
 /* =================================
+   Images
+
+   Feeds are written for the browser's default: an image is inline, and one
+   meant to stand alone sits in its own paragraph or <figure>. Tailwind's
+   preflight makes every image a block and Typography gives it 2em margins,
+   which breaks a sentence around any image inside it (icons, emoji, images of
+   formulas). Put the default back.
+
+   `align="left"`/`"right"` (the sanitizer keeps only those) floats an image
+   beside the text; the margins keep the text off it, and the clearfix keeps a
+   float at the end of the article inside it. Half the column at most, so a
+   phone still has room for the text beside it. Lists and blockquotes start
+   below a float: beside it, their bullets and border would be drawn under the
+   image.
+   ================================= */
+
+.reader-prose img {
+  display: inline;
+  vertical-align: baseline;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.reader-prose img[align="left"] {
+  float: left;
+  max-width: 50%;
+  margin: 0.25em 1em 0.5em 0;
+}
+.reader-prose img[align="right"] {
+  float: right;
+  max-width: 50%;
+  margin: 0.25em 0 0.5em 1em;
+}
+
+.reader-prose ul,
+.reader-prose ol,
+.reader-prose blockquote {
+  clear: both;
+}
+
+.reader-prose::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+
+/* =================================
    Layout Tables
 
    Email newsletters lay out the whole message with nested tables, marked

@@ -967,7 +967,7 @@ fn html_attrs<'a>(tag: &str, attrs: &'a [Attribute]) -> Vec<OutAttr<'a>> {
                 Some(kept) => Cow::Owned(kept),
                 None => continue,
             },
-            "align" => match canonical_align(value) {
+            "align" => match canonical_align(tag, value) {
                 Some(canonical) => Cow::Borrowed(canonical),
                 None => continue,
             },
@@ -1640,12 +1640,33 @@ mod tests {
             sanitize(r#"<table><tr><td align="expression(x)">c</td></tr></table>"#),
             "<table><tbody><tr><td>c</td></tr></tbody></table>"
         );
-        // `align` is scoped to cells, not global — including on the legacy-HTML
-        // tags where it used to be valid, which is where it would most plausibly
-        // creep back in from feed markup.
-        for tag in ["p", "table", "tr", "col", "colgroup", "div", "img", "mtd"] {
+        // `align` is scoped to cells and images, not global — including on the
+        // legacy-HTML tags where it used to be valid, which is where it would
+        // most plausibly creep back in from feed markup.
+        for tag in ["p", "table", "tr", "col", "colgroup", "div", "mtd"] {
             let out = sanitize(&format!("<{tag} align=\"center\">x</{tag}>"));
             assert!(!out.contains("align"), "{tag}: {out}");
+        }
+    }
+
+    #[test]
+    fn images_keep_only_float_alignments() {
+        for align in ["left", " RIGHT "] {
+            let out = sanitize(&format!(
+                r#"<img src="https://e.com/a.png" align="{align}">"#
+            ));
+            let canonical = align.trim().to_ascii_lowercase();
+            assert!(
+                out.contains(&format!(r#"align="{canonical}""#)),
+                "{align}: {out}"
+            );
+        }
+        // Vertical alignments (and `center`, which isn't one for images) go.
+        for align in ["center", "middle", "absmiddle", "top"] {
+            let out = sanitize(&format!(
+                r#"<img src="https://e.com/a.png" align="{align}">"#
+            ));
+            assert!(!out.contains("align"), "{align}: {out}");
         }
     }
 
