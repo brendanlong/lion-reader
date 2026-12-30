@@ -1,8 +1,9 @@
 /**
  * `node native/build.mjs [--debug]` builds every native crate in the native/
- * workspace and copies each artifact next to its crate: native/<crate>/<crate>.node, or,
- * for a crate that is an executable (it has a src/main.rs),
- * native/<crate>/lion-reader-<crate>.
+ * workspace and copies each artifact next to its crate: native/<crate>/<crate>.node
+ * for an N-API module (it has a package.json), or, for an executable (it has a
+ * src/main.rs), native/<crate>/lion-reader-<crate>. Any other crate is a
+ * library the others link.
  *
  * We deliberately don't use @napi-rs/cli: a .node file is just the cdylib
  * renamed, and the TypeScript definitions are hand-maintained in index.d.ts.
@@ -57,6 +58,9 @@ for (const crate of crates) {
     const name = `lion-reader-${crate}${process.platform === "win32" ? ".exe" : ""}`;
     replaceFile(join(targetDir, name), join(dir, name));
     console.log(`Built native ${crate} (${profile}) -> ${name}`);
+    continue;
+  }
+  if (!existsSync(join(dir, "package.json"))) {
     continue;
   }
   const lib = `lion_reader_${crate.replaceAll("-", "_")}`;

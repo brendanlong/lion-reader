@@ -1,0 +1,12 @@
+[package]
+name = "lion-reader-tex"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+# LaTeX → MathML, pure Rust: emits MathML core directly, which browsers render
+# natively (no client-side JS or CSS). See the `tex_to_mathml` docs for what
+# it needs guarding against.
+pulldown-latex = "0.8"

@@ -6,10 +6,10 @@
 //! [`absolutize::rewrite_urls`] to Node.
 //!
 //! Sanitizing is one streaming pass (`sanitize.rs`), which also converts
-//! MathJax CHTML to MathML (`mathjax.rs`) on the way through. A rules change
-//! here needs no coordination beyond a deploy: nothing stores a sanitized
-//! copy, so the next read of every entry uses the new rules (see
-//! `src/server/html/CLAUDE.md`).
+//! MathJax CHTML (`mathjax.rs`) and images of TeX (`math_images.rs`) to MathML
+//! on the way through. A rules change here needs no coordination beyond a
+//! deploy: nothing stores a sanitized copy, so the next read of every entry
+//! uses the new rules (see `src/server/html/CLAUDE.md`).
 
 pub mod absolutize;
 mod allowlist;
@@ -17,6 +17,7 @@ pub mod classes;
 pub mod embeds;
 pub mod idrefs;
 pub mod limits;
+mod math_images;
 mod mathjax;
 mod nesting;
 mod sanitize;

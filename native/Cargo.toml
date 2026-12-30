@@ -3,6 +3,7 @@
 #
 # Each N-API module's pure logic lives in a ./core crate so `cargo test` can
 # link it without Node's N-API symbols; the module crate is only the wrapper.
+# A library several modules share (tex) is a top-level crate of its own.
 [workspace]
 resolver = "2"
 members = [
@@ -16,6 +17,7 @@ members = [
   "sanitizer/core",
   "speech-encoder",
   "speech-encoder/core",
+  "tex",
 ]
 
 [profile.release]
