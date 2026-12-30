@@ -1259,7 +1259,7 @@ name = "lion-reader-markdown-core"
 version = "1.0.0"
 dependencies = [
  "comrak",
- "pulldown-latex",
+ "lion-reader-tex",
 ]
 
 [[package]]
@@ -1300,6 +1300,7 @@ dependencies = [
  "base64",
  "data-url",
  "html5ever",
+ "lion-reader-tex",
  "lol_html",
  "regex",
  "scraper",
@@ -1322,6 +1323,13 @@ name = "lion-reader-speech-encoder-core"
 version = "1.0.0"
 dependencies = [
  "fdk-aac-sys",
+]
+
+[[package]]
+name = "lion-reader-tex"
+version = "1.0.0"
+dependencies = [
+ "pulldown-latex",
 ]
 
 [[package]]

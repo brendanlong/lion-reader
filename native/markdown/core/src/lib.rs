@@ -3,7 +3,7 @@
 //! One dialect for every Markdown source in the app (uploads, Markdown URL
 //! saves, GitHub repo files, AI summaries) — see "Parsing" in the root
 //! CLAUDE.md. GitHub Flavored Markdown via comrak, `$…$` / `$$…$$` TeX via
-//! pulldown-latex, both budget-checked.
+//! `lion-reader-tex`, both budget-checked.
 //!
 //! ## Budgets (#1431)
 //!
@@ -12,13 +12,12 @@
 //! caller: the input cap short-circuits before parsing, and the output cap
 //! aborts the formatter mid-write (see [`BudgetWriter`]), so an amplifying
 //! document is rejected while it amplifies instead of after it has built the
-//! whole string. [`MAX_TEX_NESTING_DEPTH`] covers the one cost bytes can't see.
+//! whole string. `lion-reader-tex` guards the TeX costs bytes can't see.
 //!
 //! Being native is also what lets a render be handed to the libuv thread pool
 //! (`renderMarkdownAsync`), the way the sanitizer and Readability extractor
 //! already are, so a large document never blocks the event loop.
 
-use std::convert::Infallible;
 use std::fmt::{self, Write};
 use std::sync::Mutex;
 
@@ -26,8 +25,7 @@ use comrak::adapters::{HeadingAdapter, HeadingMeta};
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::options::Plugins;
 use comrak::{format_html_with_plugins, parse_document, Anchorizer, Arena, Options};
-use pulldown_latex::config::{DisplayMode, RenderConfig};
-use pulldown_latex::{push_mathml, Parser, Storage};
+use lion_reader_tex::tex_to_mathml;
 
 /// Byte budgets for a single render. Both are supplied by the caller so the
 /// limits stay configurable from `usageLimitsConfig` rather than baked in here.
@@ -159,119 +157,6 @@ fn options() -> Options<'static> {
     options
 }
 
-/// Maximum group nesting depth of a single TeX expression.
-///
-/// pulldown-latex is **quadratic in nesting depth** — measured on
-/// `$$\frac{1}{\frac{1}{…}}$$`, depth 1k/2k/4k/8k/16k costs 17/66/268/1060/4351
-/// ms — and neither budget can stop it, because the cost is paid inside one
-/// `push_mathml` call that produces a *small* result. A 1 MB document of
-/// `$${{{{…}}}}$$` would pin a thread-pool thread for minutes, which is worse
-/// than the event-loop stall #1431 set out to fix (and harder to see, since it
-/// no longer shows up as event-loop delay).
-///
-/// Real math is nowhere near this: KaTeX's own test corpus tops out in the low
-/// tens, so anything past this cap is a bomb, not a document. Over-deep TeX
-/// degrades to escaped source like any other TeX we can't render.
-const MAX_TEX_NESTING_DEPTH: usize = 64;
-
-/// Deepest group nesting in a TeX expression.
-///
-/// Deliberately over-counts rather than under-counts (`\begin{matrix}` scores
-/// both its `\begin` and its braces): this is a safety cap, so guessing high is
-/// the harmless direction. Works on bytes so a multi-byte character after a
-/// backslash can't split a `char` boundary.
-fn tex_nesting_depth(tex: &str) -> usize {
-    let bytes = tex.as_bytes();
-    let mut depth: i32 = 0;
-    let mut deepest: i32 = 0;
-    let mut i = 0;
-
-    while i < bytes.len() {
-        let rest = &bytes[i..];
-        let step = if rest[0] == b'\\' {
-            if rest.starts_with(br"\left") || rest.starts_with(br"\begin") {
-                depth += 1;
-            } else if rest.starts_with(br"\right") || rest.starts_with(br"\end") {
-                depth -= 1;
-            }
-            // Skip the escaped character too, so `\{` and `\}` (literal braces,
-            // not grouping) don't count.
-            2
-        } else {
-            match rest[0] {
-                b'{' => depth += 1,
-                b'}' => depth -= 1,
-                _ => {}
-            }
-            1
-        };
-        deepest = deepest.max(depth);
-        i += step;
-    }
-
-    deepest.max(0) as usize
-}
-
-/// The TeX source, escaped, as a `<code>` element.
-///
-/// What every expression we can't render degrades to — the author still sees
-/// what they wrote, in the shape of the thing it is.
-fn escaped_tex(tex: &str) -> String {
-    let mut fallback = String::from("<code>");
-    // An escape failure here can only be an allocation problem; the partial
-    // string is still valid HTML, so there is nothing useful to do about it.
-    let _ = comrak::html::escape(&mut fallback, tex);
-    fallback.push_str("</code>");
-    fallback
-}
-
-/// Renders one `$…$` / `$$…$$` span to MathML.
-///
-/// Malformed TeX must never fail the document, so anything unrenderable — a
-/// parse error, an unsupported macro, nesting past [`MAX_TEX_NESTING_DEPTH`] —
-/// degrades to [`escaped_tex`].
-///
-/// The parse is deliberately run to completion **before** rendering rather than
-/// streamed into `push_mathml`, because pulldown-latex's own error rendering
-/// writes the offending TeX into `<mtext>` **unescaped** (`mathml.rs`, the
-/// `Err(e)` arm of `write_event`). Since `render.unsafe` passes our output
-/// through verbatim, a `$\badcmd{<style>x}$` would inject a live element into
-/// the article — and the read-path sanitizer, doing exactly what it should with
-/// an unclosed `<style>`, would drop the entire rest of the entry. Handling the
-/// error ourselves means no attacker-controlled bytes ever reach the output
-/// except through `escape`.
-fn math_to_mathml(tex: &str, display: bool) -> String {
-    if tex_nesting_depth(tex) > MAX_TEX_NESTING_DEPTH {
-        return escaped_tex(tex);
-    }
-
-    let storage = Storage::new();
-    let Ok(events) = Parser::new(tex, &storage).collect::<Result<Vec<_>, _>>() else {
-        return escaped_tex(tex);
-    };
-
-    let config = RenderConfig {
-        display_mode: if display {
-            DisplayMode::Block
-        } else {
-            DisplayMode::Inline
-        },
-        // No `annotation` (the TeX source): the read-path sanitizer drops
-        // `<annotation>` anyway, so emitting one is pure amplification.
-        ..Default::default()
-    };
-
-    let mut mathml = String::new();
-    match push_mathml(
-        &mut mathml,
-        events.into_iter().map(Ok::<_, Infallible>),
-        config,
-    ) {
-        Ok(()) => mathml,
-        Err(_) => escaped_tex(tex),
-    }
-}
-
 /// Replaces every math node with its rendered MathML, in place.
 ///
 /// Iterative rather than recursive: node depth follows the document's nesting,
@@ -294,7 +179,7 @@ fn rewrite_math<'a>(root: &'a AstNode<'a>, max_output_bytes: usize) -> Result<()
             continue;
         };
 
-        let mathml = math_to_mathml(&math.literal, math.display_math);
+        let mathml = tex_to_mathml(&math.literal, math.display_math);
         if mathml.len() > budget {
             return Err(RenderError::OutputTooLarge);
         }
@@ -451,15 +336,6 @@ mod tests {
     }
 
     #[test]
-    fn does_not_emit_the_tex_source_as_an_annotation() {
-        // An `<annotation>` holding the TeX source would be pure amplification:
-        // the read-path sanitizer drops it.
-        let out = html("$E = mc^2$\n");
-        assert!(!out.contains("<annotation"), "{out}");
-        assert!(!out.contains("E = mc^2"), "{out}");
-    }
-
-    #[test]
     fn does_not_read_prose_dollar_amounts_as_math() {
         let out = html("It costs $5 and $10 today.\n");
         assert!(out.contains("It costs $5 and $10 today."), "{out}");
@@ -471,70 +347,6 @@ mod tests {
         let out = html("Broken: $\\badcmd{x}$ and text after.\n");
         assert!(out.contains("text after"), "{out}");
         assert!(out.contains("<code>"), "{out}");
-    }
-
-    #[test]
-    fn never_emits_unescaped_tex_from_a_failed_render() {
-        // pulldown-latex's own error rendering writes the offending TeX into
-        // `<mtext>` unescaped, and `render.unsafe` would pass that through. The
-        // injected element below reached the read-path sanitizer as an unclosed
-        // `<style>`, which correctly dropped the entire rest of the entry.
-        let out = html("$\\badcmd{<style>x}$\n\nA later paragraph.\n");
-        assert!(!out.contains("<style>"), "{out}");
-        assert!(out.contains("&lt;style&gt;"), "{out}");
-        assert!(out.contains("A later paragraph."), "{out}");
-    }
-
-    #[test]
-    fn escapes_tex_that_closes_its_own_container() {
-        // `<b` is not an attack, just an unsupported macro next to a `<`
-        // comparison — the shape that makes this reachable by accident.
-        let out = html("$\\bm{a}<b$\n");
-        assert!(!out.contains("<b>"), "{out}");
-        assert!(out.contains("&lt;b"), "{out}");
-    }
-
-    // ---- TeX nesting depth ----
-
-    #[test]
-    fn counts_nesting_depth_without_counting_escaped_braces() {
-        assert_eq!(tex_nesting_depth("x"), 0);
-        assert_eq!(tex_nesting_depth("\\frac{1}{2}"), 1);
-        assert_eq!(tex_nesting_depth("\\frac{\\frac{1}{2}}{3}"), 2);
-        assert_eq!(tex_nesting_depth("\\left(x\\right)"), 1);
-        // `\{` and `\}` are literal braces, not grouping.
-        assert_eq!(tex_nesting_depth("\\{x\\}"), 0);
-        // A multi-byte character right after a backslash must not panic.
-        assert_eq!(tex_nesting_depth("\\¢{x}"), 1);
-    }
-
-    #[test]
-    fn degrades_tex_nested_past_the_depth_cap() {
-        let deep = format!(
-            "${}x{}$",
-            "\\frac{1}{".repeat(MAX_TEX_NESTING_DEPTH + 1),
-            "}".repeat(MAX_TEX_NESTING_DEPTH + 1)
-        );
-        let out = html(&deep);
-        assert!(out.contains("<code>"), "{out}");
-        assert!(!out.contains("<math"), "{out}");
-    }
-
-    #[test]
-    fn still_renders_tex_at_the_depth_cap() {
-        // The cap must sit far above real math, not clip it.
-        let deep = format!("${}x{}$", "\\frac{1}{".repeat(20), "}".repeat(20));
-        assert!(html(&deep).contains("<math"), "depth 20 must still render");
-    }
-
-    #[test]
-    fn does_not_spend_quadratic_time_on_deeply_nested_tex() {
-        // pulldown-latex is quadratic in nesting depth and the budgets can't see
-        // it: the cost is paid inside one call that returns a *small* result.
-        // Unguarded, this input took ~180 s (#1431 review). Not a wall-clock
-        // assertion — the point is that it completes at all.
-        let bomb = format!("${}x{}$", "\\frac{1}{".repeat(100_000), "}".repeat(100_000));
-        assert!(html(&bomb).contains("<code>"));
     }
 
     // ---- budgets ----
