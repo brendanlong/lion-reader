@@ -1450,6 +1450,13 @@
       "when": 1794701304000,
       "tag": "0207_drop_entries_sighting_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1794787704000,
+      "tag": "0208_feeds_fetch_schedule",
+      "breakpoints": true
     }
   ]
 }

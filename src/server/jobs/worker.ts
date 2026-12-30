@@ -15,7 +15,6 @@ import {
   calculateExceptionRetryDelayMs,
   claimJob as claimRegularJob,
   claimSingletonJob,
-  claimFeedJob,
   claimFullContentJob,
   DEFAULT_JOB_TIMEOUT_MS,
   finishJob,
@@ -31,6 +30,7 @@ import {
   type JobType,
 } from "./queue";
 import { handleFetchFeed } from "./handlers/fetch-feed";
+import { claimDueFeed, finishThrownFeedFetch } from "../feed/fetch-schedule";
 import { handleRenewWebsub } from "./handlers/renew-websub";
 import { handleProcessOpmlImport } from "./handlers/process-opml-import";
 import { handleDeleteFullContentArchives } from "./handlers/delete-full-content-archives";
@@ -41,18 +41,18 @@ import { handleCleanup } from "./handlers/cleanup";
 import { handleReconcileCounters } from "./handlers/reconcile-counters";
 import { handleBackfillGettingStarted } from "./handlers/backfill-getting-started";
 import type { JobHandlerResult, JobMetadata, OneTimeJobHandlerResult } from "./handlers/types";
-import type { Job } from "../db/schema";
+import type { Feed, Job } from "../db/schema";
 import { logger as appLogger } from "@/lib/logger";
 import * as Sentry from "@sentry/nextjs";
 import { trackJobProcessed } from "../metrics/metrics";
 import { getMaintenance } from "../services/site-status";
-import { createWorkerCore, type WorkerLogger, type Worker } from "./worker-core";
+import { createWorkerCore, type WorkerLogger, type Worker, type WorkItem } from "./worker-core";
 
 export type { WorkerLogger, Worker } from "./worker-core";
 
 /**
- * How often the claim loop checks singleton jobs *before* feed jobs. Feed jobs
- * normally win the race for throughput, but a large `fetch_feed` backlog (after
+ * How often the claim loop checks singleton jobs *before* feeds. Feeds
+ * normally win the race for throughput, but a large feed-fetch backlog (after
  * downtime or an OPML import) would otherwise starve the singleton maintenance
  * jobs (`SINGLETON_JOB_TYPES` in queue.ts — renew_websub, monitor_feed_health,
  * cleanup) forever. Every Nth claim we look at
@@ -92,15 +92,15 @@ export interface WorkerConfig {
  * round-robin ordering below is unit-testable without touching the database
  * (production passes the real queue functions).
  */
-export interface WorkerClaimDeps {
-  /** Due-job claim for regular (non-feed, non-singleton, non-full-content) jobs. */
-  claimRegular: () => Promise<Job | null>;
-  /** Data-driven fetch_feed claim (only feeds with active subscribers). */
-  claimFeed: () => Promise<Job | null>;
+export interface WorkerClaimDeps<T> {
+  /** Due-job claim for one-time jobs other than full-content ones. */
+  claimRegular: () => Promise<T | null>;
+  /** A due feed's fetch (`claimDueFeed`). */
+  claimFeed: () => Promise<T | null>;
   /** Due-gated singleton claim. */
-  claimSingleton: (type: JobType) => Promise<Job | null>;
+  claimSingleton: (type: JobType) => Promise<T | null>;
   /** Concurrency-capped fetch_full_content claim (see `claimFullContentJob`). */
-  claimFullContent: () => Promise<Job | null>;
+  claimFullContent: () => Promise<T | null>;
 }
 
 /**
@@ -113,10 +113,10 @@ export const FULL_CONTENT_PRIORITY_CYCLE = 2;
  * Builds the worker's claim function. Priority order:
  *
  * 1. Regular jobs (`process_opml_import`) — user-triggered, always first.
- * 2. Feed, singleton and `fetch_full_content` jobs — round-robined. On most
+ * 2. Feed fetches, singleton and `fetch_full_content` jobs — round-robined. On most
  *    cycles feeds go first (throughput). Every SINGLETON_PRIORITY_INTERVAL-th
  *    cycle singletons go first, so an overdue maintenance job is claimed within
- *    a few cycles even under a deep fetch_feed backlog; and one other cycle per
+ *    a few cycles even under a deep feed-fetch backlog; and one other cycle per
  *    interval (FULL_CONTENT_PRIORITY_CYCLE) puts full-content jobs first, so
  *    pushed entries get their turn under a feed backlog too. Whichever category
  *    goes first, the others are still tried if it has nothing to claim — none
@@ -136,10 +136,10 @@ export const FULL_CONTENT_PRIORITY_CYCLE = 2;
  * Exported for unit tests (which inject fake claim deps to verify the
  * ordering); production calls it only from `createWorker` below.
  */
-export function createWorkerClaimJob(deps: WorkerClaimDeps): () => Promise<Job | null> {
+export function createWorkerClaimJob<T>(deps: WorkerClaimDeps<T>): () => Promise<T | null> {
   // Try singleton jobs. claimSingleton only returns a due job, so checking these
   // ahead of feeds costs a few indexed no-op lookups when nothing is due.
-  async function tryClaimSingletonJob(): Promise<Job | null> {
+  async function tryClaimSingletonJob(): Promise<T | null> {
     for (const singletonType of SINGLETON_JOB_TYPES) {
       const singletonJob = await deps.claimSingleton(singletonType);
       if (singletonJob) {
@@ -149,7 +149,7 @@ export function createWorkerClaimJob(deps: WorkerClaimDeps): () => Promise<Job |
     return null;
   }
 
-  async function firstClaimed(claims: Array<() => Promise<Job | null>>): Promise<Job | null> {
+  async function firstClaimed(claims: Array<() => Promise<T | null>>): Promise<T | null> {
     for (const claim of claims) {
       const job = await claim();
       if (job) {
@@ -162,8 +162,8 @@ export function createWorkerClaimJob(deps: WorkerClaimDeps): () => Promise<Job |
   // Round-robin counter deciding which category is checked first.
   let claimCounter = 0;
 
-  return async function claimJob(): Promise<Job | null> {
-    // First try to claim a regular job (OPML imports). Feed and full-content
+  return async function claimJob(): Promise<T | null> {
+    // First try to claim a regular job (OPML imports). Feeds and full-content
     // jobs have their own claims in the rotation below.
     const regularJob = await deps.claimRegular();
     if (regularJob) {
@@ -182,8 +182,7 @@ export function createWorkerClaimJob(deps: WorkerClaimDeps): () => Promise<Job |
   };
 }
 
-type WorkerJobResult = Omit<JobHandlerResult, "nextRunAt"> &
-  Pick<FinishJobOptions, "nextRunAt" | "consumeForceReprocess">;
+type WorkerJobResult = Omit<JobHandlerResult, "nextRunAt"> & Pick<FinishJobOptions, "nextRunAt">;
 
 function finishOneTime(result: OneTimeJobHandlerResult): WorkerJobResult {
   return { ...result, nextRunAt: null };
@@ -198,14 +197,6 @@ type SelfSchedulingJobType = Exclude<JobType, FixedIntervalJobType>;
 const JOB_HANDLERS: {
   [K in SelfSchedulingJobType]: (payload: JobPayloads[K], job: Job) => Promise<WorkerJobResult>;
 } = {
-  fetch_feed: async (payload) => {
-    // The one-shot forceReprocess token observed at claim (null for an
-    // ordinary poll). On a successful run finishJob consumes it with optimistic
-    // concurrency, or re-runs now if a subscribe re-armed the job mid-run.
-    const claimedAt = payload.forceReprocessRequestedAt ?? null;
-    const result = await handleFetchFeed(payload, { forceReprocess: claimedAt !== null });
-    return { ...result, consumeForceReprocess: { claimedAt } };
-  },
   backfill_getting_started: handleBackfillGettingStarted,
   process_opml_import: async (payload) => finishOneTime(await handleProcessOpmlImport(payload)),
   delete_stored_objects: async (payload) => finishOneTime(await handleDeleteStoredObjects(payload)),
@@ -247,6 +238,20 @@ function runSelfSchedulingHandler<K extends SelfSchedulingJobType>(
   return JOB_HANDLERS[type](getJobPayload(job, type), job);
 }
 
+/** How feed fetches are labeled in logs and metrics. */
+const FEED_FETCH_TYPE = "fetch_feed";
+
+/** What the worker runs: a job, or a feed due for a fetch. */
+type Work = WorkItem & { consecutiveFailures: number } & (
+    { kind: "job"; job: Job } | { kind: "feed"; feed: Feed }
+  );
+
+function workFields(
+  item: WorkItem & { consecutiveFailures: number }
+): Omit<Work, "kind" | "job" | "feed"> {
+  return { id: item.id, type: item.type, consecutiveFailures: item.consecutiveFailures };
+}
+
 /**
  * Default structured logger.
  */
@@ -273,14 +278,19 @@ export function createWorker(config: WorkerConfig = {}): Worker {
 
   // Default claim function - tries different job types in priority order:
   // 1. Regular jobs (process_opml_import) - user-triggered, highest priority
-  // 2. Feed jobs (fetch_feed), singleton jobs (renew_websub, etc.) and
+  // 2. Feed fetches, singleton jobs (renew_websub, etc.) and
   //    fetch_full_content jobs - round-robined so none can starve the others
   //    (see createWorkerClaimJob).
-  const claimJob = createWorkerClaimJob({
-    claimRegular: claimRegularJob,
-    claimFeed: claimFeedJob,
-    claimSingleton: claimSingletonJob,
-    claimFullContent: claimFullContentJob,
+  const asJobWork = (job: Job | null): Work | null =>
+    job && { kind: "job", ...workFields(job), job };
+  const claimJob = createWorkerClaimJob<Work>({
+    claimRegular: async () => asJobWork(await claimRegularJob()),
+    claimFeed: async () => {
+      const feed = await claimDueFeed();
+      return feed && { kind: "feed", ...workFields({ ...feed, type: FEED_FETCH_TYPE }), feed };
+    },
+    claimSingleton: async (type) => asJobWork(await claimSingletonJob(type)),
+    claimFullContent: async () => asJobWork(await claimFullContentJob()),
   });
 
   // Maintenance-mode guard: while maintenance is on, claim nothing so the worker
@@ -293,7 +303,7 @@ export function createWorker(config: WorkerConfig = {}): Worker {
   // maintenance too, and again after maintenance, whose migrations may have
   // touched the rows. A failure surfaces as a claim error and is retried.
   let singletonsSeeded = false;
-  const guardedClaimJob = async (): Promise<Job | null> => {
+  const guardedClaimJob = async (): Promise<Work | null> => {
     const { enabled } = await getMaintenance();
     if (enabled) {
       if (!maintenancePaused) {
@@ -314,45 +324,65 @@ export function createWorker(config: WorkerConfig = {}): Worker {
     return claimJob();
   };
 
+  /** Runs a claimed job and records its outcome. */
+  async function runJob(job: Job, startTime: number): Promise<WorkerJobResult> {
+    // Every claim filters on this release's job types.
+    if (!isJobType(job.type)) throw new Error(`Claimed a job of unknown type ${job.type}`);
+    const result = await runJobHandler(job, job.type, startTime);
+    await finishJob(job.id, {
+      success: result.success,
+      nextRunAt: result.nextRunAt,
+      error: result.error,
+    });
+    return result;
+  }
+
+  /** Records a throw like any failed run, backed off by the failure streak. */
+  async function finishThrownWork(work: Work, errorMessage: string): Promise<void> {
+    if (work.kind === "job") {
+      await finishJob(work.id, {
+        success: false,
+        nextRunAt: new Date(Date.now() + calculateExceptionRetryDelayMs(work.consecutiveFailures)),
+        error: errorMessage,
+      });
+      return;
+    }
+    await finishThrownFeedFetch(work.feed, errorMessage);
+  }
+
   /**
-   * Processes a single job using the real handlers.
+   * Processes a single claimed item using the real handlers.
    */
-  async function processJob(job: Job): Promise<void> {
+  async function processJob(work: Work): Promise<void> {
     const startTime = Date.now();
 
     try {
-      logger.info(`Processing job ${job.id}`, {
-        type: job.type,
-        consecutiveFailures: job.consecutiveFailures,
+      logger.info(`Processing job ${work.id}`, {
+        type: work.type,
+        consecutiveFailures: work.consecutiveFailures,
       });
 
-      // Every claim filters on this release's job types.
-      if (!isJobType(job.type)) throw new Error(`Claimed a job of unknown type ${job.type}`);
-      const result = await runJobHandler(job, job.type, startTime);
+      const result =
+        work.kind === "job" ? await runJob(work.job, startTime) : await handleFetchFeed(work.feed);
 
       const duration = Date.now() - startTime;
 
-      await finishJob(job.id, {
-        success: result.success,
-        nextRunAt: result.nextRunAt,
-        error: result.error,
-        consumeForceReprocess: result.consumeForceReprocess,
-      });
+      if (result === null) {
+        logger.info(`Feed ${work.id} unscheduled: nobody subscribes to it`, { type: work.type });
+      } else if (result.success) {
+        trackJobProcessed(work.type, "success", duration);
 
-      if (result.success) {
-        trackJobProcessed(job.type, "success", duration);
-
-        logger.info(`Job ${job.id} completed`, {
-          type: job.type,
+        logger.info(`Job ${work.id} completed`, {
+          type: work.type,
           durationMs: duration,
           nextRunAt: result.nextRunAt?.toISOString(),
           metadata: result.metadata,
         });
       } else {
-        trackJobProcessed(job.type, "failure", duration);
+        trackJobProcessed(work.type, "failure", duration);
 
-        logger.warn(`Job ${job.id} failed`, {
-          type: job.type,
+        logger.warn(`Job ${work.id} failed`, {
+          type: work.type,
           durationMs: duration,
           error: result.error,
           nextRunAt: result.nextRunAt?.toISOString(),
@@ -363,31 +393,21 @@ export function createWorker(config: WorkerConfig = {}): Worker {
       const duration = Date.now() - startTime;
       const errorMessage = error instanceof Error ? error.message : "Unknown error";
 
-      // On exception, schedule the retry with exponential backoff based on how
-      // many times this job has failed in a row (finishJob increments the count).
-      const nextRunAt = new Date(
-        Date.now() + calculateExceptionRetryDelayMs(job.consecutiveFailures)
-      );
-
       try {
-        await finishJob(job.id, {
-          success: false,
-          nextRunAt,
-          error: errorMessage,
-        });
+        await finishThrownWork(work, errorMessage);
       } catch (finishError) {
         // If we can't even finish the job, log it
         logger.error("Failed to finish job after exception", {
-          jobId: job.id,
+          jobId: work.id,
           originalError: errorMessage,
           finishError: finishError instanceof Error ? finishError.message : "Unknown",
         });
       }
 
-      trackJobProcessed(job.type, "failure", duration);
+      trackJobProcessed(work.type, "failure", duration);
 
-      logger.error(`Job ${job.id} threw exception`, {
-        type: job.type,
+      logger.error(`Job ${work.id} threw exception`, {
+        type: work.type,
         durationMs: duration,
         error: errorMessage,
       });
@@ -410,13 +430,14 @@ export function createWorker(config: WorkerConfig = {}): Worker {
     // can fail: `processJob` finishes the job with backoff, logs, and re-throws
     // (so the loop counts the failure), and the loop's own timeout wrapper
     // rejects with a JobTimeoutError that never reaches `processJob`'s catch.
-    onJobError: (job, error) => {
+    onJobError: (work, error) => {
       Sentry.captureException(error, {
-        tags: { jobType: job.type, context: "job-execution" },
+        tags: { jobType: work.type, context: "job-execution" },
         extra: {
-          jobId: job.id,
-          consecutiveFailures: job.consecutiveFailures,
-          payload: job.payload,
+          jobId: work.id,
+          consecutiveFailures: work.consecutiveFailures,
+          // Not a feed's URL: a private feed's carries its secret.
+          ...(work.kind === "job" ? { payload: work.job.payload } : {}),
         },
       });
     },

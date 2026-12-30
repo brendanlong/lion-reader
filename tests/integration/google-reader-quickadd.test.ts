@@ -6,9 +6,9 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "../../src/server/db";
-import { feeds, jobs, subscriptions, users } from "../../src/server/db/schema";
+import { feeds, subscriptions, users } from "../../src/server/db/schema";
 import { createSession } from "../../src/server/auth/session";
 import { OAUTH_SCOPES } from "../../src/server/oauth/utils";
 import { unsubscribe } from "../../src/server/services/subscription-updates";
@@ -51,19 +51,7 @@ afterAll(async () => {
     await db.delete(users).where(inArray(users.id, createdUserIds));
   }
   if (feedUrls.length > 0) {
-    const deleted = await db
-      .delete(feeds)
-      .where(inArray(feeds.url, feedUrls))
-      .returning({ id: feeds.id });
-    await db.delete(jobs).where(
-      and(
-        eq(jobs.type, "fetch_feed"),
-        inArray(
-          sql`${jobs.payload}->>'feedId'`,
-          deleted.map((f) => f.id)
-        )
-      )
-    );
+    await db.delete(feeds).where(inArray(feeds.url, feedUrls));
   }
 });
 
@@ -118,13 +106,11 @@ describe("Google Reader quickadd", () => {
 
     expect(res.status).toBe(200);
     const subscription = await activeSubscriptionTo(userId, feedUrl);
-    const fetchJobs = await db
-      .select({ id: jobs.id })
-      .from(jobs)
-      .where(
-        and(eq(jobs.type, "fetch_feed"), sql`${jobs.payload}->>'feedId' = ${subscription.feedId}`)
-      );
-    expect(fetchJobs).toHaveLength(1);
+    const [feed] = await db
+      .select({ nextFetchAt: feeds.nextFetchAt })
+      .from(feeds)
+      .where(eq(feeds.id, subscription.feedId!));
+    expect(feed.nextFetchAt).not.toBeNull();
     expect(await res.json()).toEqual({
       query: feedUrl,
       numResults: 1,

@@ -1,7 +1,7 @@
 /**
  * Unit tests for the worker's claim-ordering strategy (createWorkerClaimJob).
  *
- * The failure mode this guards against is silent: if a sustained `fetch_feed`
+ * The failure mode this guards against is silent: if a sustained feed-fetch
  * backlog can starve the singleton maintenance jobs (renew_websub,
  * monitor_feed_health, cleanup), nothing errors — WebSub leases just quietly
  * lapse and retention stops running until someone notices weeks later. These
@@ -22,12 +22,13 @@ import {
   type WorkerClaimDeps,
 } from "@/server/jobs/worker";
 import { SINGLETON_JOB_TYPES, type JobType } from "@/server/jobs/queue";
-import { createWorkerCore } from "@/server/jobs/worker-core";
-import type { Job } from "@/server/db/schema";
+import { createWorkerCore, type WorkItem } from "@/server/jobs/worker-core";
 
-/** Minimal fake Job — the strategy only passes it through. */
-function fakeJob(type: JobType): Job {
-  return { id: `job-${type}`, type } as unknown as Job;
+type Job = WorkItem;
+
+/** Minimal fake claimed item — the strategy only passes it through. */
+function fakeJob(type: string): Job {
+  return { id: `job-${type}`, type };
 }
 
 interface ClaimHarness {
@@ -51,7 +52,7 @@ function makeHarness(config: {
   fullContentHasJobs?: boolean;
 }): ClaimHarness {
   let current: string[] = [];
-  const deps: WorkerClaimDeps = {
+  const deps: WorkerClaimDeps<Job> = {
     claimRegular: async () => {
       current.push("regular");
       return config.regularHasJobs ? fakeJob("process_opml_import") : null;
@@ -163,7 +164,7 @@ describe("createWorkerClaimJob", () => {
       // divides it. Drive the real worker loop at concurrency 1 with every
       // category permanently backlogged and record what actually ran.
       const due = SINGLETON_JOB_TYPES[0];
-      const deps: WorkerClaimDeps = {
+      const deps: WorkerClaimDeps<Job> = {
         claimRegular: async () => null,
         claimFeed: async () => fakeJob("fetch_feed"),
         claimSingleton: async (type) => (type === due ? fakeJob(due) : null),

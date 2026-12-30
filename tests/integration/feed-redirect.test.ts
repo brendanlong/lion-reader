@@ -7,14 +7,14 @@
  * 2. User read/starred state is preserved through the migration
  * 3. Users see entries from both old and new feeds without duplicates
  *    (attribution via user_entries.subscription_id, re-stamped by the merge job)
- * 4. The surviving feed always ends up with a fetch_feed job, even when no new
- *    subscription row had to be created
+ * 4. The surviving feed is always scheduled, even when no new subscription row
+ *    had to be created
  * 5. The user's tags, title and full-content setting carry over (#1543)
  */
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import Redis from "ioredis";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { db } from "../../src/server/db";
 import { migrateSubscriptionsToExistingFeed } from "../../src/server/services/subscribe";
 import { getUserEventsChannel } from "../../src/server/redis/pubsub";
@@ -27,7 +27,6 @@ import {
   subscriptions,
   userEntries,
   subscriptionTags,
-  jobs,
   type Feed,
 } from "../../src/server/db/schema";
 import { createCaller } from "../../src/server/trpc/root";
@@ -40,8 +39,6 @@ import {
   createTestUser,
   createTestUserEntries,
 } from "./helpers";
-import { ensureFeedJob } from "../../src/server/jobs/queue";
-import { runRetentionCleanup } from "../../src/server/services/retention";
 import { createUserEntriesForFeed } from "../../src/server/feed/entry-processor";
 
 // ============================================================================
@@ -153,18 +150,6 @@ async function getActiveSourceSubscriptionId(
 }
 
 /**
- * Gets the single fetch_feed job for a feed, if one exists.
- */
-async function getFeedJob(feedId: string): Promise<{ id: string; nextRunAt: Date | null } | null> {
-  const [row] = await db
-    .select({ id: jobs.id, nextRunAt: jobs.nextRunAt })
-    .from(jobs)
-    .where(and(eq(jobs.type, "fetch_feed"), sql`${jobs.payload}->>'feedId' = ${feedId}`))
-    .limit(1);
-  return row ?? null;
-}
-
-/**
  * Gets a feed by ID.
  */
 async function getFeed(feedId: string): Promise<Feed> {
@@ -184,7 +169,6 @@ describe("Feed Redirect Handling", () => {
     await db.delete(userEntries);
     await db.delete(entries);
     await db.delete(subscriptions);
-    await db.delete(jobs);
     await db.delete(feeds);
     await db.delete(users);
   }
@@ -225,9 +209,6 @@ describe("Feed Redirect Handling", () => {
 
       // Create user_entries for old feed entries
       await createUserEntries(userId, [oldEntry1]);
-
-      // Create job for old feed
-      await ensureFeedJob(db, oldFeedId);
 
       // Simulate the redirect migration
       await migrateSubscriptionsToExistingFeed(
@@ -594,42 +575,29 @@ describe("Feed Redirect Handling", () => {
     });
   });
 
-  describe("fetch_feed job for the surviving feed", () => {
-    it("recreates a reaped job when every migrated user already had a subscription", async () => {
+  describe("schedule of the surviving feed", () => {
+    it("schedules an unscheduled feed when every migrated user already had a subscription", async () => {
       const userId = await createTestUser();
 
       const oldFeedId = await createTestFeed({
         url: "https://old-domain.com/feed.xml",
         title: "Old Feed",
       });
+      // The user subscribed to the new feed once and left, so it was
+      // unscheduled. It isn't stale, so the merge doesn't force a refresh.
       const newFeedId = await createTestFeed({
         url: "https://new-domain.com/feed.xml",
         title: "New Feed",
+        lastFetchedAt: new Date(),
+        staleAt: new Date(Date.now() + 60 * 60 * 1000),
+        nextFetchAt: null,
       });
-
-      // The user subscribed to the new feed once and left. Retention deletes
-      // the fetch_feed job of a feed with no active subscriber, so run the real
-      // sweep here - backdating created_at past DEAD_FEED_JOB_GRACE_MS (1h) is
-      // all it takes for the job to be eligible.
-      const staleSubId = await createTestSubscription(userId, newFeedId);
-      await ensureFeedJob(db, newFeedId);
-      await db
-        .update(jobs)
-        .set({ createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) })
-        .where(eq(jobs.type, "fetch_feed"));
-      await db
-        .update(subscriptions)
-        .set({ unsubscribedAt: new Date() })
-        .where(eq(subscriptions.id, staleSubId));
-
-      await runRetentionCleanup(db);
-      expect(await getFeedJob(newFeedId)).toBeNull();
+      await createTestSubscription(userId, newFeedId, { unsubscribedAt: new Date() });
 
       // Now the user subscribes to a different feed, which 301s onto that one.
       // The merge finds an existing (unsubscribed) subscription row to
       // reactivate, so it creates no new subscription rows at all.
       await createTestSubscription(userId, oldFeedId);
-      await ensureFeedJob(db, oldFeedId);
 
       await migrateSubscriptionsToExistingFeed(
         db,
@@ -637,14 +605,12 @@ describe("Feed Redirect Handling", () => {
         await getFeed(newFeedId)
       );
 
-      // The user's only active subscription is now to the new feed, so the new
-      // feed must have a job - without one it would never be fetched again.
       const activeSubs = await getActiveSubscriptions(userId);
       expect(activeSubs.map((s) => s.feedId)).toEqual([newFeedId]);
-      expect(await getFeedJob(newFeedId)).not.toBeNull();
+      expect((await getFeed(newFeedId)).nextFetchAt).not.toBeNull();
     });
 
-    it("does not disturb the schedule of a feed that already has a job", async () => {
+    it("does not disturb the schedule of a feed that's already scheduled", async () => {
       const userId = await createTestUser();
 
       const oldFeedId = await createTestFeed({
@@ -657,11 +623,11 @@ describe("Feed Redirect Handling", () => {
         url: "https://new-domain.com/feed.xml",
         title: "New Feed",
         lastFetchedAt: new Date(),
+        staleAt: scheduledFor,
         nextFetchAt: scheduledFor,
       });
       const otherUserId = await createTestUser({ emailPrefix: "other" });
       await createTestSubscription(otherUserId, newFeedId);
-      await ensureFeedJob(db, newFeedId, scheduledFor);
 
       await createTestSubscription(userId, oldFeedId);
       await migrateSubscriptionsToExistingFeed(
@@ -670,12 +636,7 @@ describe("Feed Redirect Handling", () => {
         await getFeed(newFeedId)
       );
 
-      // ensureFeedJob is an idempotent upsert that keeps a non-null
-      // next_run_at, so calling it unconditionally can't pull a backing-off
-      // feed forward.
-      const job = await getFeedJob(newFeedId);
-      expect(job).not.toBeNull();
-      expect(job!.nextRunAt?.getTime()).toBe(scheduledFor.getTime());
+      expect((await getFeed(newFeedId)).nextFetchAt).toEqual(scheduledFor);
     });
   });
 
@@ -715,9 +676,6 @@ describe("Feed Redirect Handling", () => {
       // Create user_entries for both users
       await createUserEntries(userA, [oldEntry]);
       await createUserEntries(userB, [oldEntry]);
-
-      // Create job for old feed
-      await ensureFeedJob(db, oldFeedId);
 
       // Simulate the redirect migration
       await migrateSubscriptionsToExistingFeed(
@@ -809,9 +767,6 @@ describe("Feed Redirect Handling", () => {
 
       // User has user_entries for old feed entries
       await createUserEntries(userId, [oldOnlyEntry, sharedEntryOld]);
-
-      // Create job for old feed
-      await ensureFeedJob(db, oldFeedId);
 
       // Perform the redirect migration
       await migrateSubscriptionsToExistingFeed(

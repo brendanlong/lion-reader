@@ -24,6 +24,7 @@ import {
 } from "../../src/server/db/schema";
 import { REDIRECT_WAIT_PERIOD_MS } from "../../src/server/feed/redirect-utils";
 import { ingestWebsubNotification } from "../../src/server/feed/websub-notification";
+import { requestFeedRefresh } from "../../src/server/feed/fetch-schedule";
 import { handleFetchFeed } from "../../src/server/jobs/handlers/fetch-feed";
 import { subscribeToUrl } from "../../src/server/services/subscribe";
 import {
@@ -97,8 +98,15 @@ ${body}
  * null — a feed nobody has fetched yet — because that is what disables the
  * backfill guard, and tests that want it active set it explicitly.
  */
-async function createLoopbackFeed(overrides: Partial<typeof feeds.$inferInsert> = {}) {
+/** A feed served by the loopback server, with a subscriber unless `unsubscribed`. */
+async function createLoopbackFeed(
+  overrides: Partial<typeof feeds.$inferInsert> = {},
+  { unsubscribed = false } = {}
+) {
   const feedId = await createTestFeed({ url: `${baseUrl}/feed.xml`, ...overrides });
+  if (!unsubscribed) {
+    await createTestSubscription(await createTestUser({ emailPrefix: "ff-reader" }), feedId);
+  }
   const [feed] = await db.select().from(feeds).where(eq(feeds.id, feedId));
   return feed;
 }
@@ -106,6 +114,18 @@ async function createLoopbackFeed(overrides: Partial<typeof feeds.$inferInsert> 
 async function readFeed(feedId: string) {
   const [feed] = await db.select().from(feeds).where(eq(feeds.id, feedId));
   return feed;
+}
+
+/** The worker's fetch of a feed it just claimed. */
+async function fetchFeed(feedId: string, options: { force?: boolean } = {}) {
+  if (options.force) {
+    await requestFeedRefresh(db, feedId);
+  }
+  const result = await handleFetchFeed(await readFeed(feedId));
+  if (!result) {
+    throw new Error("The feed was unscheduled instead of fetched");
+  }
+  return result;
 }
 
 async function readUserEntries(userId: string) {
@@ -160,13 +180,13 @@ afterAll(async () => {
 
 describe("handleFetchFeed", () => {
   describe("preconditions", () => {
-    it("reports a missing feed without throwing, and retries in an hour", async () => {
-      const before = Date.now();
-      const result = await handleFetchFeed({ feedId: "00000000-0000-7000-8000-000000000000" });
+    it("unschedules a feed nobody subscribes to instead of fetching it", async () => {
+      const feed = await createLoopbackFeed({ nextFetchAt: new Date() }, { unsubscribed: true });
 
-      expect(result.success).toBe(false);
-      expect(result.error).toContain("Feed not found");
-      expect(result.nextRunAt!.getTime()).toBeGreaterThan(before + 59 * 60 * 1000);
+      expect(await handleFetchFeed(feed)).toBeNull();
+
+      expect((await readFeed(feed.id)).nextFetchAt).toBeNull();
+      expect(receivedHeaders).toHaveLength(0);
     });
 
     it("parks a feed with no URL rather than retrying it hourly", async () => {
@@ -174,8 +194,9 @@ describe("handleFetchFeed", () => {
       // just burn worker cycles forever.
       const before = Date.now();
       const feedId = await createTestFeed({ url: null });
+      await createTestSubscription(await createTestUser({ emailPrefix: "ff-nourl" }), feedId);
 
-      const result = await handleFetchFeed({ feedId });
+      const result = await fetchFeed(feedId);
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("no URL");
@@ -198,7 +219,7 @@ describe("handleFetchFeed", () => {
         headers: { ETag: '"v1"', "Last-Modified": new Date().toUTCString() },
       };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.success).toBe(true);
       expect(result.metadata).toMatchObject({ newEntries: 2, backfilledEntries: 0 });
@@ -237,7 +258,7 @@ describe("handleFetchFeed", () => {
         body: rss([{ guid: "old", title: "From 2019", pubDate: new Date("2019-05-01T00:00:00Z") }]),
       };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.metadata).toMatchObject({ newEntries: 1, backfilledEntries: 0 });
       const rows = await readUserEntries(userId);
@@ -261,7 +282,7 @@ describe("handleFetchFeed", () => {
         ]),
       };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.metadata).toMatchObject({ fullContentFetched: 1, fullContentFailed: 0 });
       expect(articleRequests).toEqual(["/post/full"]);
@@ -271,16 +292,14 @@ describe("handleFetchFeed", () => {
 
       // The next poll sees the entry as unchanged, so it isn't fetched again.
       nextResponse = { ...nextResponse, body: `${nextResponse.body}\n` };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
       expect(articleRequests).toEqual(["/post/full"]);
     });
 
     it("sends our User-Agent with the subscriber count", async () => {
       const feed = await createLoopbackFeed();
-      const userId = await createTestUser({ emailPrefix: "ff-ua" });
-      await createTestSubscription(userId, feed.id);
 
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
       const userAgent = receivedHeaders[0]["user-agent"];
       expect(userAgent).toContain("LionReader");
@@ -309,7 +328,7 @@ describe("handleFetchFeed", () => {
         ]),
       };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.metadata).toMatchObject({ newEntries: 2, backfilledEntries: 1 });
 
@@ -342,7 +361,7 @@ describe("handleFetchFeed", () => {
         body: rss([{ guid: "old", title: "From 2022", pubDate: new Date("2022-03-01T00:00:00Z") }]),
       };
 
-      const result = await handleFetchFeed({ feedId: feed.id }, { forceReprocess: true });
+      const result = await fetchFeed(feed.id, { force: true });
 
       expect(result.metadata).toMatchObject({ newEntries: 1, backfilledEntries: 1 });
       expect((await readUserEntries(watcherId)).find((r) => r.guid === "old")?.read).toBe(true);
@@ -362,7 +381,7 @@ describe("handleFetchFeed", () => {
 
       nextResponse = { status: 304 };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(receivedHeaders[0]["if-none-match"]).toBe('"stored-etag"');
       expect(receivedHeaders[0]["if-modified-since"]).toBe(lastModified);
@@ -390,13 +409,13 @@ describe("handleFetchFeed", () => {
         body: rss([]).replace("<channel>", `<channel>\n    <ttl>${weekMinutes}</ttl>`),
         headers: { ETag: '"v1"' },
       };
-      const first = await handleFetchFeed({ feedId: feed.id });
+      const first = await fetchFeed(feed.id);
       expect(first.metadata).toMatchObject({ nextFetchReason: "ttl" });
       expect((await readFeed(feed.id)).ttlMinutes).toBe(weekMinutes);
 
       nextResponse = { status: 304 };
       const before = Date.now();
-      const second = await handleFetchFeed({ feedId: feed.id });
+      const second = await fetchFeed(feed.id);
 
       expect(second.metadata).toMatchObject({ notModified: true, nextFetchReason: "ttl" });
       expect(second.nextRunAt!.getTime()).toBeGreaterThanOrEqual(
@@ -418,26 +437,26 @@ describe("handleFetchFeed", () => {
           ),
         headers: { ETag: '"v1"' },
       };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
       expect(await readFeed(feed.id)).toMatchObject({
         syndicationUpdatePeriod: "daily",
         syndicationUpdateFrequency: 2,
       });
 
       nextResponse = { status: 304 };
-      const notModified = await handleFetchFeed({ feedId: feed.id });
+      const notModified = await fetchFeed(feed.id);
       expect(notModified.metadata).toMatchObject({ nextFetchReason: "syndication" });
 
       // The feed drops its hints: the next parse must clear them, not keep them.
       nextResponse = { body: rss([]), headers: { ETag: '"v2"' } };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
       expect(await readFeed(feed.id)).toMatchObject({
         ttlMinutes: null,
         syndicationUpdatePeriod: null,
         syndicationUpdateFrequency: null,
       });
       nextResponse = { status: 304 };
-      const afterRemoval = await handleFetchFeed({ feedId: feed.id });
+      const afterRemoval = await fetchFeed(feed.id);
       expect(afterRemoval.metadata).toMatchObject({ nextFetchReason: "default" });
     });
 
@@ -451,7 +470,7 @@ describe("handleFetchFeed", () => {
 
       nextResponse = { body: rss([{ guid: "a", title: "A", pubDate: new Date() }]) };
 
-      await handleFetchFeed({ feedId: feed.id }, { forceReprocess: true });
+      await fetchFeed(feed.id, { force: true });
 
       expect(receivedHeaders[0]["if-none-match"]).toBeUndefined();
       expect(receivedHeaders[0]["if-modified-since"]).toBeUndefined();
@@ -465,13 +484,13 @@ describe("handleFetchFeed", () => {
       await createTestSubscription(userId, feed.id);
 
       nextResponse = { body: rss([{ guid: "a", title: "A", pubDate: new Date() }]) };
-      const first = await handleFetchFeed({ feedId: feed.id });
+      const first = await fetchFeed(feed.id);
       expect(first.metadata).toMatchObject({ newEntries: 1 });
       const generation = (await readFeed(feed.id)).lastEntriesUpdatedAt;
 
       // Same bytes, and no ETag/Last-Modified for the server to 304 on, so the
       // body hash is the only thing that can stop a full re-parse.
-      const second = await handleFetchFeed({ feedId: feed.id });
+      const second = await fetchFeed(feed.id);
 
       expect(second.success).toBe(true);
       expect(second.metadata).toMatchObject({ bodyUnchanged: true });
@@ -486,9 +505,9 @@ describe("handleFetchFeed", () => {
     it("keeps scheduling from the feed's <ttl> when the body is unchanged (#1547)", async () => {
       const feed = await createLoopbackFeed();
       nextResponse = { body: rss([]).replace("<channel>", "<channel>\n    <ttl>600</ttl>") };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
-      const second = await handleFetchFeed({ feedId: feed.id });
+      const second = await fetchFeed(feed.id);
 
       expect(second.metadata).toMatchObject({ bodyUnchanged: true, nextFetchReason: "ttl" });
     });
@@ -498,9 +517,9 @@ describe("handleFetchFeed", () => {
       // pushed entry it lists, even when the body is unchanged.
       const feed = await createLoopbackFeed();
       nextResponse = { body: rss([{ guid: "a", title: "A", pubDate: new Date() }]) };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
-      const second = await handleFetchFeed({ feedId: feed.id }, { forceReprocess: true });
+      const second = await fetchFeed(feed.id, { force: true });
 
       expect(second.metadata).not.toHaveProperty("bodyUnchanged");
       expect(second.metadata).toMatchObject({ newEntries: 0, unchangedEntries: 1 });
@@ -535,16 +554,16 @@ describe("handleFetchFeed", () => {
       vi.setSystemTime(Date.now());
       const feed = await createLoopbackFeed();
       nextResponse = { body: rss([A]) };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
       // The hub pushes C while the next poll's request is in flight; the body
       // that poll gets (A, plus a new B) doesn't have it.
       nextResponse = { body: rss([A, B]) };
       duringNextFeedRequest = () => pushC(feed.id);
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
       // C is gone from the feed, which hashes like the last poll's body.
-      expect((await handleFetchFeed({ feedId: feed.id })).metadata).toMatchObject({
+      expect((await fetchFeed(feed.id)).metadata).toMatchObject({
         bodyUnchanged: true,
       });
 
@@ -554,7 +573,7 @@ describe("handleFetchFeed", () => {
     it("grants a pushed entry until a poll that doesn't list it", async () => {
       const feed = await createLoopbackFeed();
       nextResponse = { body: rss([A]) };
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
       await pushC(feed.id);
 
       // The feed isn't stale, so the subscribe links it without polling.
@@ -562,7 +581,7 @@ describe("handleFetchFeed", () => {
       expect(receivedHeaders).toHaveLength(1);
 
       // An identical-body poll still advances last_fetched_at past the push.
-      expect((await handleFetchFeed({ feedId: feed.id })).metadata).toMatchObject({
+      expect((await fetchFeed(feed.id)).metadata).toMatchObject({
         bodyUnchanged: true,
       });
       expect(await subscribe(feed.url!, "ff-after-poll")).toEqual(["a"]);
@@ -583,7 +602,7 @@ describe("handleFetchFeed", () => {
       nextResponse = { body: rss([{ guid: "a", title: "A", pubDate: new Date() }]) };
 
       const before = Date.now();
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       // The fetch itself still succeeds against the destination.
       expect(result.metadata).toMatchObject({ newEntries: 1 });
@@ -605,7 +624,7 @@ describe("handleFetchFeed", () => {
         });
         redirectFeedUrl();
 
-        await handleFetchFeed({ feedId: feed.id });
+        await fetchFeed(feed.id);
 
         const after = await readFeed(feed.id);
         expect(after.url).toBe(feed.url);
@@ -631,7 +650,7 @@ describe("handleFetchFeed", () => {
         redirectFeedUrl();
         nextResponse = destination();
 
-        const result = await handleFetchFeed({ feedId: feed.id });
+        const result = await fetchFeed(feed.id);
 
         expect(result.success).toBe(true);
         expect(result.metadata).toMatchObject({ redirectApplied: true, newUrl: movedTo() });
@@ -653,7 +672,7 @@ describe("handleFetchFeed", () => {
       redirectFeedUrl();
 
       const before = Date.now();
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
       const after = await readFeed(feed.id);
       expect(after.url).toBe(feed.url);
@@ -671,7 +690,7 @@ describe("handleFetchFeed", () => {
       });
       setup();
 
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
       const after = await readFeed(feed.id);
       expect(after.url).toBe(feed.url);
@@ -687,7 +706,7 @@ describe("handleFetchFeed", () => {
       redirectFeedUrl();
       nextResponse = { body: "this is not a feed" };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.success).toBe(false);
       const after = await readFeed(feed.id);
@@ -705,7 +724,7 @@ describe("handleFetchFeed", () => {
         });
         nextResponse = { status: 404, body: "gone" };
 
-        const result = await handleFetchFeed({ feedId: feed.id });
+        const result = await fetchFeed(feed.id);
 
         expect(result.success).toBe(true);
         expect(result.metadata).toMatchObject({ redirectApplied: true, originalUrlBroken: true });
@@ -730,7 +749,7 @@ describe("handleFetchFeed", () => {
         const subscriptionId = await createTestSubscription(userId, feed.id);
         nextResponse = { status: 404, body: "gone" };
 
-        const result = await handleFetchFeed({ feedId: feed.id });
+        const result = await fetchFeed(feed.id);
 
         expect(result.success).toBe(false);
         const after = await readFeed(feed.id);
@@ -754,7 +773,7 @@ describe("handleFetchFeed", () => {
       await createTestSubscription(userId, feed.id);
       nextResponse = { status: 404, body: "gone" };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.metadata).toMatchObject({ redirectApplied: true, mergedIntoFeedId: target });
       const active = await db
@@ -773,7 +792,7 @@ describe("handleFetchFeed", () => {
       nextResponse = { status: 404, body: "nope" };
 
       const before = Date.now();
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.success).toBe(false);
       const after = await readFeed(feed.id);
@@ -787,7 +806,7 @@ describe("handleFetchFeed", () => {
       const feed = await createLoopbackFeed({ consecutiveFailures: 3 });
       nextResponse = { status: 500, body: "boom" };
 
-      await handleFetchFeed({ feedId: feed.id });
+      await fetchFeed(feed.id);
 
       const after = await readFeed(feed.id);
       expect(after.consecutiveFailures).toBe(4);
@@ -800,7 +819,7 @@ describe("handleFetchFeed", () => {
       });
       nextResponse = { body: rss([{ guid: "a", title: "A", pubDate: new Date() }]) };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.success).toBe(true);
       const after = await readFeed(feed.id);
@@ -815,7 +834,7 @@ describe("handleFetchFeed", () => {
 
       nextResponse = { body: "this is not a feed" };
 
-      const result = await handleFetchFeed({ feedId: feed.id });
+      const result = await fetchFeed(feed.id);
 
       expect(result.success).toBe(false);
       expect(await readUserEntries(userId)).toHaveLength(0);
