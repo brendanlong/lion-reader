@@ -47,6 +47,7 @@
     "bench:db:seed": "dotenv -o -e .env.local-services -- tsx scripts/bench/seed.ts",
     "bench:db:migrate": "dotenv -o -e .env.local-services -- tsx scripts/migrate.ts",
     "bench:db": "dotenv -o -e .env.local-services -- tsx scripts/bench/run.ts",
+    "search:index": "dotenv -o -e .env.local-services -- tsx scripts/search-index/cli.ts",
     "bench:db:compare": "tsx scripts/bench/compare.ts",
     "db:migrate": "dotenv -- tsx scripts/migrate.ts",
     "db:schema": "dotenv -- tsx scripts/dump-schema.ts",
