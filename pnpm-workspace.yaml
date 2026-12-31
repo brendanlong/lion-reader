@@ -73,9 +73,9 @@ overrides:
   "semver@6": ^6.3.2
   # GHSA-p498-v437-472g: until eslint wants @humanfs/node >=0.16.8
   "@humanfs/node@0": ^0.16.8
-  # GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c: until @sentry/bundler-plugins (via
-  # @sentry/nextjs) wants glob >=14.0.6
-  "@sentry/bundler-plugins>glob": ^14.0.6
+  # GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-hp5p-9wvv-f553: until
+  # @sentry/bundler-plugins (via @sentry/nextjs) wants glob >=14.0.8
+  "@sentry/bundler-plugins>glob": ^14.0.8
   # GHSA-g3hv-75wg-m249, GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w: until
   # @typescript-eslint/typescript-estree wants minimatch >=11.0.10. glob 14
   # reaches it by its own range.
