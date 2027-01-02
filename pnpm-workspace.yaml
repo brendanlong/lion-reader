@@ -76,10 +76,12 @@ overrides:
   # GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-hp5p-9wvv-f553: until
   # @sentry/bundler-plugins (via @sentry/nextjs) wants glob >=14.0.8
   "@sentry/bundler-plugins>glob": ^14.0.8
-  # GHSA-g3hv-75wg-m249, GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w: until
-  # @typescript-eslint/typescript-estree wants minimatch >=11.0.10. glob 14
-  # reaches it by its own range.
-  "@typescript-eslint/typescript-estree>minimatch": ^11.0.10
+  # GHSA-p9q2-3w37-w9wr, GHSA-69rp-mmxg-f33g, GHSA-x3pc-7mcg-p4r2 and earlier:
+  # until @typescript-eslint/typescript-estree and glob 14 want
+  # minimatch >=11.0.25. typescript-estree asks for minimatch 10, which
+  # GHSA-g3hv-75wg-m249 affects with no 10.x fix, so it's moved onto 11.
+  "@typescript-eslint/typescript-estree>minimatch": ^11.0.25
+  "minimatch@11": ^11.0.25
   # GHSA-q2hr-2g5m-vwhr and earlier: until minimatch 3/5 want the patched
   # brace-expansion. It's pulled in at two majors, each patched separately, so
   # it needs one floor per major rather than one range dragging both onto 2.x.
